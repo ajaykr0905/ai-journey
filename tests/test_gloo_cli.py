@@ -26,6 +26,7 @@ from test_gloo_launch import requires_gloo
 from test_gloo_report import small_mapping, steady_load, synthetic_runner
 
 ROOT = Path(__file__).resolve().parents[1]
+PINNED = "config/day-83-gloo-allreduce.json"
 
 
 def write_config(tmp_path, **changes):
@@ -90,6 +91,29 @@ def test_a_host_without_gloo_exits_3_and_writes_nothing(tmp_path, capsys):
     assert (
         "unavailable: this torch build has no gloo backend" in capsys.readouterr().err
     )
+    assert not output.parent.exists()
+
+
+def test_run_exits_3_where_torch_cannot_be_imported(tmp_path):
+    output = tmp_path / "never" / "report.json"
+    argv = ["run", "--config", str(ROOT / PINNED), "--output", str(output)]
+    script = (
+        "import sys\n"
+        "sys.modules['torch'] = None\n"
+        "from ai_journey.gloo_cli import main\n"
+        f"raise SystemExit(main({argv!r}))\n"
+    )
+
+    completed = subprocess.run(
+        [sys.executable, "-c", script],
+        env={**os.environ, "PYTHONPATH": str(ROOT / "src")},
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+
+    assert completed.returncode == EXIT_UNAVAILABLE
+    assert "run unavailable: torch is not installed" in completed.stderr
     assert not output.parent.exists()
 
 
