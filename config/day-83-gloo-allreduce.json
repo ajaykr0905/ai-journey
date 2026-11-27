@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "name": "day-83-gloo-allreduce",
+  "statement": "A float32 sum all-reduce through torch.distributed and the gloo backend, between local processes on one CPU over the loopback interface. The sweep follows nccl-tests all_reduce_perf. The lab does not run NCCL, a GPU, NVLink, NVSwitch or InfiniBand.",
+  "sources": {
+    "nccl-tests-performance": {
+      "title": "NCCL tests: Performance reported by NCCL tests (doc/PERFORMANCE.md)",
+      "url": "https://github.com/NVIDIA/nccl-tests/blob/master/doc/PERFORMANCE.md",
+      "read_on": "2026-11-27"
+    },
+    "gloo-allreduce-cc": {
+      "title": "gloo allreduce.cc at 74cc005, the gloo commit that PyTorch v2.15.0 pins",
+      "url": "https://github.com/pytorch/gloo/blob/74cc005ae13f69c11d8a41e50b42025b6730e796/gloo/allreduce.cc",
+      "read_on": "2026-11-27"
+    },
+    "gloo-allreduce-h": {
+      "title": "gloo allreduce.h at 74cc005, the gloo commit that PyTorch v2.15.0 pins",
+      "url": "https://github.com/pytorch/gloo/blob/74cc005ae13f69c11d8a41e50b42025b6730e796/gloo/allreduce.h",
+      "read_on": "2026-11-27"
+    },
+    "pytorch-distributed": {
+      "title": "PyTorch 2.15 torch.distributed: Choosing the network interface to use",
+      "url": "https://docs.pytorch.org/docs/2.15/distributed.html",
+      "read_on": "2026-11-27"
+    }
+  },
+  "declared": {
+    "bus_factor": {
+      "value": "2(n-1)/n",
+      "status": "declared",
+      "source": "nccl-tests-performance",
+      "states": "B = S/t * (2*(n-1)/n) = algbw * (2*(n-1)/n)"
+    },
+    "time_model": {
+      "value": "a + b*S",
+      "status": "declared",
+      "source": "nccl-tests-performance",
+      "states": "On large sizes, the time becomes linear with the size (since it is roughly equal to overhead + size / bw)"
+    },
+    "algorithm": {
+      "value": "ring",
+      "status": "declared",
+      "source": "gloo-allreduce-cc",
+      "states": "case detail::AllreduceOptionsImpl::UNSPECIFIED: case detail::AllreduceOptionsImpl::RING: ring(opts, reduceInputs, broadcastOutputs);"
+    },
+    "max_segment_bytes": {
+      "value": 1048576,
+      "status": "declared",
+      "source": "gloo-allreduce-h",
+      "states": "static constexpr size_t kMaxSegmentSize = 1024 * 1024;"
+    },
+    "interface_variable": {
+      "value": "GLOO_SOCKET_IFNAME",
+      "status": "declared",
+      "source": "pytorch-distributed",
+      "states": "GLOO_SOCKET_IFNAME, for example export GLOO_SOCKET_IFNAME=eth0"
+    }
+  },
+  "launch": {
+    "world_sizes": [2, 4, 8],
+    "address": "127.0.0.1",
+    "threads_per_rank": 1,
+    "collective_timeout_seconds": 60,
+    "world_timeout_seconds": 300,
+    "shutdown_grace_seconds": 5
+  },
+  "benchmark": {
+    "dtype": "float32",
+    "op": "sum",
+    "min_bytes": 1024,
+    "max_bytes": 67108864,
+    "step_factor": 4,
+    "warmup": 5,
+    "iterations": 20,
+    "input_period": 251,
+    "max_runtime_seconds": 600
+  },
+  "ring_check": {
+    "reference_world_size": 2,
+    "tolerance": 0.25
+  }
+}
