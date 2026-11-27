@@ -1,0 +1,162 @@
+{
+  "schema_version": 1,
+  "name": "day-83-collective-model",
+  "statement": "Every GPU count, link count, bandwidth, port count and latency below is a declared input copied from the public page that its source names, read on 2026-11-27. No value is a measurement. No NCCL, NVLink, NVSwitch or InfiniBand link ran anything for this lab, so every time and busbw that the lab predicts from these inputs is a model.",
+  "element_bytes": 4,
+  "node_counts": [1, 2, 4, 8, 16],
+  "message_bytes": [1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144, 524288, 1048576, 2097152, 4194304, 8388608, 16777216, 33554432, 67108864, 134217728, 268435456, 536870912, 1073741824],
+  "sources": {
+    "a100-product": {
+      "title": "NVIDIA A100 Tensor Core GPU product page, Specifications table",
+      "url": "https://www.nvidia.com/en-us/data-center/a100/",
+      "read_on": "2026-11-27"
+    },
+    "ampere-blog": {
+      "title": "NVIDIA Ampere Architecture In-Depth, NVIDIA Technical Blog",
+      "url": "https://developer.nvidia.com/blog/nvidia-ampere-architecture-in-depth/",
+      "read_on": "2026-11-27"
+    },
+    "dgx-a100-guide": {
+      "title": "NVIDIA DGX A100 User Guide, Introduction to the NVIDIA DGX A100 System",
+      "url": "https://docs.nvidia.com/dgx/dgxa100-user-guide/introduction-to-dgxa100.html",
+      "read_on": "2026-11-27"
+    },
+    "dgx-h100-guide": {
+      "title": "NVIDIA DGX H100/H200 User Guide, Introduction to NVIDIA DGX H100/H200 Systems",
+      "url": "https://docs.nvidia.com/dgx/dgxh100-user-guide/introduction-to-dgxh100.html",
+      "read_on": "2026-11-27"
+    },
+    "h100-product": {
+      "title": "NVIDIA H100 Tensor Core GPU product page, Product Specifications table",
+      "url": "https://www.nvidia.com/en-us/data-center/h100/",
+      "read_on": "2026-11-27"
+    },
+    "hopper-blog": {
+      "title": "NVIDIA Hopper Architecture In-Depth, NVIDIA Technical Blog",
+      "url": "https://developer.nvidia.com/blog/nvidia-hopper-architecture-in-depth/",
+      "read_on": "2026-11-27"
+    },
+    "infiniband-rates": {
+      "title": "InfiniBand, Wikipedia, table InfiniBand unidirectional data rates",
+      "url": "https://en.wikipedia.org/wiki/InfiniBand",
+      "read_on": "2026-11-27"
+    },
+    "nccl-tuning": {
+      "title": "NCCL v2.21.5-1 src/graph/tuning.cc, hwLat table of the NCCL tuning model",
+      "url": "https://raw.githubusercontent.com/NVIDIA/nccl/v2.21.5-1/src/graph/tuning.cc",
+      "read_on": "2026-11-27"
+    }
+  },
+  "latency": {
+    "nvlink_step_microseconds": {
+      "value": "0.6",
+      "status": "declared",
+      "source": "nccl-tuning",
+      "states": "// Latencies in us, Bandwidths in GB/s. hwLat NVLINK row: /* Ring (LL/LL128/Simple)*/ { .6, 1.9, 3.4 }. The lab takes the LL value .6 us as the latency of one step on NVLink."
+    },
+    "network_step_microseconds": {
+      "value": "2.7",
+      "status": "declared",
+      "source": "nccl-tuning",
+      "states": "// Latencies in us, Bandwidths in GB/s. hwLat NET row: /* Ring (LL/LL128/Simple)*/ { 2.7, 4.0, 14.0 }. The lab takes the LL value 2.7 us as the latency of one step on the network."
+    }
+  },
+  "systems": [
+    {
+      "key": "a100-nvswitch-hdr",
+      "name": "NVIDIA A100 80GB SXM nodes with NVLink 3 and NVSwitch, HDR InfiniBand between nodes",
+      "nvlink_generation": 3,
+      "infiniband_rate": "HDR",
+      "gpus_per_node": {
+        "value": 8,
+        "status": "declared",
+        "source": "dgx-a100-guide",
+        "states": "GPU: Qty 8 NVIDIA A100 GPUs, Third-generation NVLinks."
+      },
+      "nvlink_links_per_gpu": {
+        "value": 12,
+        "status": "declared",
+        "source": "ampere-blog",
+        "states": "The total number of links is increased to 12 in A100, vs. 6 in V100, yielding 600 GB/sec total bandwidth vs. 300 GB/sec for V100."
+      },
+      "nvlink_link_gb_per_second_each_direction": {
+        "value": "25",
+        "status": "declared",
+        "source": "ampere-blog",
+        "states": "A single A100 NVLink provides 25-GB/second bandwidth in each direction similar to V100, but using only half the number of signal pairs per link compared to V100."
+      },
+      "nvlink_gpu_gb_per_second": {
+        "value": "600",
+        "status": "declared",
+        "source": "a100-product",
+        "states": "Interconnect, A100 80GB SXM column: NVLink: 600 GB/s PCIe Gen4: 64 GB/s."
+      },
+      "nvswitch_gpu_to_gpu_gb_per_second": {
+        "value": "600",
+        "status": "declared",
+        "source": "dgx-a100-guide",
+        "states": "NVSwitch: 600 GB/s GPU-to-GPU bandwidth."
+      },
+      "port_gbit_per_second": {
+        "value": "200",
+        "status": "declared",
+        "source": "infiniband-rates",
+        "states": "InfiniBand unidirectional data rates: HDR, throughput 4x 200 Gbit/s. Each link is duplex."
+      },
+      "ports_per_node": {
+        "value": 8,
+        "status": "declared",
+        "source": "dgx-a100-guide",
+        "states": "Network (Cluster) card: NVIDIA ConnectX-6 or ConnectX-7 Single Port InfiniBand (default): Up to 200Gbps. The Network Port Mapping table names the cluster ports ib0 to ib7."
+      }
+    },
+    {
+      "key": "h100-nvswitch-ndr",
+      "name": "NVIDIA H100 SXM nodes with NVLink 4 and NVSwitch, NDR InfiniBand between nodes",
+      "nvlink_generation": 4,
+      "infiniband_rate": "NDR",
+      "gpus_per_node": {
+        "value": 8,
+        "status": "declared",
+        "source": "dgx-h100-guide",
+        "states": "GPU: For H100: 8 x NVIDIA H100 GPUs that provide 640 GB total GPU memory."
+      },
+      "nvlink_links_per_gpu": {
+        "value": 18,
+        "status": "declared",
+        "source": "hopper-blog",
+        "states": "H100 includes 18 fourth-generation NVLink links to provide 900 GB/sec total bandwidth."
+      },
+      "nvlink_link_gb_per_second_each_direction": {
+        "value": "25",
+        "status": "declared",
+        "source": "hopper-blog",
+        "states": "In contrast, fourth-generation NVLink uses only two high-speed differential pairs in each direction to form a single link, also delivering 25 GB/sec effective bandwidth in each direction."
+      },
+      "nvlink_gpu_gb_per_second": {
+        "value": "900",
+        "status": "declared",
+        "source": "h100-product",
+        "states": "Interconnect, H100 SXM column: NVIDIA NVLink: 900GB/s PCIe Gen5: 128GB/s."
+      },
+      "nvswitch_gpu_to_gpu_gb_per_second": {
+        "value": "900",
+        "status": "declared",
+        "source": "dgx-h100-guide",
+        "states": "NVSwitch: 4 x 4th generation NVLinks that provide 900 GB/s GPU-to-GPU bandwidth."
+      },
+      "port_gbit_per_second": {
+        "value": "400",
+        "status": "declared",
+        "source": "infiniband-rates",
+        "states": "InfiniBand unidirectional data rates: NDR, throughput 4x 400 Gbit/s. Each link is duplex."
+      },
+      "ports_per_node": {
+        "value": 8,
+        "status": "declared",
+        "source": "dgx-h100-guide",
+        "states": "Network (Cluster) card: 4 x OSFP ports for 8 x NVIDIA ConnectX-7 Single Port InfiniBand Cards. Each card provides the following speeds: InfiniBand (default): Up to 400Gbps."
+      }
+    }
+  ]
+}
