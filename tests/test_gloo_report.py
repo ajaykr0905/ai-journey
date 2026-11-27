@@ -90,11 +90,13 @@ def synthetic_runner(edit=None):
         results = [rank_result(plan, rank) for rank in range(plan.world_size)]
         if edit is not None:
             edit(plan, results)
+        # One tick of the 1 s clock of synthetic_report, so the worlds fit in
+        # the run, as the verifier requires.
         return WorldRun(
             plan=plan,
             settings=gloo_settings("lo", plan.threads_per_rank),
             results=tuple(results),
-            elapsed_ns=2_000_000_000,
+            elapsed_ns=1_000_000_000,
             log_bytes=(0,) * plan.world_size,
         )
 
