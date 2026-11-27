@@ -358,6 +358,19 @@ class Schedule:
         ]
 
 
+def require_runnable(ranks: int, elements: int) -> None:
+    """Refuse a run whose contribution counts would pass ``MAX_CELLS``.
+
+    The check runs before any buffer exists, so a large S fails at once
+    instead of allocating gigabytes of inputs first.
+    """
+
+    if ranks * ranks * elements > MAX_CELLS:
+        raise CollectiveError(
+            f"a run tracks ranks * ranks * elements counts, at most {MAX_CELLS}"
+        )
+
+
 def run_schedule(
     schedule: Schedule, inputs: numpy.ndarray
 ) -> tuple[numpy.ndarray, numpy.ndarray]:
@@ -370,10 +383,7 @@ def run_schedule(
     if type(schedule) is not Schedule:
         raise TypeError("schedule must be Schedule")
     ranks, elements = schedule.ranks, schedule.elements
-    if ranks * ranks * elements > MAX_CELLS:
-        raise CollectiveError(
-            f"a run tracks ranks * ranks * elements counts, at most {MAX_CELLS}"
-        )
+    require_runnable(ranks, elements)
     if (
         not isinstance(inputs, numpy.ndarray)
         or inputs.dtype != numpy.int64
@@ -407,6 +417,7 @@ def seeded_inputs(seed: int, ranks: int, elements: int) -> numpy.ndarray:
     require_int(seed, "seed", 0, MAX_SEED)
     require_int(ranks, "ranks", 2, MAX_RANKS)
     require_int(elements, "elements", 1, MAX_ELEMENTS)
+    require_runnable(ranks, elements)
     generator = numpy.random.default_rng([seed, ranks, elements])
     return generator.integers(
         -INPUT_BOUND, INPUT_BOUND, size=(ranks, elements), dtype=numpy.int64
@@ -452,6 +463,9 @@ class AllReduceCheck:
 def check_allreduce(schedule: Schedule, seed: int) -> AllReduceCheck:
     """Run a schedule on seeded inputs and compare every rank with ``numpy.sum``."""
 
+    if type(schedule) is not Schedule:
+        raise TypeError("schedule must be Schedule")
+    require_runnable(schedule.ranks, schedule.elements)
     inputs = seeded_inputs(seed, schedule.ranks, schedule.elements)
     values, counts = run_schedule(schedule, inputs)
     expected = numpy.sum(inputs, axis=0, dtype=numpy.int64)

@@ -223,3 +223,17 @@ def test_a_run_refuses_wrong_inputs_and_oversized_counts():
         run_schedule(big, numpy.zeros((2, big.elements), dtype=numpy.int64))
     with pytest.raises(CollectiveError, match="seed"):
         seeded_inputs(-1, 2, 5)
+
+
+def test_an_oversized_check_fails_before_it_draws_any_input(monkeypatch):
+    # Two ranks of 2**30 elements would need 16 GiB of inputs alone.
+    def no_draw(*args, **kwargs):
+        raise AssertionError("the inputs must not be drawn")
+
+    monkeypatch.setattr(numpy.random, "default_rng", no_draw)
+    with pytest.raises(CollectiveError, match="at most"):
+        check_allreduce(exchange(elements=1 << 30), seed=1)
+    with pytest.raises(CollectiveError, match="at most"):
+        seeded_inputs(1, 2, 1 << 30)
+    with pytest.raises(TypeError):
+        check_allreduce("schedule", seed=1)

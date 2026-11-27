@@ -71,6 +71,7 @@ def test_simulate_names_the_tree_nodes_of_a_double_tree(capsys):
         ("--algorithm", "ring", "--ranks", "1", "--elements", "8"),
         ("--algorithm", "tree", "--ranks", "4", "--elements", "0"),
         ("--algorithm", "ring", "--ranks", "64", "--elements", "2000"),
+        ("--algorithm", "tree", "--ranks", "2", "--elements", "1000000000"),
         ("--algorithm", "ring", "--ranks", "4", "--elements", "8", "--seed", "-1"),
     ),
 )
