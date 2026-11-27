@@ -16,7 +16,14 @@ from ai_journey.collective_cost import (
 )
 from ai_journey.collective_double_tree import double_tree_schedule
 from ai_journey.collective_ring import ring_schedule
-from ai_journey.collective_schedule import CollectiveError
+from ai_journey.collective_schedule import (
+    CollectiveError,
+    Schedule,
+    Step,
+    Transfer,
+    check_allreduce,
+    partition,
+)
 from ai_journey.collective_tree import nccl_btree, tree_schedule
 
 RANKS = range(2, 17)
@@ -86,6 +93,32 @@ def test_the_coefficients_are_the_simulated_bytes_per_message_byte(ranks):
     assert bandwidth_coefficient("ring", ranks) <= bandwidth_coefficient(
         "double_tree", ranks
     )
+
+
+def direct_schedule(ranks, elements):
+    """Every rank adds its whole buffer into every other rank in one step."""
+
+    chunks = partition(elements, 1)
+    whole = chunks[0]
+    transfers = tuple(
+        Transfer(source, destination, 0, whole.start, whole.stop, "reduce")
+        for source in range(ranks)
+        for destination in range(ranks)
+        if source != destination
+    )
+    return Schedule("direct", ranks, elements, 4, chunks, (Step("direct", transfers),))
+
+
+@pytest.mark.parametrize("ranks", RANKS)
+def test_a_direct_schedule_takes_one_step_so_no_tree_is_latency_optimal(ranks):
+    # A step may carry several messages per rank, so one step is enough.
+    elements = 2 * ranks + 3
+    schedule = direct_schedule(ranks, elements)
+    counts = schedule.counts()
+
+    assert check_allreduce(schedule, seed=83).passed
+    assert counts.steps == 1 < latency_steps("tree", ranks)
+    assert counts.critical_bytes == (ranks - 1) * elements * 4
 
 
 def test_the_trees_take_fewer_steps_from_four_ranks_on():

@@ -174,7 +174,7 @@ statements for each n from 2 to 16:
 The reason for an odd n is a count. Each tree of this shape has (n + 1) / 2
 nodes when n is odd. Two trees need n + 1 node places, but only n ranks exist.
 
-## Why the ring is bandwidth-optimal and the tree is latency-optimal
+## Why the ring is bandwidth-optimal and the tree has a logarithmic latency
 
 The closed forms below come from the counts of the simulator. The tests hold
 each form equal to the counts for n = 2 to 16 and for S = 1 to 33, 97, 255 and
@@ -205,16 +205,24 @@ This table gives the steps and c of each algorithm:
 | 16 | 30 | 15/8 | 8 | 14 | 8 | 7 | 7 |
 
 The bandwidth bound comes from the PERFORMANCE.md page of nccl-tests. Each
-element needs n - 1 additions and n assignments, so 2(n - 1) transfers. The n
-ranks share these transfers, so one rank moves at least 2(n - 1) / n x M
+element needs n - 1 additions and n assignments. Each operation needs one
+transfer, except one assignment at most: the first output can stay on the rank
+of the last input. Thus each element needs 2(n - 1) transfers.
+
+The n ranks share these transfers, so one rank moves at least 2(n - 1) / n x M
 bytes. The ring moves exactly that share when n divides S. The tests show that
 no schedule here moves less. Thus the ring is bandwidth-optimal.
 
 The trees take 2L steps, and the ring takes 2(n - 1) steps. For 16 ranks, that
 is 8 steps against 30. For 128 ranks, it is 14 steps against 254. Thus the
 latency term of a tree grows with log2 n, and the latency term of the ring
-grows with n. The NCCL 2.4 blog calls this "a logarithmic latency". In that
-sense, the tree is latency-optimal.
+grows with n. The NCCL 2.4 blog calls this "a logarithmic latency".
+
+In this step model, the tree is not latency-optimal. A rank can send and
+receive several buffers in one step. Thus a direct schedule needs 1 step:
+every rank sends its whole buffer to every other rank, and each receiver adds
+it. The tests run this schedule, and every rank matches `numpy.sum`. But each
+rank moves (n - 1) x M bytes in that step.
 
 A tree and the ring take equal time at the crossover size:
 
@@ -230,12 +238,15 @@ alpha is 0.6 us and beta is 1 / (300 GB/s). Then M* = 8 x 0.6 us x 300 GB/s /
 
 The NCCL 2.4 blog also gives the volume of data for two trees. It states:
 "each rank will at most receive half of the data twice and send half of the
-data twice". The simulator agrees on the volume. Over the whole double tree,
-one rank sends at most S + 2 ceil(S / 2) elements. That is 2S for an even S
-and n of 4 or more. But the critical path bytes are larger, F(n) S for an
-even S, because the levels of the tree work one after another. The tree
-kernel of NCCL moves the data of each channel in chunks. Thus its levels can
-work on different chunks at the same time. This lab does not simulate chunks.
+data twice". The simulator agrees in each phase, reduce or broadcast: one rank
+sends at most two halves and receives at most two halves. Over the whole
+double tree, one rank sends at most S + 2 ceil(S / 2) elements. That is 2S for
+an even S and n of 4 or more.
+
+But the critical path bytes are larger, F(n) S for an even S, because the
+levels of the tree work one after another. The tree kernel of NCCL moves the
+data of each channel in chunks. Thus its levels can work on different chunks
+at the same time. This lab does not simulate chunks.
 
 ## busbw against algbw
 
@@ -373,12 +384,13 @@ The model has these limits:
    the LL latencies for every size, and the full link rate for every byte.
 4. The model is synchronous, so each step waits for its slowest transfer. The
    tuning code of NCCL v2.29.7-1 charges the network latency on 2(N - 1) ring
-   steps only, and the NVLink latency on the other steps.
-5. For 16 nodes and the same two latencies, that NCCL rule gives 224 x 0.6 +
-   30 x 2.7 = 215.4 us. This model gives 254 x 2.7 = 685.8 us. The comparison
-   leaves out three NCCL terms: a base latency, a network overhead and the
-   latency of the network graph. The network overhead is 1 or 2 us. NCCL uses
-   it for the other ring steps when it exceeds the NVLink step latency.
+   steps only. For N >= 2, it charges each other ring step the larger of the
+   NVLink latency and a network overhead. By default, `getNetOverhead` gives
+   1 us, or 2 us on an AMD x86 CPU.
+5. Both overheads exceed the 0.6 us of NVLink. Thus for 16 nodes, that NCCL
+   rule gives 224 x 1 + 30 x 2.7 = 305.0 us, or 224 x 2 + 30 x 2.7 = 529.0 us.
+   This model gives 254 x 2.7 = 685.8 us. The comparison leaves out two NCCL
+   terms: a base latency and the latency of the network graph.
 6. For two or more nodes, the model prices each tree step as if the step
    crosses the network. The tests show that some tree steps stay inside the
    nodes, so the model overstates the tree time.

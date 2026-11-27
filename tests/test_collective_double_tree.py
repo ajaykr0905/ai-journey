@@ -120,3 +120,25 @@ def test_a_rank_sends_and_receives_at_most_two_halves_per_phase(ranks):
 
         assert counts.max_rank_sent_bytes == expected, (ranks, elements)
         assert counts.max_rank_received_bytes == expected, (ranks, elements)
+
+
+@pytest.mark.parametrize("ranks", RANKS)
+def test_each_phase_moves_at_most_two_halves_per_rank_as_the_blog_states(ranks):
+    # The NCCL 2.4 blog: "each rank will at most receive half of the data
+    # twice and send half of the data twice". That holds in each phase.
+    for elements in (2 * ranks, 2 * ranks + 1, 97, 98):
+        schedule = double_tree_schedule(ranks, elements, 1)
+        half = -(-elements // 2)
+        for phase in ("reduce", "broadcast"):
+            loads = [
+                load
+                for step, load in zip(schedule.steps, schedule.step_loads())
+                if step.phase == phase
+            ]
+            sent = max(sum(load.sent[rank] for load in loads) for rank in range(ranks))
+            received = max(
+                sum(load.received[rank] for load in loads) for rank in range(ranks)
+            )
+            assert sent <= 2 * half and received <= 2 * half, (ranks, elements)
+            if ranks >= 4 and elements % 2 == 0:
+                assert sent == received == elements, (ranks, elements, phase)

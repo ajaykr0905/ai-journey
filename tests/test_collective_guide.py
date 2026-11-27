@@ -217,18 +217,57 @@ def test_the_quoted_numbers_come_from_the_code():
     ring_sixteen = predict_message(sixteen, 1 << 30, 4)[0]
     assert f"ring shows {decimal_text(gigabytes(ring_one.busbw), 1)} GB/s" in text
     assert f"ring shows {decimal_text(gigabytes(ring_sixteen.busbw), 1)} GB/s" in text
-    # The NCCL ring rule against this model, for 16 nodes of 8 GPUs.
-    ranks, nodes = 128, 16
-    inter = 2 * (nodes - 1)
-    nccl = (2 * (ranks - 1) - inter) * Fraction(3, 5) + inter * Fraction(27, 10)
-    model = 2 * (ranks - 1) * Fraction(27, 10)
-    assert f"224 x 0.6 + 30 x 2.7 = {decimal_text(nccl, 1)} us" in text
-    assert f"254 x 2.7 = {decimal_text(model, 1)} us" in text
     tampers = [
         name for name in dir(test_collective_verify) if name.startswith("tamper_")
     ]
     assert f"The tests reseal {len(tampers)} tampered reports" in text
     assert "315 checked runs" in text
+
+
+def test_the_nccl_ring_rule_charges_the_network_overhead_between_nodes():
+    # NCCL v2.29.7-1 tuning.cc, ring branch: for nNodes > 1 it sets
+    # intraLat = max(intraLat, netOverhead), and getNetOverhead returns 1.0
+    # or 2.0 by default. So between nodes, no ring step costs only the
+    # 0.6 us NVLink latency.
+    text = flat(guide())
+    ranks, nodes = 128, 16
+    inter = 2 * (nodes - 1)
+    nvlink, network = Fraction(3, 5), Fraction(27, 10)
+    for overhead in (1, 2):
+        intra = max(nvlink, Fraction(overhead))
+        nccl = (2 * (ranks - 1) - inter) * intra + inter * network
+        assert f"224 x {overhead} + 30 x 2.7 = {decimal_text(nccl, 1)} us" in text
+    assert "224 x 0.6" not in text and "215.4" not in text
+    model = 2 * (ranks - 1) * network
+    assert f"254 x 2.7 = {decimal_text(model, 1)} us" in text
+
+
+def test_the_guide_does_not_call_the_tree_latency_optimal():
+    # test_collective_cost runs a one-step direct schedule that passes the
+    # numpy.sum check, so no tree is latency-optimal in this step model.
+    text = flat(guide())
+
+    assert "tree is latency-optimal" not in text
+    assert "In this step model, the tree is not latency-optimal." in text
+    assert "a direct schedule needs 1 step" in text
+
+
+def test_the_guide_reads_the_blog_volume_per_phase():
+    # "half of the data twice" is S per phase. test_collective_double_tree
+    # holds each phase to two halves, so the whole double tree moves 2S.
+    text = flat(guide())
+
+    assert "The simulator agrees on the volume." not in text
+    assert "The simulator agrees in each phase, reduce or broadcast" in text
+
+
+def test_the_guide_counts_the_transfers_as_nccl_tests_does():
+    # PERFORMANCE.md: n - 1 additions and n assignments, and every step is on
+    # a different rank except potentially one, so 2(n - 1) transfers.
+    text = flat(guide())
+
+    assert "n assignments, so 2(n - 1) transfers" not in text
+    assert "Each operation needs one transfer, except one assignment at most" in text
 
 
 def test_the_guide_pins_the_report_digest():
