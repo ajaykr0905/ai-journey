@@ -436,9 +436,10 @@ def launch_world(
     processes: list[subprocess.Popen] = []
     logs = [folder / f"rank-{rank}.log" for rank in range(plan.world_size)]
     results = [folder / f"rank-{rank}.json" for rank in range(plan.world_size)]
-    previous = None
-    if threading.current_thread() is threading.main_thread():
-        previous = signal.signal(signal.SIGTERM, _terminated)
+    # Only the main thread can install a handler. ``signal.signal`` returns
+    # None for a handler that Python did not install; SIG_DFL replaces it.
+    installed = threading.current_thread() is threading.main_thread()
+    previous = signal.signal(signal.SIGTERM, _terminated) if installed else None
     try:
         plan_path = folder / "plan.json"
         write_json(plan_path, plan.to_mapping(free_port(plan.address)))
@@ -477,11 +478,14 @@ def launch_world(
         )
     finally:
         # A second SIGTERM must not cut the shutdown short.
-        if previous is not None:
+        if installed:
             signal.signal(signal.SIGTERM, signal.SIG_IGN)
         try:
             _stop(processes, grace_seconds)
         finally:
-            if previous is not None:
-                signal.signal(signal.SIGTERM, previous)
+            if installed:
+                signal.signal(
+                    signal.SIGTERM,
+                    signal.SIG_DFL if previous is None else previous,
+                )
             shutil.rmtree(folder, ignore_errors=True)

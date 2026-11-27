@@ -1,6 +1,8 @@
 import json
 import os
+import signal
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -244,6 +246,47 @@ def test_a_rank_that_ignores_sigterm_is_killed_after_the_grace(tmp_path):
         launch_world(tiny_plan(2), timeout_seconds=1, grace_seconds=1, command=command)
 
     assert time.monotonic() - started < 20
+    assert_reaped(pids)
+
+
+def test_a_sigterm_to_the_launcher_stops_the_world_and_restores_the_handler(
+    tmp_path,
+):
+    command, pids = fake_command(tmp_path, "hang")
+    before = signal.getsignal(signal.SIGTERM)
+    timer = threading.Timer(1.0, os.kill, (os.getpid(), signal.SIGTERM))
+    timer.start()
+    try:
+        with pytest.raises(GlooLaunchError, match="received signal 15"):
+            launch_world(
+                tiny_plan(2), timeout_seconds=60, grace_seconds=2, command=command
+            )
+    finally:
+        timer.cancel()
+
+    assert signal.getsignal(signal.SIGTERM) == before
+    assert_reaped(pids)
+
+
+def test_a_sigint_to_the_launcher_stops_the_world_and_removes_its_folder(tmp_path):
+    command, pids = fake_command(tmp_path, "hang")
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    timer = threading.Timer(1.0, os.kill, (os.getpid(), signal.SIGINT))
+    timer.start()
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            launch_world(
+                tiny_plan(2),
+                timeout_seconds=60,
+                grace_seconds=2,
+                command=command,
+                workspace=workspace,
+            )
+    finally:
+        timer.cancel()
+
+    assert list(workspace.iterdir()) == []
     assert_reaped(pids)
 
 
