@@ -6,7 +6,7 @@ from pathlib import Path
 
 from ai_journey import gloo_cli
 from ai_journey.gloo_config import load_config, ring_segments
-from ai_journey.gloo_launch import REMOVED_VARIABLES
+from ai_journey.gloo_launch import REFUSED_VARIABLES, REMOVED_VARIABLES
 from ai_journey.gloo_report import MEASUREMENT_BOUNDARY
 from test_gloo_recorded import RECORDED_REPORT_JSON
 
@@ -68,7 +68,7 @@ def test_the_guide_states_the_exit_codes_settings_and_prefixes():
         '| `GLOO_DEVICE_TRANSPORT=TCP` | the start fails: "unsupported gloo device" |',
     ):
         assert phrase in text
-    for name in REMOVED_VARIABLES:
+    for name in (*REMOVED_VARIABLES, *REFUSED_VARIABLES):
         assert f"`{name}`" in text
 
 

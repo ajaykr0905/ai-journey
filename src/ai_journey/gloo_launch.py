@@ -16,6 +16,12 @@ settings that this host needs:
   platform default transport and the full connection mesh apply. On the
   development host the default is libuv: ``TCP`` there fails with
   "unsupported gloo device".
+- A caller value of a variable in ``REFUSED_VARIABLES`` stops the launch.
+  Torch 2.15 reads each one in every rank to change what a collective runs,
+  and the report records none of them. On the development host,
+  ``TORCH_DISTRIBUTED_DEBUG=DETAIL`` made each 2-rank 1 KiB median 1.9 to
+  3.4 times the median without it, with the same recorded settings and
+  empty rank logs.
 
 The launcher writes the plan into a private folder, starts every rank in
 that folder, and polls. A rank that exits with an error stops the others at
@@ -70,6 +76,18 @@ RESULT_SCHEMA = "ai-journey.gloo-allreduce-rank.v1"
 LOOPBACK_NAMES = ("lo0", "lo")
 THREAD_VARIABLES = ("OMP_NUM_THREADS", "MKL_NUM_THREADS")
 REMOVED_VARIABLES = ("GLOO_DEVICE_TRANSPORT", "TORCH_GLOO_LAZY_INIT")
+# Each name maps to the one value that keeps a collective as torch ships it,
+# or to None when the launcher accepts no value. In torch 2.15, DETAIL wraps
+# each collective in extra checks, TORCH_DIST_NAN_CHECK=1 adds a NaN check to
+# each one, the two buffer sizes set the flight recorder of each call, and
+# TorchComms can replace the gloo backend.
+REFUSED_VARIABLES = {
+    "TORCH_DISTRIBUTED_DEBUG": "OFF",
+    "TORCH_DIST_NAN_CHECK": "0",
+    "TORCH_DISTRIBUTED_USE_TORCHCOMMS": "0",
+    "TORCH_FR_BUFFER_SIZE": None,
+    "TORCH_NCCL_TRACE_BUFFER_SIZE": None,
+}
 MAX_PLAN_BYTES = 64 * 1024
 MAX_RESULT_BYTES = 4 << 20
 POLL_SECONDS = 0.01
@@ -152,8 +170,19 @@ def package_root() -> Path:
 def worker_environment(
     base: Mapping[str, str], *, interface: str, threads: int, root: Path
 ) -> dict[str, str]:
-    """Copy the caller's environment with the gloo and thread settings applied."""
+    """Copy the caller's environment with the gloo and thread settings applied.
 
+    A caller variable that would change each timed collective stops the copy,
+    because the report could not show that the clock timed more than gloo.
+    """
+
+    for name, neutral in REFUSED_VARIABLES.items():
+        value = base.get(name)
+        if value is not None and (neutral is None or value.upper() != neutral):
+            raise GlooLaunchError(
+                f"{name}={value} changes each timed collective, and the report "
+                f"cannot record it: unset {name} to time gloo alone"
+            )
     environment = {
         key: value for key, value in base.items() if key not in REMOVED_VARIABLES
     }

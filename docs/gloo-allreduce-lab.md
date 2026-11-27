@@ -72,7 +72,7 @@ values each, on macOS 27.2.1 (arm64) with torch 2.15.0:
 | `GLOO_DEVICE_TRANSPORT=UV` | the all-reduce runs |
 
 Thus the macOS build of torch 2.15.0 on this host uses the libuv transport
-of gloo, and its loopback interface is `lo0`. A Linux host names it `lo`.
+of gloo, and its loopback interface is `lo0`.
 
 The launcher in `ai_journey.gloo_launch` applies these settings to every
 rank:
@@ -84,11 +84,28 @@ rank:
   rank, which is 1. Thus 8 ranks do not each start a full thread pool.
 - The launcher removes `GLOO_DEVICE_TRANSPORT` and `TORCH_GLOO_LAZY_INIT`.
   Thus the platform default transport and the full connection mesh apply.
+- The launcher refuses to start a world when the caller's environment sets
+  a variable that changes each collective. Torch 2.15 reads these
+  variables in each rank: `TORCH_DISTRIBUTED_DEBUG`, `TORCH_DIST_NAN_CHECK`,
+  `TORCH_DISTRIBUTED_USE_TORCHCOMMS`, `TORCH_FR_BUFFER_SIZE` and
+  `TORCH_NCCL_TRACE_BUFFER_SIZE`. The launcher accepts only `OFF` in any
+  letter case for the first variable, and only `0` for the next two. The
+  report records none of them. Another torch version can read more such
+  variables, and the launcher does not refuse them.
+
+A probe on 2026-11-27 at 11:46 IST measured the effect of the first
+variable. It used an earlier launcher of this branch, which did not refuse
+the variable. It ran three pairs of 2-rank worlds, one world without and
+one with `TORCH_DISTRIBUTED_DEBUG=DETAIL`. The `uptime` command printed load
+averages of 11.47, 10.93 and 10.70 before the probe and 11.43, 10.94 and
+10.71 after it. With DETAIL, each 1 KiB median was 1.9 to 3.4 times the
+median of the world without it. The recorded settings and the empty rank
+logs did not change, so a report could not show the difference.
 
 The PyTorch 2.15 distributed page names `GLOO_SOCKET_IFNAME` as the
-override of the interface. The Linux CI job will show its own transport.
-This guide states no Linux fact, because no Linux run occurred before this
-text.
+override of the interface. The report records the interface and the
+variables above, but not the transport. No Linux run occurred before this
+text, so this guide does not state how gloo runs on Linux.
 
 ## How a world runs
 

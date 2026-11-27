@@ -239,6 +239,24 @@ def test_a_failed_world_exits_2_without_a_report(tmp_path, capsys):
     assert not output.exists()
 
 
+def test_a_debug_wrapper_in_the_environment_exits_2_without_a_report(
+    tmp_path, capsys, monkeypatch
+):
+    config = write_config(tmp_path)
+    output = tmp_path / "never" / "report.json"
+    monkeypatch.setenv("TORCH_DISTRIBUTED_DEBUG", "DETAIL")
+
+    code = main(
+        ["run", "--config", str(config), "--output", str(output)],
+        load_average=steady_load,
+        availability=lambda: "2.15.0",
+    )
+
+    assert code == EXIT_INVALID
+    assert "TORCH_DISTRIBUTED_DEBUG=DETAIL changes" in capsys.readouterr().err
+    assert not output.parent.exists()
+
+
 def test_the_parser_refuses_abbreviations_and_missing_arguments():
     with pytest.raises(SystemExit) as stopped:
         build_parser().parse_args(["run", "--conf", "x", "--output", "y"])

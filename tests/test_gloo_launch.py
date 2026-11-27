@@ -135,6 +135,53 @@ def test_each_rank_gets_the_gloo_and_thread_settings_only():
     assert base["OMP_NUM_THREADS"] == "11"
 
 
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("TORCH_DISTRIBUTED_DEBUG", "DETAIL"),
+        ("TORCH_DISTRIBUTED_DEBUG", "info"),
+        ("TORCH_DIST_NAN_CHECK", "1"),
+        ("TORCH_DISTRIBUTED_USE_TORCHCOMMS", "1"),
+        ("TORCH_FR_BUFFER_SIZE", "0"),
+        ("TORCH_NCCL_TRACE_BUFFER_SIZE", "4000"),
+    ],
+)
+def test_a_caller_setting_that_changes_each_collective_is_refused(name, value):
+    with pytest.raises(GlooLaunchError, match=f"{name}={value} changes"):
+        worker_environment(
+            {"PATH": "/bin", name: value}, interface="lo", threads=1, root=Path("/r")
+        )
+
+
+def test_the_off_values_of_those_settings_pass_unchanged():
+    base = {
+        "TORCH_DISTRIBUTED_DEBUG": "off",
+        "TORCH_DIST_NAN_CHECK": "0",
+        "TORCH_DISTRIBUTED_USE_TORCHCOMMS": "0",
+    }
+    environment = worker_environment(base, interface="lo", threads=1, root=Path("/r"))
+
+    assert {name: environment[name] for name in base} == base
+
+
+def test_a_refused_setting_stops_the_launch_before_any_rank_starts(tmp_path):
+    command, pids = fake_command(tmp_path, "ok")
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+
+    with pytest.raises(GlooLaunchError, match="TORCH_DISTRIBUTED_DEBUG=DETAIL"):
+        launch_world(
+            tiny_plan(2),
+            timeout_seconds=60,
+            grace_seconds=2,
+            command=command,
+            workspace=workspace,
+            environment={**os.environ, "TORCH_DISTRIBUTED_DEBUG": "DETAIL"},
+        )
+    assert list(pids.iterdir()) == []
+    assert list(workspace.iterdir()) == []
+
+
 def test_the_free_port_can_be_bound_again():
     import socket
 
