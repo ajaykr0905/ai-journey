@@ -6,6 +6,7 @@ for each rank and iteration. Its reports are labeled synthetic. Only the
 last test launches real gloo ranks, and it skips on a host without gloo.
 """
 
+import dataclasses
 import json
 from pathlib import Path
 
@@ -190,6 +191,17 @@ def break_rank(name, value, size_index=None):
 def test_a_broken_rank_result_stops_the_run_without_a_report(edit, message):
     with pytest.raises(GlooAllreduceError, match=message):
         synthetic_report(edit=edit)
+
+
+def test_a_runner_that_runs_another_plan_is_refused():
+    def other_plan(plan, *, timeout_seconds, grace_seconds):
+        shorter = dataclasses.replace(plan, sizes_bytes=plan.sizes_bytes[:3])
+        return synthetic_runner()(
+            shorter, timeout_seconds=timeout_seconds, grace_seconds=grace_seconds
+        )
+
+    with pytest.raises(GlooAllreduceError, match="did not run the declared plan"):
+        measure_report(small_config(), runner=other_plan, load_average=steady_load)
 
 
 def test_a_run_past_its_budget_and_a_bad_load_reading_stop_the_run():

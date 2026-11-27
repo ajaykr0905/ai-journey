@@ -246,7 +246,10 @@ def _check_rank(record: object, rank: int, plan: WorldPlan, interface: str) -> d
     for item in sizes:
         label = f"rank {rank}, {item['bytes']} bytes"
         _require(set(item) == _SIZE_FIELDS, f"{label}: fields do not match the schema")
-        _require(item["elements"] * 4 == item["bytes"], f"{label}: wrong element count")
+        _require(
+            type(item["elements"]) is int and item["elements"] * 4 == item["bytes"],
+            f"{label}: wrong element count",
+        )
         samples = item["samples_ns"]
         _require(
             type(samples) is list
@@ -311,11 +314,10 @@ def _size_record(
 
 
 def _world_record(
-    config: GlooConfig, run: object, load: dict[str, list[float]]
+    config: GlooConfig, run: WorldRun, load: dict[str, list[float]]
 ) -> tuple[dict[str, object], WorldFit, str]:
     """Check one world and return its record, its fit and its torch version."""
 
-    _require(isinstance(run, WorldRun), "a runner must return a WorldRun")
     plan = run.plan
     _require(
         type(run.settings) is dict and type(run.settings.get("interface")) is str,
@@ -446,10 +448,15 @@ def build_report(
             f"the run passed max_runtime_seconds={config.benchmark.max_runtime_seconds}",
         )
         world_before = _load(load_average)
+        plan = world_plan(config, world_size)
         run = run_world(
-            world_plan(config, world_size),
+            plan,
             timeout_seconds=min(config.launch.world_timeout_seconds, left / 1e9),
             grace_seconds=config.launch.shutdown_grace_seconds,
+        )
+        _require(
+            isinstance(run, WorldRun) and run.plan == plan,
+            f"world {world_size}: the runner did not run the declared plan",
         )
         world_load = {"before": world_before, "after": _load(load_average)}
         record, fits[world_size], version = _world_record(config, run, world_load)
