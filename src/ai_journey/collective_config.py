@@ -463,7 +463,11 @@ def load_config(path: Path) -> CollectiveModelConfig:
 
 
 def config_sha256(payload: bytes) -> str:
-    """Return the SHA-256 of the config file bytes, as a report records them."""
+    """Return the SHA-256 of the config file bytes.
+
+    A report records the digest of the canonical config mapping instead, so
+    that the layout of the file cannot change it. The two digests differ.
+    """
 
     if type(payload) is not bytes:
         raise TypeError("payload must be bytes")

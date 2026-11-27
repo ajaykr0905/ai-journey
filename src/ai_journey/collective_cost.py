@@ -2,8 +2,8 @@
 
 Each closed form is read off the schedules of ``collective_ring``,
 ``collective_tree`` and ``collective_double_tree``. The tests hold each form
-equal to the counts of every schedule for n = 2 to 16 and ragged buffers of S
-elements of e bytes:
+equal to the counts of every schedule for n = 2 to 16, 32 and 64 and ragged
+buffers of S elements of e bytes:
 
 * ring: 2(n - 1) steps and 2(n - 1) ceil(S / n) e critical path bytes;
 * tree: 2L steps and 2 F(n) S e critical path bytes;

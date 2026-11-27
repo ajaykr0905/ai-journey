@@ -20,6 +20,7 @@ from ai_journey.collective_double_tree import double_tree_schedule
 from ai_journey.collective_metrics import gigabytes
 from ai_journey.collective_report import DIGEST_FIELD, build_report, seal_report
 from ai_journey.collective_ring import ring_schedule
+from ai_journey.collective_schedule import MAX_RANKS
 from ai_journey.collective_topology import fastest, placements, predict_message
 from ai_journey.matmul_model_traffic import decimal_text
 
@@ -268,6 +269,41 @@ def test_the_guide_counts_the_transfers_as_nccl_tests_does():
 
     assert "n assignments, so 2(n - 1) transfers" not in text
     assert "Each operation needs one transfer, except one assignment at most" in text
+
+
+def test_the_guide_states_where_each_tamper_fails():
+    cases = dict(
+        next(
+            mark.args[1]
+            for mark in (
+                test_collective_verify.test_a_resealed_tampered_report_fails_verification
+            ).pytestmark
+            if mark.name == "parametrize"
+        )
+    )
+    text = flat(guide())
+
+    # A valid config change fails where its first computed effect shows.
+    assert cases[test_collective_verify.tamper_config_value].startswith(
+        r"prediction\.placements"
+    )
+    assert "fails at the field that the test changes" not in text
+    assert "Each report fails at the field that the test names." in text
+    assert (
+        "That report fails at the first prediction row that depends on the value."
+        in text
+    )
+
+
+def test_the_guide_names_the_rank_counts_that_the_simulator_checks():
+    text = flat(guide())
+
+    assert MAX_RANKS == 64 and max(where.ranks for where in placements(CONFIG)) == 128
+    assert "They also hold for n = 32 and 64, the ranks of 4 and 8 nodes." in text
+    assert (
+        "The simulator accepts at most 64 ranks, so the 16-node rows of the model "
+        "use the closed forms alone." in text
+    )
 
 
 def test_the_guide_pins_the_report_digest():

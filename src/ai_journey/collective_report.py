@@ -1,7 +1,7 @@
 """Sealed report of the Day 83 collective lab: simulation, cost model and table.
 
 ``build_report`` runs the ring, the tree and the double tree for every rank
-count from 2 to 16 and every declared buffer length on seeded int64 inputs,
+count from 2 to 16 and every pinned buffer length on seeded int64 inputs,
 checks each run against ``numpy.sum``, and records each schedule's counts
 next to the closed forms of ``collective_cost``. It adds three worked
 examples step by step, the shapes and node sets of NCCL's two trees, the

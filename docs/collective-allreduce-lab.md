@@ -178,7 +178,10 @@ nodes when n is odd. Two trees need n + 1 node places, but only n ranks exist.
 
 The closed forms below come from the counts of the simulator. The tests hold
 each form equal to the counts for n = 2 to 16 and for S = 1 to 33, 97, 255 and
-1000 elements. Here e is the element size in bytes, and L is `ceil(log2 n)`.
+1000 elements. They also hold for n = 32 and 64, the ranks of 4 and 8 nodes.
+The simulator accepts at most 64 ranks, so the 16-node rows of the model use
+the closed forms alone. Here e is the element size in bytes, and L is
+`ceil(log2 n)`.
 
 | Algorithm | Steps | Critical path bytes |
 |---|---|---|
@@ -438,7 +441,8 @@ The verifier recomputes each section with its own code:
    byte for byte.
 
 The tests reseal 21 tampered reports. Each report fails at the field that the
-test changes.
+test names. One test changes a config value to another valid value. That
+report fails at the first prediction row that depends on the value.
 
 ## Sources outside the config
 

@@ -14,10 +14,12 @@ n = 8N ranks, and one (alpha, beta) pair prices every step of a run:
   the network. Every ring step crosses it; a tree step can stay inside the
   nodes, so the model overstates the tree time.
 
-The steps and critical path bytes come from ``collective_cost.cost_counts``,
-the closed forms that equal the simulator's counts. algbw and busbw follow
-``collective_metrics``, and ``crossover`` gives the size where a tree and the
-ring take equal time on the same (alpha, beta).
+The steps and critical path bytes come from ``collective_cost.cost_counts``.
+The tests hold those closed forms equal to the simulator's counts up to 64
+ranks, the most that the simulator accepts, so the 128 ranks of 16 nodes rest
+on the closed forms alone. algbw and busbw follow ``collective_metrics``, and
+``crossover`` gives the size where a tree and the ring take equal time on the
+same (alpha, beta).
 """
 
 from __future__ import annotations

@@ -15,6 +15,7 @@ from ai_journey.collective_config import (
     read_config,
 )
 from ai_journey.collective_schedule import CollectiveError
+from ai_journey.kernel_launch_io import canonical_sha256
 
 ROOT = Path(__file__).resolve().parents[1]
 PINNED = ROOT / "config/day-83-collective-model.json"
@@ -69,11 +70,14 @@ def test_every_input_is_declared_and_cites_an_https_page():
     assert "No value is a measurement" in statement
 
 
-def test_read_config_returns_the_bytes_that_a_report_hashes():
+def test_read_config_returns_the_file_bytes_and_their_own_digest():
     payload, config = read_config(PINNED)
 
     assert payload == PINNED.read_bytes()
     assert len(config_sha256(payload)) == 64
+    # A report hashes the canonical mapping instead, so the file layout
+    # cannot change it, and the two digests differ for this file.
+    assert config_sha256(payload) != canonical_sha256(config.to_mapping())
     with pytest.raises(TypeError):
         config_sha256("text")
 

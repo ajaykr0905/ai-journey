@@ -48,6 +48,27 @@ def test_the_closed_forms_equal_the_simulator_counts(ranks):
             ), (algorithm, ranks, elements)
 
 
+@pytest.mark.parametrize("ranks", (32, 64))
+def test_the_closed_forms_hold_for_the_ranks_of_four_and_eight_nodes(ranks):
+    # The topology table prices these rank counts with the closed forms.
+    for elements in (1, ranks - 1, 2 * ranks, 2 * ranks + 3, 1000):
+        for algorithm, build in BUILDERS.items():
+            counts = build(ranks, elements).counts()
+            formula = cost_counts(algorithm, ranks, elements)
+
+            assert (formula.steps, formula.critical_bytes) == (
+                counts.steps,
+                counts.critical_bytes,
+            ), (algorithm, ranks, elements)
+
+
+def test_the_simulator_refuses_the_128_ranks_of_sixteen_nodes():
+    for build in BUILDERS.values():
+        with pytest.raises(CollectiveError, match="ranks"):
+            build(128, 1024)
+    assert cost_counts("double_tree", 128, 1024).steps == 14
+
+
 @pytest.mark.parametrize("element_bytes", (1, 2, 8))
 def test_the_forms_scale_with_the_element_width(element_bytes):
     for ranks, elements in ((3, 10), (8, 61), (13, 5)):
