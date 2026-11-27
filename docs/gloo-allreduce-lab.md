@@ -110,9 +110,20 @@ text, so this guide does not state how gloo runs on Linux.
 ## How a world runs
 
 The launcher starts one process of `ai_journey.gloo_worker` for each rank.
-Rank 0 holds the rendezvous store on 127.0.0.1, at a port that the system
-reported free. Another process can take that port first. Then rank 0
-fails, and the launcher reports the failure without a second attempt.
+The ranks meet through a file store in the private folder of the world, as
+`ai_journey.ddp_launch` of the distributed CPU lab does. Thus no rank
+listens on a port for the rendezvous.
+
+The config declares the address 127.0.0.1, and the loader refuses any other
+address. The launcher does not give that address to the ranks. The gloo
+sockets bind the address of the interface that `GLOO_SOCKET_IFNAME` names.
+
+An earlier launcher of this branch gave rank 0 a TCP store instead. On
+2026-11-27 at 11:47 IST, `lsof` showed that store as `*:57455` during a
+2-rank world. So it listened on every interface of the host, not on
+127.0.0.1 alone. Its port also came from a probe, and another process
+could take that port first. With the file store, `lsof` showed only the
+gloo sockets of the ranks, on 127.0.0.1.
 
 The launcher writes the plan into a private folder and polls the ranks:
 
@@ -210,12 +221,22 @@ the source, not from the run.
 
 ## Results of the pinned run
 
-The pinned run started at 10:28:39 IST on 2026-11-27, from commit
-`d6abe0fe` of this branch with a clean tree. It ran under the timing lock
-of the shared host. The report clock gives a run time of 22 s. The
-`uptime` command printed load averages of 6.68, 6.37 and 5.94 before the
-run, and 8.32, 6.74 and 6.08 after it. Other jobs on the host caused this
-load.
+The pinned run started at 10:28:39 IST on 2026-11-27, from a clean tree.
+It ran under the timing lock of the shared host. The report clock gives a
+run time of 22 s. The `uptime` command printed load averages of 6.68, 6.37
+and 5.94 before the run, and 8.32, 6.74 and 6.08 after it. Other jobs on
+the host caused this load.
+
+The run log names commit `d6abe0fe`, the state of this branch at the time
+of the run. This run and the recorded run of the test suite used the TCP
+store of that commit for the rendezvous. Later commits changed the
+rendezvous, the signal handling and the checks of the launcher and the
+report. Later fixes changed the config loader, the setup of the input
+tensors, the verifier and the exit codes. A rewrite of the branch put the
+review fixes into the earlier commits, so the branch does not hold
+`d6abe0fe` now. These changes did not change the code of the timed part of
+each iteration: the copy, the barrier and the clock around
+`dist.all_reduce`.
 
 The report digest is
 `324d265f4b90fa4d335a3f0638917c79effdbbfa4e2d15a1686f86378e023373`. It

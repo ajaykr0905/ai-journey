@@ -16,7 +16,6 @@ from ai_journey.gloo_launch import (
     GlooTimeoutError,
     GlooUnavailableError,
     WorldPlan,
-    free_port,
     launch_world,
     loopback_interface,
     read_plan,
@@ -69,7 +68,6 @@ requires_gloo = pytest.mark.skipif(
 def tiny_plan(world_size=2, **changes):
     fields = {
         "world_size": world_size,
-        "address": "127.0.0.1",
         "threads_per_rank": 1,
         "collective_timeout_seconds": 30,
         "sizes_bytes": (1024, 4096, 16384),
@@ -182,14 +180,6 @@ def test_a_refused_setting_stops_the_launch_before_any_rank_starts(tmp_path):
     assert list(workspace.iterdir()) == []
 
 
-def test_the_free_port_can_be_bound_again():
-    import socket
-
-    port = free_port()
-    with socket.socket() as again:
-        again.bind(("127.0.0.1", port))
-
-
 def test_require_gloo_names_what_is_missing():
     def no_torch(name):
         raise ImportError(name)
@@ -218,12 +208,16 @@ def test_require_gloo_names_what_is_missing():
 def test_the_plan_file_round_trips_and_refuses_another_schema(tmp_path):
     plan = world_plan(load_config(ROOT / "config/day-83-gloo-allreduce.json"), 8)
     path = tmp_path / "plan.json"
-    gloo_launch.write_json(path, plan.to_mapping(40000))
+    rendezvous = str(tmp_path / "rendezvous")
+    gloo_launch.write_json(path, plan.to_mapping(rendezvous))
 
-    assert read_plan(path) == (plan, 40000)
+    assert read_plan(path) == (plan, rendezvous)
     assert plan.sizes_bytes[-1] == 64 << 20
-    path.write_text(json.dumps({**plan.to_mapping(40000), "extra": 1}))
+    path.write_text(json.dumps({**plan.to_mapping(rendezvous), "extra": 1}))
     with pytest.raises(GlooAllreduceError, match="schema"):
+        read_plan(path)
+    path.write_text(json.dumps({**plan.to_mapping(rendezvous), "rendezvous": "r"}))
+    with pytest.raises(GlooAllreduceError, match="absolute file path"):
         read_plan(path)
     with pytest.raises(GlooAllreduceError, match="not declared"):
         world_plan(load_config(ROOT / "config/day-83-gloo-allreduce.json"), 3)
@@ -253,6 +247,67 @@ def test_a_world_of_fake_ranks_returns_each_result_in_rank_order(tmp_path):
     assert run.settings["removed"] == ["GLOO_DEVICE_TRANSPORT", "TORCH_GLOO_LAZY_INIT"]
     assert run.elapsed_ns > 0 and len(run.log_bytes) == 4
     assert list(workspace.iterdir()) == []
+    assert_reaped(pids)
+
+
+PLAN_PEEK = (
+    """
+import json, os, sys
+plan, result, rank = sys.argv[1:4]
+mapping = json.load(open(plan))
+record = {"schema": "%s", "rank": int(rank), "world_size": mapping["world_size"],
+          "plan": mapping, "folder": os.path.dirname(os.path.abspath(plan))}
+with open(result, "w") as handle:
+    json.dump(record, handle)
+"""
+    % RESULT_SCHEMA
+)
+
+
+def test_the_ranks_meet_through_a_file_in_the_private_folder(tmp_path):
+    # A TCP store on rank 0 listened on every interface of the host, and its
+    # probed port could be taken first; a file store needs no port at all.
+    script = tmp_path / "plan_peek.py"
+    script.write_text(PLAN_PEEK, encoding="utf-8")
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+
+    def command(rank, plan, result):
+        return [sys.executable, str(script), str(plan), str(result), str(rank)]
+
+    run = launch_world(
+        tiny_plan(2),
+        timeout_seconds=60,
+        grace_seconds=2,
+        command=command,
+        workspace=workspace,
+    )
+
+    for record in run.results:
+        assert "port" not in record["plan"] and "address" not in record["plan"]
+        assert record["plan"]["rendezvous"] == str(
+            Path(record["folder"]) / "rendezvous"
+        )
+    assert list(workspace.iterdir()) == []
+
+
+def test_a_relative_workspace_still_gives_each_rank_absolute_paths(
+    tmp_path, monkeypatch
+):
+    command, pids = fake_command(tmp_path, "ok")
+    (tmp_path / "workspace").mkdir()
+    monkeypatch.chdir(tmp_path)
+
+    run = launch_world(
+        tiny_plan(2),
+        timeout_seconds=60,
+        grace_seconds=2,
+        command=command,
+        workspace=Path("workspace"),
+    )
+
+    assert [record["rank"] for record in run.results] == [0, 1]
+    assert list((tmp_path / "workspace").iterdir()) == []
     assert_reaped(pids)
 
 

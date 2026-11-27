@@ -1,9 +1,10 @@
 """One rank of a Day 83 gloo world: time the sweep and write the samples.
 
 The launcher starts this module once for each rank. The rank joins the
-world through ``tcp://127.0.0.1:<port>`` with the gloo backend and the
-declared collective timeout, then runs each message size of the sweep as
-nccl-tests ``all_reduce_perf`` does, with these differences:
+world through a ``FileStore`` on the file that the plan names, with the
+gloo backend and the declared collective timeout, then runs each message
+size of the sweep as nccl-tests ``all_reduce_perf`` does, with these
+differences:
 
 - each iteration copies the rank's input into the work tensor first, so
   every all-reduce sums the same inputs and every result can be checked;
@@ -143,20 +144,25 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Join the world, run the sweep, leave the world, then write the result."""
 
     args = build_parser().parse_args(argv)
-    plan, port = read_plan(args.plan)
+    plan, rendezvous = read_plan(args.plan)
     if not 0 <= args.rank < plan.world_size:
         raise SystemExit(f"rank must be in [0, {plan.world_size})")
     import torch
     import torch.distributed as dist
 
     torch.set_num_threads(plan.threads_per_rank)
+    timeout = timedelta(seconds=plan.collective_timeout_seconds)
     started = time.perf_counter_ns()
+    # torch does not decode the path of a file:// URL, so an encoded space
+    # would name another file; the store takes the path as it is.
+    store = dist.FileStore(rendezvous, plan.world_size)
+    store.set_timeout(timeout)
     dist.init_process_group(
         BACKEND,
-        init_method=f"tcp://{plan.address}:{port}",
+        store=store,
         rank=args.rank,
         world_size=plan.world_size,
-        timeout=timedelta(seconds=plan.collective_timeout_seconds),
+        timeout=timeout,
     )
     init_ns = time.perf_counter_ns() - started
     try:

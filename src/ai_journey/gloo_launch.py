@@ -1,9 +1,13 @@
 """Start one gloo world of local worker processes and stop it cleanly.
 
 A world is ``world_size`` processes of ``python -m ai_journey.gloo_worker``
-on this host. Rank 0 hosts the rendezvous store on 127.0.0.1 at a port that
-the operating system reported free a moment before. Each worker gets the
-settings that this host needs:
+on this host. The ranks meet through a file store in the private folder of
+the world, as ``ai_journey.ddp_launch`` does, so the plan names no address
+and no port. A TCP store on rank 0 listened on every interface of the
+host, not on 127.0.0.1 alone, and the port that a probe reported free could
+go to another process before rank 0 bound it. The gloo sockets bind the
+address of the interface that ``GLOO_SOCKET_IFNAME`` names. Each worker
+gets the settings that this host needs:
 
 - ``GLOO_SOCKET_IFNAME`` names the loopback interface from
   ``socket.if_nameindex()``, ``lo0`` or ``lo``. Without it, gloo on the
@@ -53,7 +57,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .gloo_config import (
-    ADDRESS,
     ELEMENT_BYTES,
     INTERFACE_VARIABLE,
     MAX_ITERATIONS,
@@ -71,7 +74,8 @@ from .kernel_launch_config import KernelLaunchError
 from .kernel_launch_io import loads_strict, read_bounded
 
 WORKER_MODULE = "ai_journey.gloo_worker"
-PLAN_SCHEMA = "ai-journey.gloo-allreduce-plan.v1"
+PLAN_SCHEMA = "ai-journey.gloo-allreduce-plan.v2"
+RENDEZVOUS_NAME = "rendezvous"
 RESULT_SCHEMA = "ai-journey.gloo-allreduce-rank.v1"
 LOOPBACK_NAMES = ("lo0", "lo")
 THREAD_VARIABLES = ("OMP_NUM_THREADS", "MKL_NUM_THREADS")
@@ -95,8 +99,7 @@ LOG_TAIL_BYTES = 1500
 _PLAN_FIELDS = {
     "schema",
     "world_size",
-    "address",
-    "port",
+    "rendezvous",
     "threads_per_rank",
     "collective_timeout_seconds",
     "sizes_bytes",
@@ -147,18 +150,6 @@ def loopback_interface(
         if candidate in present:
             return candidate
     raise GlooLaunchError(f"no loopback interface among {LOOPBACK_NAMES}")
-
-
-def free_port(address: str = ADDRESS) -> int:
-    """Return a port that was free on ``address`` when the probe closed it.
-
-    Another process can take it before rank 0 binds it. Then rank 0 fails and
-    the launcher reports the failure; it does not retry with a new port.
-    """
-
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
-        probe.bind((address, 0))
-        return int(probe.getsockname()[1])
 
 
 def package_root() -> Path:
@@ -228,7 +219,6 @@ class WorldPlan:
     """What every rank of one world runs: the sweep and its limits."""
 
     world_size: int
-    address: str
     threads_per_rank: int
     collective_timeout_seconds: int
     sizes_bytes: tuple[int, ...]
@@ -238,7 +228,6 @@ class WorldPlan:
 
     def __post_init__(self) -> None:
         _count(self.world_size, "world_size", MIN_WORLD_SIZE, MAX_WORLD_SIZE)
-        _require(self.address == ADDRESS, f"address must be {ADDRESS}")
         _count(self.threads_per_rank, "threads_per_rank", 1, 4)
         _count(self.collective_timeout_seconds, "collective_timeout_seconds", 1, 600)
         _require(
@@ -257,14 +246,13 @@ class WorldPlan:
         _count(self.iterations, "iterations", MIN_ITERATIONS, MAX_ITERATIONS)
         _count(self.input_period, "input_period", 2, MAX_PERIOD)
 
-    def to_mapping(self, port: int) -> dict[str, object]:
-        """The plan file of one launch: the plan and the rendezvous port."""
+    def to_mapping(self, rendezvous: str) -> dict[str, object]:
+        """The plan file of one launch: the plan and its rendezvous file."""
 
         return {
             "schema": PLAN_SCHEMA,
             "world_size": self.world_size,
-            "address": self.address,
-            "port": _count(port, "port", 1, 65535),
+            "rendezvous": _rendezvous(rendezvous),
             "threads_per_rank": self.threads_per_rank,
             "collective_timeout_seconds": self.collective_timeout_seconds,
             "sizes_bytes": list(self.sizes_bytes),
@@ -285,7 +273,6 @@ def world_plan(config: GlooConfig, world_size: int) -> WorldPlan:
     )
     return WorldPlan(
         world_size=world_size,
-        address=config.launch.address,
         threads_per_rank=config.launch.threads_per_rank,
         collective_timeout_seconds=config.launch.collective_timeout_seconds,
         sizes_bytes=config.benchmark.sizes(),
@@ -295,8 +282,16 @@ def world_plan(config: GlooConfig, world_size: int) -> WorldPlan:
     )
 
 
-def read_plan(path: Path) -> tuple[WorldPlan, int]:
-    """Read the plan file that a rank receives; return the plan and the port."""
+def _rendezvous(value: object) -> str:
+    _require(
+        type(value) is str and os.path.isabs(value) and value.isprintable(),
+        "the rendezvous must be an absolute file path",
+    )
+    return value
+
+
+def read_plan(path: Path) -> tuple[WorldPlan, str]:
+    """Read the plan file that a rank receives; return the plan and rendezvous."""
 
     mapping = read_json(path, limit=MAX_PLAN_BYTES, label="plan")
     _require(
@@ -306,7 +301,6 @@ def read_plan(path: Path) -> tuple[WorldPlan, int]:
     _require(type(mapping["sizes_bytes"]) is list, "sizes_bytes must be a list")
     plan = WorldPlan(
         world_size=mapping["world_size"],
-        address=mapping["address"],
         threads_per_rank=mapping["threads_per_rank"],
         collective_timeout_seconds=mapping["collective_timeout_seconds"],
         sizes_bytes=tuple(mapping["sizes_bytes"]),
@@ -314,7 +308,7 @@ def read_plan(path: Path) -> tuple[WorldPlan, int]:
         iterations=mapping["iterations"],
         input_period=mapping["input_period"],
     )
-    return plan, _count(mapping["port"], "port", 1, 65535)
+    return plan, _rendezvous(mapping["rendezvous"])
 
 
 def read_json(path: Path, *, limit: int, label: str) -> dict[str, object]:
@@ -461,7 +455,10 @@ def launch_world(
         root=package_root(),
     )
     build = command or _default_command
-    folder = Path(tempfile.mkdtemp(prefix="ai-journey-gloo-", dir=workspace))
+    # Each rank runs in the folder, so every path that it receives is absolute.
+    folder = Path(
+        os.path.abspath(tempfile.mkdtemp(prefix="ai-journey-gloo-", dir=workspace))
+    )
     processes: list[subprocess.Popen] = []
     logs = [folder / f"rank-{rank}.log" for rank in range(plan.world_size)]
     results = [folder / f"rank-{rank}.json" for rank in range(plan.world_size)]
@@ -471,7 +468,8 @@ def launch_world(
     previous = signal.signal(signal.SIGTERM, _terminated) if installed else None
     try:
         plan_path = folder / "plan.json"
-        write_json(plan_path, plan.to_mapping(free_port(plan.address)))
+        # Each rank opens a FileStore on this file; the folder removal deletes it.
+        write_json(plan_path, plan.to_mapping(str(folder / RENDEZVOUS_NAME)))
         started = time.perf_counter_ns()
         for rank in range(plan.world_size):
             with logs[rank].open("wb") as log:

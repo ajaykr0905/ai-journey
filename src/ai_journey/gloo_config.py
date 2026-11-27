@@ -238,7 +238,13 @@ class Declared:
 
 @dataclass(frozen=True)
 class LaunchPlan:
-    """The worlds of local processes and the time limits that stop them."""
+    """The worlds of local processes and the time limits that stop them.
+
+    ``address`` declares the loopback address, and the loader refuses any
+    other. No rank receives it: the ranks meet through a file, and the gloo
+    sockets bind the address of the interface that ``GLOO_SOCKET_IFNAME``
+    names.
+    """
 
     world_sizes: tuple[int, ...]
     address: str
