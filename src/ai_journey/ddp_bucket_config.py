@@ -28,6 +28,7 @@ SCHEMA_VERSION = 1
 MAX_CONFIG_BYTES = 16 * 1024
 MAX_WORLD_SIZE = 4
 MAX_RUN_SECONDS = 780
+MODES = ("strong", "weak")
 _TOP = {"schema_version", "name", "seed", "model", "check", "scaling", "correctness"}
 _CHECK = {"world_size", "bucket_caps_mb", "iterations", "max_runtime_seconds"}
 _SCALING = {
@@ -218,6 +219,42 @@ class DdpBucketConfig:
     @property
     def sha256(self) -> str:
         return sha256(canonical_json_bytes(self.to_mapping())).hexdigest()
+
+
+def rows_per_rank(config: DdpBucketConfig, mode: str, world_size: int) -> int:
+    """Strong scaling splits a fixed global batch; weak keeps rows per rank."""
+
+    if mode == "strong":
+        return config.scaling.strong_global_batch // world_size
+    if mode == "weak":
+        return config.scaling.weak_per_rank_batch
+    raise ValueError(f"mode must be one of {MODES}")
+
+
+def planned_configurations(
+    config: DdpBucketConfig, round_index: int
+) -> list[tuple[str, int]]:
+    """Every (mode, cap) once, rotated by round so drift spreads over all of them."""
+
+    pairs = [(mode, cap) for mode in MODES for cap in config.scaling.bucket_caps_mb]
+    shift = round_index % len(pairs)
+    return pairs[shift:] + pairs[:shift]
+
+
+def planned_world_order(config: DdpBucketConfig, round_index: int) -> list[int]:
+    """World sizes rotated by round, so no size always runs first or last."""
+
+    worlds = list(config.scaling.world_sizes)
+    shift = round_index % len(worlds)
+    return worlds[shift:] + worlds[:shift]
+
+
+def runs_correctness(
+    config: DdpBucketConfig, world_size: int, round_index: int
+) -> bool:
+    """Correctness runs once for each named world size, before round 0 timing."""
+
+    return round_index == 0 and world_size in config.correctness.world_sizes
 
 
 def config_from_mapping(payload: object) -> DdpBucketConfig:

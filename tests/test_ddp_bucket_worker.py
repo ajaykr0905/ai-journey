@@ -2,15 +2,25 @@
 
 ``tiny_config`` keeps the shipped plan but shrinks the model, the sweep and
 the steps so that two real launches per round finish in seconds. Its
-timings are real but say nothing about the Day 84 model.
+timings are real but say nothing about the Day 84 model. tiny_sweep and
+tiny_check run once per test process, so the report, verifier and CLI
+tests reuse the same real readings; callers must copy before they edit.
 """
 
 import copy
+import functools
 from pathlib import Path
 
 import pytest
 
-from ai_journey.ddp_bucket_config import config_from_mapping, load_config
+from ai_journey.ddp_bucket_analysis import SERIES
+from ai_journey.ddp_bucket_config import (
+    config_from_mapping,
+    load_config,
+    planned_configurations,
+    planned_world_order,
+    rows_per_rank,
+)
 from ai_journey.ddp_bucket_models import parameter_specs
 from ai_journey.ddp_bucket_sim import DdpBucketError
 
@@ -42,9 +52,6 @@ def tiny_config(**sections):
 
 
 def test_rotations_spread_every_point_over_the_rounds():
-    from ai_journey.ddp_bucket_timing import planned_configurations, rows_per_rank
-    from ai_journey.ddp_bucket_worker import planned_world_order
-
     config = load_config(ROOT / "config/day-84-ddp-bucketing.json")
     first = planned_configurations(config, 0)
     assert first[:2] == [("strong", 1), ("strong", 5)] and len(first) == 8
@@ -82,18 +89,28 @@ def test_rank_rows_partition_each_global_batch():
         rank_tokens(tokens[:6], Topology(0, 4), seed=84, step=3)
 
 
-@pytest.fixture(scope="module")
-def launches():
-    pytest.importorskip("torch.distributed")
+@functools.cache
+def tiny_sweep():
     from ai_journey.ddp_bucket_worker import run_scaling
 
     loads = iter([(1.0, 2.0, 3.0), (1.5, 2.0, 3.0)] * 8)
     return run_scaling(tiny_config(), load_average=lambda: next(loads))
 
 
-def test_a_tiny_sweep_records_every_planned_sample(launches):
-    from ai_journey.ddp_bucket_timing import SERIES, planned_configurations
+@functools.cache
+def tiny_check():
+    from ai_journey.ddp_bucket_probe import run_layout_check
 
+    return run_layout_check(tiny_config())
+
+
+@pytest.fixture(scope="module")
+def launches():
+    pytest.importorskip("torch.distributed")
+    return copy.deepcopy(tiny_sweep())
+
+
+def test_a_tiny_sweep_records_every_planned_sample(launches):
     config = tiny_config()
     assert [(item["round"], item["world_size"]) for item in launches] == [
         (0, 1),

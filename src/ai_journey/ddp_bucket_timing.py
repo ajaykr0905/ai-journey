@@ -25,38 +25,10 @@ from collections.abc import Callable
 import torch
 import torch.distributed as dist
 
-from .ddp_bucket_config import DdpBucketConfig
+from .ddp_bucket_analysis import SERIES
+from .ddp_bucket_config import DdpBucketConfig, rows_per_rank
 from .ddp_bucket_steps import global_tokens, language_loss, rank_tokens, sgd
 from .ddp_contracts import Topology
-
-MODES = ("strong", "weak")
-SERIES = (
-    "forward_ns",
-    "backward_ns",
-    "optimizer_ns",
-    "local_forward_ns",
-    "local_backward_ns",
-)
-
-
-def rows_per_rank(config: DdpBucketConfig, mode: str, world_size: int) -> int:
-    """Strong scaling splits a fixed global batch; weak keeps rows per rank."""
-
-    if mode == "strong":
-        return config.scaling.strong_global_batch // world_size
-    if mode == "weak":
-        return config.scaling.weak_per_rank_batch
-    raise ValueError(f"mode must be one of {MODES}")
-
-
-def planned_configurations(
-    config: DdpBucketConfig, round_index: int
-) -> list[tuple[str, int]]:
-    """Every (mode, cap) once, rotated by round so drift spreads over all of them."""
-
-    pairs = [(mode, cap) for mode in MODES for cap in config.scaling.bucket_caps_mb]
-    shift = round_index % len(pairs)
-    return pairs[shift:] + pairs[:shift]
 
 
 def time_allreduce(

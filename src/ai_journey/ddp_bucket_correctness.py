@@ -16,14 +16,6 @@ import copy
 
 from .ddp_bucket_config import DdpBucketConfig
 from .ddp_bucket_sim import DdpBucketError
-from .ddp_bucket_steps import (
-    global_tokens,
-    language_loss,
-    parameter_fingerprint,
-    rank_tokens,
-    sgd,
-)
-from .ddp_contracts import Topology
 
 FIELDS = {
     "world_size",
@@ -47,12 +39,21 @@ def _max_difference(left, right) -> float:
     )
 
 
-def check_correctness(
-    base, config: DdpBucketConfig, topology: Topology
-) -> dict[str, object]:
-    """Train both copies for the declared steps; return the largest differences."""
+def check_correctness(base, config: DdpBucketConfig, topology) -> dict[str, object]:
+    """Train both copies for the declared steps; return the largest differences.
+
+    Torch is imported here, so the verifier can import ``check_ranks_agree``.
+    """
 
     from torch.nn.parallel import DistributedDataParallel
+
+    from .ddp_bucket_steps import (
+        global_tokens,
+        language_loss,
+        parameter_fingerprint,
+        rank_tokens,
+        sgd,
+    )
 
     plan = config.correctness
     cap = config.scaling.bucket_caps_mb[0]

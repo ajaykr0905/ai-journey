@@ -18,20 +18,18 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from .ddp_bucket_config import DdpBucketConfig, config_from_mapping
+from .ddp_bucket_config import (
+    DdpBucketConfig,
+    config_from_mapping,
+    planned_configurations,
+    planned_world_order,
+    runs_correctness,
+)
 from .ddp_bucket_models import parameter_specs
 from .ddp_bucket_sim import DdpBucketError
 from .ddp_launch import WorkerTimeout
 
 WORKER = "ai_journey.ddp_bucket_worker"
-
-
-def planned_world_order(config: DdpBucketConfig, round_index: int) -> list[int]:
-    """World sizes rotated by round, so no size always runs first or last."""
-
-    worlds = list(config.scaling.world_sizes)
-    shift = round_index % len(worlds)
-    return worlds[shift:] + worlds[:shift]
 
 
 def _rank_run(
@@ -41,8 +39,7 @@ def _rank_run(
 
     from .ddp_bucket_correctness import check_correctness
     from .ddp_bucket_models import build_model
-    from .ddp_bucket_timing import planned_configurations, time_allreduce
-    from .ddp_bucket_timing import time_configuration
+    from .ddp_bucket_timing import time_allreduce, time_configuration
 
     base = build_model("gpt2", config.model, seed=config.seed)
     checked = check_correctness(base, config, topology) if correctness else None
@@ -105,17 +102,10 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-def runs_correctness(config: DdpBucketConfig, world_size: int, round_index: int):
-    """Correctness runs once for each named world size, before round 0 timing."""
-
-    return round_index == 0 and world_size in config.correctness.world_sizes
-
-
 def _check_launch(
     config: DdpBucketConfig, ranks: list[dict], world_size: int, round_index: int
 ) -> dict[str, object] | None:
     from .ddp_bucket_correctness import check_ranks_agree
-    from .ddp_bucket_timing import planned_configurations
 
     planned = planned_configurations(config, round_index)
     gradient_bytes = sum(spec.nbytes for spec in parameter_specs("gpt2", config.model))
