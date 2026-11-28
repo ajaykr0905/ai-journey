@@ -216,13 +216,17 @@ def run_lines(report: dict[str, object]) -> list[str]:
 
 
 def summary_line(prefix: str, summary: dict[str, object]) -> str:
-    """One line that names the report digest and its main numbers."""
+    """One line that names the report digest and its main numbers.
+
+    A saved report holds its cap keys in sorted text order, so the caps are
+    printed in numeric order and run and verify print the same line.
+    """
 
     largest = summary["largest_world_size"]
     efficiencies = " ".join(
         f"efficiency_{mode}_{largest}_cap{cap}={value:.3f}"
-        for mode, values in summary["efficiency_at_largest"].items()
-        for cap, value in values.items()
+        for mode, values in sorted(summary["efficiency_at_largest"].items())
+        for cap, value in sorted(values.items(), key=lambda item: int(item[0]))
     )
     kind = "measurement" if summary["measured"] else "synthetic_load_averages"
     return (

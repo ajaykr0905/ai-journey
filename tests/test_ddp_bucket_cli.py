@@ -105,9 +105,11 @@ def test_a_real_run_publishes_a_report_that_verifies(tmp_path, capsys):
     report, summary = load_report(output, config=config)
     assert summary["check_exact_cases"] == 12 and report["measured"] is False
     assert main(["verify", "--report", str(output), "--config", str(config_path)]) == 0
-    assert capsys.readouterr().out.startswith(
-        "verified_ddp_bucket_synthetic_load_averages="
-    )
+    verified = capsys.readouterr().out.strip()
+    assert verified.startswith("verified_ddp_bucket_synthetic_load_averages=")
+    # The caps of the efficiencies print in numeric order after a reload too.
+    assert verified.removeprefix("verified_") == printed[-1]
+    assert verified.index("cap1=") < verified.index("cap25=")
     (tmp_path / "other").mkdir()
     other = write_config(tmp_path / "other", tiny_config())
     assert main(["verify", "--report", str(output), "--config", str(other)]) == 1
@@ -130,3 +132,31 @@ def test_a_real_run_publishes_a_report_that_verifies(tmp_path, capsys):
     with pytest.raises(DdpBucketError):
         load_report(link)
     assert output.read_bytes() == canonical_json_bytes(report) + b"\n"
+
+
+def test_the_summary_line_prints_caps_in_numeric_order():
+    from ai_journey.ddp_bucket_cli import summary_line
+
+    values = {"1": 0.5, "100": 0.4, "25": 0.3, "5": 0.2}
+    summary = {
+        "largest_world_size": 4,
+        "efficiency_at_largest": {"weak": dict(values), "strong": dict(values)},
+        "measured": True,
+        "report_sha256": "0" * 64,
+        "check_exact_cases": 30,
+        "check_cases": 30,
+        "correctness_max_abs_error": 2.4e-07,
+        "correctness_bound": 1e-05,
+        "torch_version": "2.15.0",
+        "load_average_before": [1.0, 2.0, 3.0],
+        "load_average_after": [1.0, 2.0, 3.0],
+    }
+    line = summary_line("verified_ddp_bucket", summary)
+    caps = [
+        word.split("=")[0] for word in line.split() if word.startswith("efficiency")
+    ]
+    assert caps == [
+        f"efficiency_{mode}_4_cap{cap}"
+        for mode in ("strong", "weak")
+        for cap in (1, 5, 25, 100)
+    ]
