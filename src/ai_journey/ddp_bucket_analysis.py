@@ -246,7 +246,7 @@ def _point(config: DdpBucketConfig, launches: list, world: int, mode: str, cap: 
         "rows_per_rank": first["rows_per_rank"],
         "global_rows": first["global_rows"],
         "bucket_count": len(first["bucket_bytes"]),
-        "bucket_bytes": first["bucket_bytes"],
+        "bucket_bytes": list(first["bucket_bytes"]),
         **summaries,
         "exposed_communication_ns": exposed,
         "backward_communication_ns": summaries["backward"]["median_ns"]
@@ -342,7 +342,7 @@ def derive_scaling(config: DdpBucketConfig, launches: object) -> dict[str, objec
         "allreduce_full": _allreduce(config, launches),
         "efficiency": efficiency,
         "correctness": [
-            launch["correctness"] for launch in launches if launch["correctness"]
+            dict(launch["correctness"]) for launch in launches if launch["correctness"]
         ],
         "summary": {
             "launches": len(launches),
