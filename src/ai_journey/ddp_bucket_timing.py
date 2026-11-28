@@ -9,6 +9,12 @@ so that all ranks compute at the same time:
 2. a local step under ``no_sync``: forward and backward with no
    communication, and no update, so the replicas stay equal.
 
+The wrapper keeps ``forward_sync_buffers=False``. By default DDP broadcasts
+its module buffers from rank 0 at the start of each forward that follows a
+synced forward, so in this alternation every local step would hold a
+broadcast and the later DDP steps none. The only buffers are the GPT-2
+causal masks, which every rank builds alike and no step changes.
+
 Then it times the all-reduce of this layout's bucket buffers alone, issued
 in bucket order and awaited together, with no compute beside it. Every
 duration comes from ``time.perf_counter_ns`` on this host and holds its
@@ -65,7 +71,9 @@ def time_configuration(
     plan = config.scaling
     rows = rows_per_rank(config, mode, topology.world_size) * topology.world_size
     model = copy.deepcopy(base)
-    ddp = DistributedDataParallel(model, bucket_cap_mb=cap)
+    # The causal masks never change, so no forward broadcasts them. With the
+    # default, each local step under no_sync would hold that collective.
+    ddp = DistributedDataParallel(model, bucket_cap_mb=cap, forward_sync_buffers=False)
     optimizer = sgd(model, plan.learning_rate)
     batches = [
         rank_tokens(

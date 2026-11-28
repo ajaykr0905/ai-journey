@@ -198,6 +198,11 @@ The sweep has these settings:
 - Each point then runs 12 timed DDP steps and 12 timed local steps in turns,
   each after a barrier. A local step runs under `no_sync`, so it has no
   communication and no update.
+- The timed DDP wrapper does not broadcast the module buffers in a forward
+  pass (`forward_sync_buffers=False`). The only buffers are the GPT-2 causal
+  masks, and no step changes them. With the default, DDP broadcasts them
+  from rank 0 in each forward after a synced forward. Then each local step
+  would hold a broadcast.
 - After the steps, each point times the all-reduce of its bucket buffers
   alone, 8 times. In each round, the ranks of each world size also time one
   all-reduce of the full gradient alone, 8 times.
@@ -211,23 +216,27 @@ tables give the nearest-rank median and the IQR in milliseconds.
 
 ### The pinned run
 
-The pinned run used the pinned config on 2026-11-28 from 12:52 to 12:54
+The pinned run used the pinned config on 2026-11-28 from 13:45 to 13:48
 IST, under the shared timing lock. The host was a shared Darwin arm64
 laptop with 11 cores (5 performance and 6 efficiency cores), CPython
 3.11.14 and PyTorch 2.15.0. Other jobs used the CPU. The `uptime` command
-printed load averages of 6.10, 10.62 and 14.29 before the run and 10.33,
-10.56 and 13.74 after it. The sweep started its ranks 9 times, once for
+printed load averages of 9.78, 10.28 and 10.81 before the run and 8.92,
+9.87 and 10.53 after it. The sweep started its ranks 9 times, once for
 each world size in each round. Around these starts, the 1-minute load
-average went from 5.57 to 10.69.
+average stayed between 8.92 and 10.90.
 
 The config digest is
 `2e8f1b3626a45ee5ac6b7828d86032904a16ff426b2c5a8d01e3e4cfce120dcf`. The
 report digest is
-`dcdfa2db0c8755a8e81abf30886497f8ea98d85544de7cceb75d6bf149c8ab21`. The run
-took 128 seconds, and the CPU verifier accepted the report.
+`55202a51aa107077b837667be417ca80810259d9d9b3b3102e6fcc54e131d5f3`. The run
+took 194 seconds, and the CPU verifier accepted the report.
 
 A loaded host makes these scaling numbers worse and noisier. Other jobs
-take cores from the ranks, and the load changed during the run.
+take cores from the ranks, and the load changed during the run. For
+example, an earlier run of the same config started at 12:52 IST, at a
+1-minute load of 5.57 to 10.69. With a 1 MiB cap, its T1 was 48.58 ms,
+against 79.43 ms in this run. That run kept the buffer broadcast in each
+local step, so this guide uses no other number from it.
 
 ### Strong scaling
 
@@ -235,13 +244,16 @@ The global batch stays at 16 rows. The efficiency is T1 / (n x Tn).
 
 | Cap (MiB) | Buckets | T1 (IQR) | T2 (IQR) | T4 (IQR) | E2 | E4 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 13 | 48.58 (0.67) | 52.79 (3.07) | 65.67 (7.50) | 0.460 | 0.185 |
-| 5 | 5 | 48.92 (1.65) | 53.87 (2.28) | 64.39 (6.13) | 0.454 | 0.190 |
-| 25 | 2 | 48.38 (1.63) | 63.76 (3.30) | 69.81 (8.67) | 0.379 | 0.173 |
-| 100 | 1 | 48.78 (1.50) | 65.45 (3.24) | 68.13 (6.76) | 0.373 | 0.179 |
+| 1 | 13 | 79.43 (5.05) | 76.45 (6.40) | 93.79 (13.02) | 0.520 | 0.212 |
+| 5 | 5 | 79.71 (5.38) | 77.42 (4.05) | 87.38 (7.57) | 0.515 | 0.228 |
+| 25 | 2 | 77.79 (5.09) | 91.95 (5.61) | 98.91 (5.58) | 0.423 | 0.197 |
+| 100 | 1 | 78.58 (4.39) | 93.72 (6.14) | 102.73 (11.88) | 0.419 | 0.191 |
 
-Two ranks were slower than one rank. With a 1 MiB cap, T2 is 52.79 ms
-against a T1 of 48.58 ms, so the speedup is 0.92.
+With a 1 MiB or a 5 MiB cap, two ranks were only a little faster than one
+rank. With a 1 MiB cap, T2 is 76.45 ms against a T1 of 79.43 ms, so the
+speedup is 1.04. With a 25 MiB or a 100 MiB cap, two ranks were slower than
+one rank. Four ranks were slower than one rank with each cap. With a 1 MiB
+cap, T4 is 93.79 ms, a speedup of 0.85.
 
 ### Weak scaling
 
@@ -249,75 +261,84 @@ Each rank keeps 4 rows. The efficiency is T1 / Tn.
 
 | Cap (MiB) | Buckets | T1 (IQR) | T2 (IQR) | T4 (IQR) | E2 | E4 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 13 | 16.85 (0.60) | 35.50 (6.42) | 63.17 (5.82) | 0.475 | 0.267 |
-| 5 | 5 | 16.91 (0.56) | 37.57 (5.87) | 60.08 (6.11) | 0.450 | 0.281 |
-| 25 | 2 | 16.78 (0.44) | 46.07 (5.77) | 67.05 (8.47) | 0.364 | 0.250 |
-| 100 | 1 | 16.86 (0.59) | 47.40 (6.16) | 67.35 (10.49) | 0.356 | 0.250 |
+| 1 | 13 | 28.70 (2.96) | 54.71 (6.75) | 92.78 (8.19) | 0.525 | 0.309 |
+| 5 | 5 | 28.30 (2.77) | 57.20 (6.72) | 86.11 (7.73) | 0.495 | 0.329 |
+| 25 | 2 | 28.10 (2.29) | 67.95 (4.93) | 97.56 (6.10) | 0.414 | 0.288 |
+| 100 | 1 | 28.51 (2.70) | 71.33 (6.36) | 97.84 (9.52) | 0.400 | 0.291 |
 
 ### The measured parts
 
 The parts below are for strong scaling. Compute is a local step plus the
-update. Exposed communication is the median step minus the median compute.
+update. Like the step, it is the largest duration over the ranks. Exposed
+communication is the median step minus the median compute.
 Hidden communication is the bucket all-reduce alone minus the exposed
 communication. A negative value means that communication beside the
 backward pass cost more than alone.
 
 | n | Cap (MiB) | Step | Compute | Exposed | Bucket all-reduce alone | Hidden | Compute share | Communication share |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 1 | 48.58 | 47.07 | 1.52 | 0.08 | -1.44 | 0.969 | 0.031 |
-| 2 | 1 | 52.79 | 43.56 | 9.23 | 10.58 | 1.35 | 1.793 | 0.380 |
-| 4 | 1 | 65.67 | 40.43 | 25.24 | 28.21 | 2.97 | 3.329 | 2.078 |
-| 2 | 100 | 65.45 | 43.07 | 22.38 | 9.82 | -12.56 | 1.766 | 0.918 |
-| 4 | 100 | 68.13 | 38.91 | 29.21 | 21.49 | -7.72 | 3.191 | 2.396 |
+| 1 | 1 | 79.43 | 76.41 | 3.02 | 0.09 | -2.93 | 0.962 | 0.038 |
+| 2 | 1 | 76.45 | 65.73 | 10.72 | 16.90 | 6.18 | 1.655 | 0.270 |
+| 4 | 1 | 93.79 | 56.40 | 37.39 | 42.34 | 4.95 | 2.840 | 1.883 |
+| 2 | 100 | 93.72 | 65.73 | 27.99 | 16.35 | -11.64 | 1.673 | 0.712 |
+| 4 | 100 | 102.73 | 54.99 | 47.74 | 33.50 | -14.24 | 2.799 | 2.430 |
 
-One all-reduce of the full 27.5 MiB gradient alone took 9.47 ms (IQR 1.18)
-on 2 ranks and 20.84 ms (IQR 5.26) on 4 ranks. That is 3.04 and 1.38 GB of
-gradient for each second.
+One all-reduce of the full 27.5 MiB gradient alone took 15.95 ms (IQR
+1.27) on 2 ranks and 35.41 ms (IQR 5.44) on 4 ranks. That is 1.81 and 0.81
+GB of gradient for each second.
 
 Weak scaling keeps the same 4 rows on each rank. With a 1 MiB cap, its
-compute was 15.37 ms on 1 rank, 26.56 ms on 2 ranks and 39.89 ms on 4
-ranks. The median gap between the fastest and the slowest rank was 10.29 ms
-on 2 ranks and 17.13 ms on 4 ranks.
+compute was 25.34 ms on 1 rank, 41.00 ms on 2 ranks and 55.96 ms on 4
+ranks. The median gap between the fastest and the slowest rank was 14.43 ms
+on 2 ranks and 20.51 ms on 4 ranks.
 
 ## Why the efficiency is below 1
 
 The exposed communication is the gap between the step and the compute. So
 for strong scaling, 1 / efficiency is the sum of two shares: n x compute /
 T1 and n x exposed communication / T1. With a 1 MiB cap on 4 ranks, the
-efficiency is 0.185, and 1 / 0.185 is 5.41. That is 3.33 for compute and
-2.08 for communication. The lab measured the causes of each share.
+efficiency is 0.212, and 1 / 0.212 is 4.72. That is 2.84 for compute and
+1.88 for communication. The lab measured the causes of each share.
 
 The compute does not split over the ranks. The measured causes are these:
 
-1. Core contention. Each weak-scaling rank has the same 4 rows. One step of
-   its compute took 15.37 ms alone, 26.56 ms beside one other rank and
-   39.89 ms beside three others. All ranks share the 11 cores with each
-   other and with the other jobs of the host.
+1. Core contention. Each weak-scaling rank has the same 4 rows. Alone, one
+   rank needed a median of 25.34 ms of compute for each step. Beside one
+   other rank, the slower rank of each step needed a median of 41.00 ms,
+   and the faster rank needed 26.45 ms of compute. Beside three others, the
+   slowest rank needed 55.96 ms, and the fastest rank needed 35.65 ms of
+   compute. So on 2 ranks, most of the added time came from the slower rank
+   of each step. On 4 ranks, even the fastest rank was slower than a rank
+   alone. All ranks share the 11 cores with each other and with the other
+   jobs of the host.
 2. Slow ranks. DDP waits for every rank at every bucket, so each step
-   follows the slowest rank. At the median step on 4 ranks, the slowest rank
-   needed 17.43 ms more compute than the fastest. The host mixes performance and
-   efficiency cores, and the lab does not record which core ran a rank.
-3. Small batches. One rank took 47.07 ms for 16 rows (2.94 ms for each row)
-   and 15.37 ms for 4 rows (3.84 ms for each row).
+   follows the slowest rank. With a 1 MiB cap, the slowest of 4
+   strong-scaling ranks needed a median of 20.90 ms more compute than the
+   fastest rank. The host mixes performance and efficiency cores, and the
+   lab does not record which core ran a rank.
+3. Small batches. One rank took 76.41 ms for 16 rows (4.78 ms for each row)
+   and 25.34 ms for 4 rows (6.33 ms for each row).
 
 The communication adds time because the backward pass hides little of it:
 
-1. On 4 ranks with a 1 MiB cap, 25.24 ms of communication stayed exposed.
-   The 13 bucket all-reduces alone took 28.21 ms. The backward pass hid
-   only 2.97 ms.
+1. On 4 ranks with a 1 MiB cap, 37.39 ms of communication stayed exposed.
+   The 13 bucket all-reduces alone took 42.34 ms. The backward pass hid
+   only 4.95 ms.
 2. The gloo threads that move the buckets share the loaded cores with the
    compute of the ranks. So the two can slow each other.
-3. Small buckets help. On 2 ranks, the exposed time was 9.23 ms with 13
-   buckets and 22.38 ms with one bucket. One bucket can start only after
+3. Small buckets help. On 2 ranks, the exposed time was 10.72 ms with 13
+   buckets and 27.99 ms with one bucket. One bucket can start only after
    the whole backward pass.
-4. With one bucket, the exposed time was more than twice the all-reduce
-   alone (22.38 ms against 9.82 ms). The step also copies each gradient into
-   its bucket and back. The lab does not time those copies apart.
+4. With one bucket, the exposed time was more than the all-reduce alone
+   (27.99 ms against 16.35 ms). The step also copies each gradient into its
+   bucket and back. The lab does not time those copies apart.
 
-On 4 ranks, the four caps gave step medians from 64.39 to 69.81 ms and
-efficiencies from 0.173 to 0.190. The IQRs of 6.13 to 8.67 ms are larger
-than the 5.42 ms between those medians. On 1 rank, DDP itself added about
-1.5 ms to each step.
+On 4 ranks, the four caps gave step medians from 87.38 to 102.73 ms and
+efficiencies from 0.191 to 0.228. The 5 MiB cap gave the shortest steps.
+Its 75th percentile, 92.86 ms, is below the 25th percentile of the 25 MiB
+cap (97.15 ms) and of the 100 MiB cap (96.08 ms). The 1 MiB cap is between
+them, and its IQR overlaps the other three. On 1 rank, DDP itself added
+2.36 to 3.79 ms to each step.
 
 ## The GPU case
 
@@ -427,13 +448,14 @@ seal is not a signature.
 host, byte for byte. The run started on 2026-11-28 at 12:51 IST. It used
 a 1.6 MiB GPT-2, world sizes 1 and 2, caps 1 and 25 MiB and 3 timed steps
 for each point. The `uptime` command printed load averages of 6.13, 11.08
-and 14.57 before the run. Its 12 check cases matched the simulator. The
-tests check that report on any host, also without torch. It does not show
-speed.
+and 14.57 before the run. Its 12 check cases matched the simulator. That
+run came before the lab turned off the buffer broadcast, so each of its
+local steps holds one broadcast.
 
-The tests do not read the operating system of the host. The tests that run
-real ranks need torch with gloo, which the Linux CI job installs. The
-recorded report verifies without torch.
+The tests check that report on any host, also without torch. It does not
+show speed. The tests do not read the operating system of the host. The
+tests that run real ranks need torch with gloo, which the Linux CI job
+installs. The recorded report verifies without torch.
 
 ## Work that Ajay must still do
 

@@ -89,6 +89,38 @@ def test_rank_rows_partition_each_global_batch():
         rank_tokens(tokens[:6], Topology(0, 4), seed=84, step=3)
 
 
+def test_a_timed_point_broadcasts_no_module_buffers(tmp_path, monkeypatch):
+    """DDP broadcasts its module buffers in a forward that follows a synced one.
+
+    The gpt2 causal masks are buffers, so with the default every local step
+    under no_sync would hold that collective. The timed wrapper turns it off.
+    """
+
+    pytest.importorskip("torch.distributed")
+    from torch.nn.parallel import DistributedDataParallel
+
+    from ai_journey.ddp_bucket_models import build_model
+    from ai_journey.ddp_bucket_timing import time_configuration
+    from ai_journey.ddp_contracts import Topology
+    from ai_journey.ddp_runtime import process_group
+
+    synced = []
+    sync = DistributedDataParallel._sync_buffers
+    monkeypatch.setattr(
+        DistributedDataParallel,
+        "_sync_buffers",
+        lambda self: synced.append(self.require_backward_grad_sync) or sync(self),
+    )
+    config = tiny_config()
+    base = build_model("gpt2", config.model, seed=config.seed)
+    assert len(list(base.buffers())) == config.model.layer_count
+    topology = Topology(0, 1)
+    with process_group(topology, rendezvous=(tmp_path / "rendezvous").as_uri()):
+        point = time_configuration(base, config, topology, mode="strong", cap=1)
+    assert len(point["local_backward_ns"]) == config.scaling.timed_steps
+    assert synced == []
+
+
 @functools.cache
 def tiny_sweep():
     from ai_journey.ddp_bucket_worker import run_scaling

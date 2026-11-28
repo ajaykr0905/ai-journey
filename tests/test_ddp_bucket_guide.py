@@ -136,8 +136,19 @@ def test_the_stated_efficiencies_follow_the_timing_tables():
             first, second, fourth = (median(cell) for cell in row[2:5])
             assert abs(first / (weights[0] * second) - float(row[5])) <= 0.002
             assert abs(first / (weights[1] * fourth) - float(row[6])) <= 0.002
-    assert "so the speedup is 0.92" in flat(text)
-    assert round(median(strong_rows[0][2]) / median(strong_rows[0][3]), 2) == 0.92
+    first, second, fourth = (median(cell) for cell in strong_rows[0][2:5])
+    assert f"so the speedup is {first / second:.2f}" in flat(text)
+    assert f"a speedup of {first / fourth:.2f}" in flat(text)
+    # The stated speedups hold only for the caps that the table shows them for.
+    faster = [row[0] for row in strong_rows if median(row[3]) < median(row[2])]
+    assert faster == ["1", "5"]
+    assert all(median(row[4]) > median(row[2]) for row in strong_rows)
+    for claim in (
+        "With a 1 MiB or a 5 MiB cap, two ranks were only a little faster than one",
+        "With a 25 MiB or a 100 MiB cap, two ranks were slower than one rank.",
+        "Four ranks were slower than one rank with each cap.",
+    ):
+        assert claim in flat(text), claim
 
 
 def test_the_parts_table_adds_up():
@@ -159,10 +170,14 @@ def test_the_parts_table_adds_up():
         first = strong[(cap, "1")]
         assert abs(int(world) * compute / first - float(share)) <= 0.002
         assert abs(int(world) * exposed / first - float(other)) <= 0.002
-    text = flat(text)
+    efficiency = table_rows(text.split("### Strong scaling", 1)[1], SCALING)[0][6]
+    share, other = (float(cell) for cell in rows[2][7:9])
+    assert rows[2][:2] == ["4", "1"]
     assert (
-        "1 / 0.185 is 5.41. That is 3.33 for compute and 2.08 for communication" in text
-    )
+        f"the efficiency is {efficiency}, and 1 / {efficiency} is "
+        f"{share + other:.2f}. That is {share:.2f} for compute and {other:.2f} "
+        "for communication"
+    ) in flat(text)
 
 
 def test_the_guide_describes_the_recorded_report_of_the_test_suite():
@@ -189,6 +204,8 @@ def test_the_guide_keeps_the_boundary_and_the_learner_work_honest():
         "`ddp_bucket_measurement=`",
         "`ddp_bucket_synthetic_load_averages=`",
         "`cpu_gloo_measurement`",
+        "A local step runs under `no_sync`, so it has no communication",
+        "(`forward_sync_buffers=False`)",
     ):
         assert phrase in text, phrase
     assert MEASUREMENT_BOUNDARY["gpu_used"] is False
