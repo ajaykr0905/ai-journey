@@ -38,7 +38,7 @@ EXIT_INVALID = 2
 EXIT_UNAVAILABLE = 3
 # The shell status of a process that a SIGINT stopped: 128 + 2.
 EXIT_INTERRUPTED = 130
-PROG = "ai-journey-gloo-allreduce"
+PROG = "ai-journey-gloo"
 CLAIMS = "nccl=false gpu=false nvlink=false nvswitch=false infiniband=false"
 
 

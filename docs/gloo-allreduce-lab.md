@@ -36,9 +36,9 @@ python -m ai_journey.gloo_cli verify --report /tmp/day-83-gloo-allreduce.json --
 ```
 
 From a source checkout, put `PYTHONPATH=src` in front of each command.
-The project file has no console script for this lab yet. The parser uses
-the program name `ai-journey-gloo-allreduce` for an integration step to
-add. `verify` never imports torch, so it runs on any host with NumPy.
+The parser uses the program name `ai-journey-gloo`. An installed wheel
+gives the same commands under that name. `verify` never imports torch, so
+it runs on any host with NumPy.
 
 The exit codes are:
 

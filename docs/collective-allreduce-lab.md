@@ -45,8 +45,8 @@ PYTHONPATH=src python -m ai_journey.collective_cli verify \
   --config config/day-83-collective-model.json
 ```
 
-The parser uses the program name `ai-journey-collective`. This lab adds no
-console script, so the commands run with `python -m`.
+The parser uses the program name `ai-journey-collective`. An installed wheel
+gives the same commands under that name.
 
 - `simulate` prints each step of one schedule with the critical bytes of the
   step. Then it runs the schedule on seeded int64 inputs. It compares every
