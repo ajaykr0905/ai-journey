@@ -12,10 +12,10 @@ lab's, from the raw config mapping:
   parameter, not from the arithmetic of ``fsdp_shard``;
 * the fit decisions from the raw device memory and its own byte formula;
 * with a check section, the comparison of every rank receipt with that
-  array layout, and the summary counts. A layout field of a receipt
-  matches only when its JSON types agree and each float has the same bits,
-  because ``==`` says that True equals 1, that 2.0 equals 2 and that -0.0
-  equals 0.0.
+  array layout, and the summary counts. A layout field or the grad layout
+  of a receipt matches only when its JSON types agree and each float has
+  the same bits, because ``==`` says that True equals 1, that 2.0 equals 2
+  and that -0.0 equals 0.0.
 
 Only text constants come from the lab modules. The verifier imports no
 torch. A report that passes shows that its numbers follow from the declared
@@ -109,6 +109,8 @@ _REPORT_FIELDS = {
     "summary",
     DIGEST_FIELD,
 }
+# Pinned here, apart from fsdp_probe: the loss tolerance of a comparison.
+_LOSS_TOLERANCE = 1e-6
 _STAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
 _TWO_GPU_WORK = (
     "Ajay must still train a small model with DDP on 2 GPUs, measure its "
@@ -692,6 +694,16 @@ def _check_receipt(receipt: object, rank: int, world: int, cases: list) -> Mappi
     return item
 
 
+def _losses_agree(loss: object, local: object) -> bool:
+    """Compare two finite losses with the tolerance pinned here."""
+
+    if not all(
+        type(value) in (int, float) and math.isfinite(value) for value in (loss, local)
+    ):
+        return False
+    return math.isclose(loss, local, rel_tol=_LOSS_TOLERANCE, abs_tol=_LOSS_TOLERANCE)
+
+
 def _comparison(sharding: Mapping, case: Mapping, world: int, rank: int, observed):
     expected = rank_record(sharding, case, world, rank)
     units = observed["units"]
@@ -716,8 +728,8 @@ def _comparison(sharding: Mapping, case: Mapping, world: int, rank: int, observe
         "case": case["key"],
         "layout_matches": not fields,
         "mismatched_fields": fields,
-        "loss_matches_local": observed["loss"] == observed["local_loss"],
-        "grad_layout_matches": observed["grad_layout"] == _grad_layout(expected),
+        "loss_matches_local": _losses_agree(observed["loss"], observed["local_loss"]),
+        "grad_layout_matches": _same(_grad_layout(expected), observed["grad_layout"]),
     }
 
 

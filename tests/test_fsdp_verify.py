@@ -304,3 +304,22 @@ def test_report_files_are_read_strictly(model_report, tmp_path):
         verify_report(model_report, tmp_path / "absent-config.json")
     with pytest.raises(TypeError):
         load_report(str(good), CONFIG)
+
+
+def test_the_verifier_applies_its_own_loss_tolerance(check_report):
+    near = copy.deepcopy(check_report)
+    near["torch_check"]["runs"][0]["receipts"][0]["cases"][0]["loss"] = 1.5 + 1e-9
+    assert verify_report(reseal(near), CONFIG)["torch_check"]["summary"]["all_match"]
+    far = copy.deepcopy(check_report)
+    far["torch_check"]["runs"][0]["receipts"][0]["cases"][0]["loss"] = 1.6
+    with pytest.raises(FsdpVerificationError, match="comparisons"):
+        verify_report(reseal(far), CONFIG)
+
+
+def test_a_receipt_grad_layout_must_match_in_json_type(check_report):
+    changed = copy.deepcopy(check_report)
+    observed = changed["torch_check"]["runs"][0]["receipts"][0]["cases"][0]
+    assert observed["grad_layout"] == [26]
+    observed["grad_layout"] = [26.0]
+    with pytest.raises(FsdpVerificationError, match="comparisons"):
+        verify_report(reseal(changed), CONFIG)

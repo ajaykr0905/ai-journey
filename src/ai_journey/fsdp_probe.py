@@ -12,15 +12,22 @@ and records the loss beside the loss of an unwrapped copy, and the layout
 of the sharded gradients.
 
 ``compare_receipts`` puts each receipt beside the record that
-``fsdp_shard`` predicts. A match means equal fields and bit-equal float32
-values. This is CPU and gloo evidence of the sharding layout only: no GPU,
-NCCL, multi-node network, memory size or time was measured.
+``fsdp_shard`` predicts. A layout match means equal fields and bit-equal
+float32 values. The two losses must agree within ``LOSS_TOLERANCE``,
+relative and absolute, because another BLAS build may round a gathered
+matmul in another order. This is CPU and gloo evidence of the sharding
+layout only: no GPU, NCCL, multi-node network, memory size or time was
+measured.
+
+The module imports torch and the DDP lab helpers only inside the functions
+that run torch, so the report, the verifier and the CLI import no torch.
 """
 
 from __future__ import annotations
 
 import argparse
 import importlib.util
+import math
 import os
 import subprocess
 import sys
@@ -30,7 +37,6 @@ from collections.abc import Mapping, Sequence
 from fractions import Fraction
 from pathlib import Path
 
-from .ddp_launch import WorkerFailure, WorkerTimeout
 from .fsdp_config import FsdpLabError, ShardCase, Sharding, read_config
 from .fsdp_shard import expected_rank_record
 from .kernel_launch_config import KernelLaunchError
@@ -40,11 +46,11 @@ from .kernel_launch_io import (
     read_bounded,
     write_atomic,
 )
-from .pipeline_handoff_probe import _gloo_environment, _reap
 
 RECEIPT_SCHEMA = "ai-journey.fsdp-probe-receipt.v1"
 MAX_RECEIPT_BYTES = 1024 * 1024
 MAX_TIMEOUT_SECONDS = 600
+LOSS_TOLERANCE = 1e-6
 _SOURCE_ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -319,7 +325,9 @@ class TorchRunner:
 
         A worker that fails or the deadline raises ``WorkerFailure`` or
         ``WorkerTimeout`` after every child is reaped; the message keeps the
-        end of each rank log.
+        end of each rank log. A host that cannot run torch FSDP on CPU with
+        gloo raises ``FsdpTorchUnavailableError`` before the DDP lab helpers,
+        which import torch, are imported.
         """
 
         if not isinstance(config, Path):
@@ -330,6 +338,9 @@ class TorchRunner:
         reason = torch_unavailable_reason()
         if reason is not None:
             raise FsdpTorchUnavailableError(reason)
+        from .ddp_launch import WorkerFailure, WorkerTimeout
+        from .pipeline_handoff_probe import _gloo_environment, _reap
+
         environment = _gloo_environment()
         environment["PYTHONPATH"] = os.pathsep.join(
             item
@@ -442,6 +453,17 @@ def _expected_grad_layout(record: Mapping[str, object]) -> list[object]:
     return layout
 
 
+def losses_agree(loss: object, local: object) -> bool:
+    """Return whether two finite losses agree within ``LOSS_TOLERANCE``."""
+
+    numbers = (loss, local)
+    if not all(
+        type(value) in (int, float) and math.isfinite(value) for value in numbers
+    ):
+        return False
+    return math.isclose(loss, local, rel_tol=LOSS_TOLERANCE, abs_tol=LOSS_TOLERANCE)
+
+
 def compare_receipts(
     sharding: Sharding, world_size: int, receipts: Sequence[Mapping[str, object]]
 ) -> list[dict[str, object]]:
@@ -449,7 +471,11 @@ def compare_receipts(
 
     if type(sharding) is not Sharding:
         raise TypeError("sharding must be Sharding")
-    if [receipt.get("rank") for receipt in receipts] != list(range(world_size)):
+    ranks = [
+        receipt.get("rank") if isinstance(receipt, Mapping) else None
+        for receipt in receipts
+    ]
+    if ranks != list(range(world_size)):
         raise FsdpProbeError("receipts must cover every rank in order")
     rows = []
     for receipt in receipts:
@@ -483,10 +509,12 @@ def compare_receipts(
                     "case": case.key,
                     "layout_matches": not fields,
                     "mismatched_fields": fields,
-                    "loss_matches_local": observed.get("loss")
-                    == observed.get("local_loss"),
-                    "grad_layout_matches": observed.get("grad_layout")
-                    == _expected_grad_layout(expected),
+                    "loss_matches_local": losses_agree(
+                        observed.get("loss"), observed.get("local_loss")
+                    ),
+                    "grad_layout_matches": same_json(
+                        _expected_grad_layout(expected), observed.get("grad_layout")
+                    ),
                 }
             )
     return rows

@@ -5,20 +5,22 @@ reason, only when this host cannot run torch FSDP on CPU with gloo.
 """
 
 import copy
+import math
 import stat
+import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
 from ai_journey import fsdp_probe
-from ai_journey.ddp_launch import WorkerFailure, WorkerTimeout
 from ai_journey.fsdp_config import load_config
 from ai_journey.fsdp_probe import (
     FsdpProbeError,
     FsdpTorchUnavailableError,
     TorchRunner,
     compare_receipts,
+    losses_agree,
     torch_unavailable_reason,
 )
 from ai_journey.fsdp_shard import expected_rank_record
@@ -155,6 +157,8 @@ def test_the_runner_refuses_bad_inputs_before_it_starts_a_process(monkeypatch):
 def test_a_failed_worker_raises_after_every_child_is_reaped(monkeypatch):
     if UNAVAILABLE is not None:
         pytest.skip(f"FSDP on CPU: {UNAVAILABLE}")
+    from ai_journey.ddp_launch import WorkerFailure
+
     monkeypatch.setattr(sys, "executable", "/usr/bin/false")
     with pytest.raises(WorkerFailure, match="worker failed"):
         TorchRunner(timeout_seconds=30)(CONFIG, 2)
@@ -163,9 +167,77 @@ def test_a_failed_worker_raises_after_every_child_is_reaped(monkeypatch):
 def test_a_stalled_worker_meets_the_deadline(monkeypatch, tmp_path):
     if UNAVAILABLE is not None:
         pytest.skip(f"FSDP on CPU: {UNAVAILABLE}")
+    from ai_journey.ddp_launch import WorkerTimeout
+
     stall = tmp_path / "stall.sh"
     stall.write_text("#!/bin/sh\nexec sleep 30\n")
     stall.chmod(stall.stat().st_mode | stat.S_IXUSR)
     monkeypatch.setattr(sys, "executable", str(stall))
     with pytest.raises(WorkerTimeout, match="deadline"):
         TorchRunner(timeout_seconds=1)(CONFIG, 2)
+
+
+def test_losses_agree_within_the_stated_tolerance():
+    assert losses_agree(3.224581241607666, 3.224581241607666)
+    assert losses_agree(3.2245812, 3.2245812 * (1 + 1e-7))
+    assert not losses_agree(3.2245812, 3.2245812 * (1 + 1e-4))
+    assert not losses_agree(math.nan, math.nan)
+    assert not losses_agree(True, 1.0)
+    assert not losses_agree(None, 1.0)
+
+
+def test_a_receipt_that_is_not_an_object_is_refused(sharding):
+    receipts = simulated_receipts(sharding, 2)
+    receipts[1] = ["not", "a", "receipt"]
+    with pytest.raises(FsdpProbeError, match="every rank"):
+        compare_receipts(sharding, 2, receipts)
+
+
+def test_the_report_side_imports_no_torch():
+    """Only the runner and the workers import torch; the rest runs without it."""
+
+    code = (
+        "import sys\n"
+        "import ai_journey.fsdp_cli, ai_journey.fsdp_report, ai_journey.fsdp_verify\n"
+        "print(sorted(name for name in ('torch', 'triton') if name in sys.modules))\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        check=True,
+        env={"PYTHONPATH": str(ROOT / "src"), "PATH": "/usr/bin:/bin"},
+    )
+    assert result.stdout.strip() == "[]"
+
+
+def test_a_grad_layout_of_another_json_type_does_not_match(sharding):
+    receipts = simulated_receipts(sharding, 2)
+    assert receipts[0]["cases"][0]["grad_layout"] == [26]
+    receipts[0]["cases"][0]["grad_layout"] = [26.0]
+    row = compare_receipts(sharding, 2, receipts)[0]
+    assert row["layout_matches"] is True
+    assert row["grad_layout_matches"] is False
+
+
+def test_the_runner_names_a_missing_torch_before_it_imports_the_ddp_helpers():
+    """Without torch, the runner raises FsdpTorchUnavailableError, not an ImportError."""
+
+    code = (
+        "import sys\n"
+        "sys.modules['torch'] = None\n"
+        "from pathlib import Path\n"
+        "from ai_journey.fsdp_probe import FsdpTorchUnavailableError, TorchRunner\n"
+        "try:\n"
+        f"    TorchRunner(timeout_seconds=10)(Path({str(CONFIG)!r}), 2)\n"
+        "except FsdpTorchUnavailableError as error:\n"
+        "    print(f'unavailable: {error}')\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        check=True,
+        env={"PYTHONPATH": str(ROOT / "src"), "PATH": "/usr/bin:/bin"},
+    )
+    assert result.stdout.strip() == "unavailable: torch is not installed"
