@@ -50,7 +50,8 @@ def test_a_genuine_report_verifies_with_and_without_its_config():
 
 def test_the_verifier_runs_without_torch():
     code = (
-        "import sys; import ai_journey.ddp_bucket_verify; "
+        "import sys; import ai_journey.ddp_bucket_verify, ai_journey.ddp_bucket_io; "
+        "import ai_journey.ddp_bucket_cli; "
         "sys.exit(1 if 'torch' in sys.modules else 0)"
     )
     assert (
