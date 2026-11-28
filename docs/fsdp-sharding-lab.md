@@ -276,13 +276,17 @@ cases and records what torch holds on its rank. It also runs one forward and
 backward pass. `compare_receipts` puts each rank record beside the simulated
 record.
 
-One run on this host on 2026-11-28 used torch 2.15.0 on CPU with gloo. All
-54 rank records matched the simulation: 12 at world size 2, 18 at world size
-3 and 24 at world size 4. Each loss was equal to the loss of an unwrapped
-copy, and each gradient had the layout of its shard. The load averages were
-14.27, 15.60 and 16.73 before the run and 13.56, 15.40 and 16.64 after it.
-The sealed report of that run has the digest
-`be6af3218fe0ea23e43af7ddd462b65972c40327c048e07086bde4067bd71034`.
+One run on this host on 2026-11-28 used torch 2.15.0 on CPU with gloo. It
+used the code and the config of commit `ad65b97c`. All 54 rank records
+matched the simulation: 12 at world size 2, 18 at world size 3 and 24 at
+world size 4. Each gradient had the layout of its shard. Each loss agreed
+with the loss of an unwrapped copy within the tolerance of 1e-6. In this
+run, the two losses were equal bit for bit.
+
+The load averages were 7.09, 8.58 and 11.45 before the run and 7.16, 8.57
+and 11.43 after it. The run measured no time, so these values only describe
+the host. The sealed report of that run has the digest
+`f90c874b7cf8d1eaea1086bcbfae7c509d799cc9e4da48698255a0fb1aeb59f2`.
 
 This check shows the layout of the shards only. It measured no memory size
 and no time. It used no GPU, CUDA, NCCL or second node.
