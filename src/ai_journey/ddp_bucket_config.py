@@ -179,6 +179,8 @@ class DdpBucketConfig:
         _integer(self.seed, "seed", 0, 2**31 - 1)
         if not isinstance(self.model, GPT2Config):
             raise DdpBucketError("model must be a GPT2Config")
+        if not set(self.correctness.world_sizes) <= set(self.scaling.world_sizes):
+            raise DdpBucketError("correctness runs inside scaling launches of its size")
         if self.scaling.sequence_length > self.model.context_length:
             raise DdpBucketError("sequence_length exceeds the model context")
         if (

@@ -66,6 +66,7 @@ def test_the_shipped_config_declares_the_planned_sweep():
         (("scaling", "warmup_steps"), 2),
         (("scaling", "max_runtime_seconds"), 700),
         (("correctness", "global_batch"), 6),
+        (("correctness", "world_sizes"), [1, 3]),
         (("correctness", "max_abs_error"), 0.0),
         (("correctness", "max_abs_error"), 1),
     ],

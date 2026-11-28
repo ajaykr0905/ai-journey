@@ -1,11 +1,12 @@
 """One scaling rank of the Day 84 sweep, and the parent loop over rounds.
 
 A launch runs one world size for one round: every rank builds the seeded
-GPT-2 model, times every (mode, cap) point in the round's rotated order,
-then times one all-reduce of the full gradient alone. The parent runs the
-world sizes in a rotated order in every round, reads the load averages
-around each launch and refuses any launch whose ranks disagree on what they
-ran. The whole sweep shares one deadline.
+GPT-2 model, runs the untimed correctness check first when the launch is in
+round 0 and the plan names its world size, times every (mode, cap) point in
+the round's rotated order, then times one all-reduce of the full gradient
+alone. The parent runs the world sizes in a rotated order in every round,
+reads the load averages around each launch and refuses any launch whose
+ranks disagree on what they ran. The whole sweep shares one deadline.
 """
 
 from __future__ import annotations
@@ -33,14 +34,18 @@ def planned_world_order(config: DdpBucketConfig, round_index: int) -> list[int]:
     return worlds[shift:] + worlds[:shift]
 
 
-def _rank_run(config: DdpBucketConfig, topology, round_index: int) -> dict:
+def _rank_run(
+    config: DdpBucketConfig, topology, round_index: int, correctness: bool
+) -> dict:
     import torch
 
+    from .ddp_bucket_correctness import check_correctness
     from .ddp_bucket_models import build_model
     from .ddp_bucket_timing import planned_configurations, time_allreduce
     from .ddp_bucket_timing import time_configuration
 
     base = build_model("gpt2", config.model, seed=config.seed)
+    checked = check_correctness(base, config, topology) if correctness else None
     configurations = [
         time_configuration(base, config, topology, mode=mode, cap=cap)
         for mode, cap in planned_configurations(config, round_index)
@@ -52,6 +57,7 @@ def _rank_run(config: DdpBucketConfig, topology, round_index: int) -> dict:
         time.perf_counter_ns,
     )
     return {
+        "correctness": checked,
         "configurations": configurations,
         "gradient_bytes": 4 * numel,
         "allreduce_full_ns": full,
@@ -65,6 +71,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config-json", required=True)
     parser.add_argument("--round", type=int, required=True)
+    parser.add_argument("--correctness", action="store_true")
     parser.add_argument("--rank", type=int, required=True)
     parser.add_argument("--world-size", type=int, required=True)
     parser.add_argument("--rendezvous", required=True)
@@ -80,7 +87,7 @@ def main(argv: list[str] | None = None) -> int:
     torch.set_num_threads(1)
     topology = Topology(args.rank, args.world_size, args.rank)
     with process_group(topology, rendezvous=args.rendezvous, timeout_seconds=120):
-        result = _rank_run(config, topology, args.round)
+        result = _rank_run(config, topology, args.round, args.correctness)
     args.output.write_text(
         json.dumps(
             {
@@ -98,9 +105,16 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
+def runs_correctness(config: DdpBucketConfig, world_size: int, round_index: int):
+    """Correctness runs once for each named world size, before round 0 timing."""
+
+    return round_index == 0 and world_size in config.correctness.world_sizes
+
+
 def _check_launch(
     config: DdpBucketConfig, ranks: list[dict], world_size: int, round_index: int
-) -> None:
+) -> dict[str, object] | None:
+    from .ddp_bucket_correctness import check_ranks_agree
     from .ddp_bucket_timing import planned_configurations
 
     planned = planned_configurations(config, round_index)
@@ -125,6 +139,12 @@ def _check_launch(
             point["bucket_bytes"] for point in ranks[0]["configurations"]
         ]:
             raise DdpBucketError("scaling ranks built different bucket layouts")
+    records = [output.get("correctness") for output in ranks]
+    if not runs_correctness(config, world_size, round_index):
+        if any(record is not None for record in records):
+            raise DdpBucketError("a launch ran a correctness check outside the plan")
+        return None
+    return check_ranks_agree(records, config, world_size)
 
 
 def run_scaling(
@@ -146,20 +166,25 @@ def run_scaling(
             if remaining < 1:
                 raise WorkerTimeout("the scaling sweep passed its deadline")
             before = list(load_average())
+            arguments = ["--config-json", planned, "--round", str(round_index)]
+            if runs_correctness(config, world_size, round_index):
+                arguments.append("--correctness")
             ranks = launch_ranks(
                 WORKER,
-                ["--config-json", planned, "--round", str(round_index)],
+                arguments,
                 world_size=world_size,
                 timeout_seconds=remaining,
             )
             after = list(load_average())
-            _check_launch(config, ranks, world_size, round_index)
             launches.append(
                 {
                     "round": round_index,
                     "world_size": world_size,
                     "load_average_before": before,
                     "load_average_after": after,
+                    "correctness": _check_launch(
+                        config, ranks, world_size, round_index
+                    ),
                     "ranks": ranks,
                 }
             )

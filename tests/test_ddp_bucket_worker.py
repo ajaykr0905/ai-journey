@@ -124,12 +124,28 @@ def test_a_tiny_sweep_records_every_planned_sample(launches):
                 assert point["rows_per_rank"] == expected
 
 
+def test_round_zero_checks_ddp_against_one_process(launches):
+    config = tiny_config()
+    records = [launch["correctness"] for launch in launches]
+    assert records[2:] == [None, None]
+    assert [record["world_size"] for record in records[:2]] == [1, 2]
+    for record in records[:2]:
+        # Shuffled rows sum in another order, so even one rank is not bit
+        # equal to the plain copy; the declared bound must still hold.
+        assert 0.0 <= record["max_abs_error"] <= config.correctness.max_abs_error
+        assert record["max_abs_update"] > 1000 * config.correctness.max_abs_error
+    # The plain reference does not depend on the world size.
+    assert records[0]["reference_sha256"] == records[1]["reference_sha256"]
+    assert records[0]["initial_sha256"] == records[1]["initial_sha256"]
+    assert all(output["correctness"] == records[1] for output in launches[1]["ranks"])
+
+
 def test_a_launch_that_differs_from_the_plan_is_refused(launches):
     from ai_journey.ddp_bucket_worker import _check_launch
 
     config = tiny_config()
     launch = launches[1]
-    _check_launch(config, launch["ranks"], 2, 0)
+    assert _check_launch(config, launch["ranks"], 2, 0) == launch["correctness"]
     edits = (
         lambda ranks: ranks[1].update(rank=0),
         lambda ranks: ranks[0].update(round=1),
@@ -137,9 +153,16 @@ def test_a_launch_that_differs_from_the_plan_is_refused(launches):
         lambda ranks: ranks[0].update(gradient_bytes=4),
         lambda ranks: ranks[0]["configurations"].reverse(),
         lambda ranks: ranks[1]["configurations"][0]["bucket_bytes"].append(4),
+        lambda ranks: ranks[1]["correctness"].update(ddp_sha256="0" * 64),
+        lambda ranks: [rank.update(correctness=None) for rank in ranks],
     )
     for edit in edits:
         ranks = copy.deepcopy(launch["ranks"])
         edit(ranks)
         with pytest.raises(DdpBucketError):
             _check_launch(config, ranks, 2, 0)
+    later = copy.deepcopy(launches[2]["ranks"])
+    for output in later:
+        output["correctness"] = launch["correctness"]
+    with pytest.raises(DdpBucketError, match="outside the plan"):
+        _check_launch(config, later, 2, 1)
