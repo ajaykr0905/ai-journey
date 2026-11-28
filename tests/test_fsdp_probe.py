@@ -184,6 +184,8 @@ def test_losses_agree_within_the_stated_tolerance():
     assert not losses_agree(math.nan, math.nan)
     assert not losses_agree(True, 1.0)
     assert not losses_agree(None, 1.0)
+    assert not losses_agree(10**400, 1.0)
+    assert not losses_agree(1.0, -(10**400))
 
 
 def test_a_receipt_that_is_not_an_object_is_refused(sharding):

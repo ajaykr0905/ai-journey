@@ -306,6 +306,28 @@ def test_report_files_are_read_strictly(model_report, tmp_path):
         load_report(str(good), CONFIG)
 
 
+@pytest.mark.parametrize(
+    ("path", "message"),
+    [
+        (("host_load", "before", 0), "load average"),
+        (("torch_check", "runs", 0, "receipts", 0, "cases", 0, "loss"), "finite"),
+        (("torch_check", "runs", 1, "receipts", 2, "cases", 5, "local_loss"), "finite"),
+    ],
+)
+def test_a_number_that_no_float_holds_is_rejected_not_a_crash(
+    check_report, path, message
+):
+    """JSON integers have no size limit, so 10**400 must fail as a rejection."""
+
+    changed = copy.deepcopy(check_report)
+    target = changed
+    for key in path[:-1]:
+        target = target[key]
+    target[path[-1]] = 10**400
+    with pytest.raises(FsdpVerificationError, match=message):
+        verify_report(reseal(changed), CONFIG)
+
+
 def test_the_verifier_applies_its_own_loss_tolerance(check_report):
     near = copy.deepcopy(check_report)
     near["torch_check"]["runs"][0]["receipts"][0]["cases"][0]["loss"] = 1.5 + 1e-9

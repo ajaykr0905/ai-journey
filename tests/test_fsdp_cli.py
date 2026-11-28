@@ -8,6 +8,7 @@ from test_fsdp_report import CLOCK, load, simulated_runner
 
 from ai_journey import fsdp_cli
 from ai_journey.fsdp_probe import torch_unavailable_reason
+from ai_journey.fsdp_report import DIGEST_FIELD, seal_report
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "config" / "day-84-fsdp-model.json"
@@ -110,6 +111,18 @@ def test_verify_rejects_a_tampered_report_with_1(tmp_path, capsys):
     capsys.readouterr()
     assert run(["verify", "--report", output, "--config", CONFIG]) == 1
     assert "rejected: report seal does not match" in capsys.readouterr().err
+
+
+def test_verify_rejects_a_resealed_huge_load_with_1_not_a_traceback(tmp_path, capsys):
+    output = tmp_path / "model.json"
+    assert run(["model", "--config", CONFIG, "--output", output]) == 0
+    report = json.loads(output.read_text())
+    report["host_load"]["before"][0] = 10**400
+    del report[DIGEST_FIELD]
+    output.write_text(json.dumps(seal_report(report)))
+    capsys.readouterr()
+    assert run(["verify", "--report", output, "--config", CONFIG]) == 1
+    assert "rejected: a load average" in capsys.readouterr().err
 
 
 def test_invalid_inputs_and_outputs_exit_2(tmp_path, capsys):

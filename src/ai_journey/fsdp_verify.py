@@ -133,6 +133,22 @@ def _fields(value: object, expected: set[str], label: str) -> Mapping:
     return value
 
 
+def _finite_number(value: object) -> bool:
+    """Return whether a JSON number is a finite float value.
+
+    A JSON integer has no size limit, and ``math.isfinite`` raises
+    OverflowError for one that no float holds. Here that is a rejection, not
+    a crash of the verifier.
+    """
+
+    if type(value) not in (int, float):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
 def _compare(expected: object, actual: object, path: str) -> None:
     if isinstance(expected, dict):
         _require(
@@ -686,9 +702,8 @@ def _check_receipt(receipt: object, rank: int, world: int, cases: list) -> Mappi
         )
         _require(observed["case"] == case["key"], "receipt cases are out of order")
         for name in ("loss", "local_loss"):
-            value = observed[name]
             _require(
-                type(value) in (int, float) and math.isfinite(value),
+                _finite_number(observed[name]),
                 "a receipt loss must be a finite number",
             )
     return item
@@ -697,9 +712,7 @@ def _check_receipt(receipt: object, rank: int, world: int, cases: list) -> Mappi
 def _losses_agree(loss: object, local: object) -> bool:
     """Compare two finite losses with the tolerance pinned here."""
 
-    if not all(
-        type(value) in (int, float) and math.isfinite(value) for value in (loss, local)
-    ):
+    if not (_finite_number(loss) and _finite_number(local)):
         return False
     return math.isclose(loss, local, rel_tol=_LOSS_TOLERANCE, abs_tol=_LOSS_TOLERANCE)
 
@@ -836,10 +849,7 @@ def _check_host(report: Mapping) -> None:
         _require(
             isinstance(values, list)
             and len(values) == 3
-            and all(
-                type(value) in (int, float) and math.isfinite(value) and value >= 0
-                for value in values
-            ),
+            and all(_finite_number(value) and value >= 0 for value in values),
             "a load average must be three finite nonnegative numbers",
         )
 

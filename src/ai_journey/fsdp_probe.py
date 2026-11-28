@@ -453,13 +453,24 @@ def _expected_grad_layout(record: Mapping[str, object]) -> list[object]:
     return layout
 
 
+def _finite(value: object) -> bool:
+    """Return whether a JSON number is finite as a float, without a crash.
+
+    ``math.isfinite`` raises OverflowError for an integer that no float holds.
+    """
+
+    if type(value) not in (int, float):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
 def losses_agree(loss: object, local: object) -> bool:
     """Return whether two finite losses agree within ``LOSS_TOLERANCE``."""
 
-    numbers = (loss, local)
-    if not all(
-        type(value) in (int, float) and math.isfinite(value) for value in numbers
-    ):
+    if not (_finite(loss) and _finite(local)):
         return False
     return math.isclose(loss, local, rel_tol=LOSS_TOLERANCE, abs_tol=LOSS_TOLERANCE)
 
