@@ -857,7 +857,7 @@ def verify_report(report: object, config: Path) -> Mapping:
         payload = read_bounded(config, limit=MAX_CONFIG_BYTES, label="config")
         raw = loads_strict(payload, label="config")
     except KernelLaunchError as error:
-        raise FsdpVerificationError(str(error)) from error
+        raise FsdpLabError(str(error)) from error
     _require(
         report["config_sha256"] == sha256(payload).hexdigest(),
         "the report was built from another config",
@@ -878,7 +878,12 @@ def verify_report(report: object, config: Path) -> Mapping:
 
 
 def load_report(path: Path, config: Path) -> Mapping:
-    """Read one bounded, strict JSON report and verify it against the config."""
+    """Read one bounded, strict JSON report and verify it against the config.
+
+    A file that cannot be read as strict JSON raises ``FsdpLabError``, an
+    invalid input; a report that reads but does not reproduce raises
+    ``FsdpVerificationError``.
+    """
 
     if not isinstance(path, Path):
         raise TypeError("report path must be pathlib.Path")
@@ -886,5 +891,5 @@ def load_report(path: Path, config: Path) -> Mapping:
         payload = read_bounded(path, limit=MAX_REPORT_BYTES, label="report")
         report = loads_strict(payload, label="report")
     except KernelLaunchError as error:
-        raise FsdpVerificationError(str(error)) from error
+        raise FsdpLabError(str(error)) from error
     return verify_report(report, config)

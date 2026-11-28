@@ -21,7 +21,7 @@ from ai_journey.fsdp_verify import (
     rank_record,
     verify_report,
 )
-from ai_journey.fsdp_config import load_config
+from ai_journey.fsdp_config import FsdpLabError, load_config
 from ai_journey.fsdp_shard import expected_rank_record
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -290,13 +290,17 @@ def test_report_files_are_read_strictly(model_report, tmp_path):
     duplicate.write_text(
         json.dumps(model_report).replace('"kind":', '"kind": "x", "kind":', 1)
     )
-    with pytest.raises(FsdpVerificationError, match="duplicate"):
+    with pytest.raises(FsdpLabError, match="duplicate"):
         load_report(duplicate, CONFIG)
     nan = tmp_path / "nan.json"
-    nan.write_text(json.dumps(model_report).replace("1.5", "NaN", 1))
-    with pytest.raises(FsdpVerificationError):
+    text = json.dumps(model_report)
+    assert '"before": [1.5,' in text
+    nan.write_text(text.replace('"before": [1.5,', '"before": [NaN,', 1))
+    with pytest.raises(FsdpLabError, match="non-finite"):
         load_report(nan, CONFIG)
-    with pytest.raises(FsdpVerificationError):
+    with pytest.raises(FsdpLabError, match="regular"):
         load_report(tmp_path / "absent.json", CONFIG)
+    with pytest.raises(FsdpLabError, match="config"):
+        verify_report(model_report, tmp_path / "absent-config.json")
     with pytest.raises(TypeError):
         load_report(str(good), CONFIG)
