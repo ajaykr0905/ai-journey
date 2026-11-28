@@ -19,6 +19,7 @@ from dataclasses import asdict, dataclass
 from hashlib import sha256
 from pathlib import Path
 
+from .ddp_bucket_models import parameter_specs
 from .ddp_bucket_sim import CapacityConfig, DdpBucketError
 from .gpt2_config import GPT2Config, GPT2ConfigError
 from .memory_access_plan import canonical_json_bytes
@@ -29,6 +30,13 @@ MAX_CONFIG_BYTES = 16 * 1024
 MAX_WORLD_SIZE = 4
 MAX_RUN_SECONDS = 780
 MODES = ("strong", "weak")
+MAX_CAPS = 8
+MAX_LAYERS = 8
+MAX_PARAMETERS = 20_000_000
+# A report keeps every raw sample, at about 13 canonical JSON bytes each in
+# the pinned run, and must fit the 1 MiB bound of the report writer next to
+# the check cases. 50000 samples leave room for both.
+MAX_PLANNED_SAMPLES = 50_000
 _TOP = {"schema_version", "name", "seed", "model", "check", "scaling", "correctness"}
 _CHECK = {"world_size", "bucket_caps_mb", "iterations", "max_runtime_seconds"}
 _SCALING = {
@@ -79,6 +87,8 @@ def _worlds(value: object, name: str) -> tuple[int, ...]:
 def _caps(value: object, name: str, *, default: bool) -> tuple[int | None, ...]:
     if type(value) is not list or not value:
         raise DdpBucketError(f"{name} must be a nonempty list")
+    if len(value) > MAX_CAPS:
+        raise DdpBucketError(f"{name} may name at most {MAX_CAPS} caps")
     caps = tuple(value)
     # The check starts with the default (null) because only the default has
     # a small first bucket; a timed sweep names every cap explicitly.
@@ -180,6 +190,19 @@ class DdpBucketConfig:
         _integer(self.seed, "seed", 0, 2**31 - 1)
         if not isinstance(self.model, GPT2Config):
             raise DdpBucketError("model must be a GPT2Config")
+        if (
+            self.model.layer_count > MAX_LAYERS
+            or sum(spec.numel for spec in parameter_specs("gpt2", self.model))
+            > MAX_PARAMETERS
+        ):
+            raise DdpBucketError(
+                f"model exceeds {MAX_LAYERS} layers or {MAX_PARAMETERS} parameters"
+            )
+        if planned_samples(self) > MAX_PLANNED_SAMPLES:
+            raise DdpBucketError(
+                f"the sweep plans more than {MAX_PLANNED_SAMPLES} raw samples, "
+                "which the report bound cannot hold"
+            )
         if not set(self.correctness.world_sizes) <= set(self.scaling.world_sizes):
             raise DdpBucketError("correctness runs inside scaling launches of its size")
         if self.scaling.sequence_length > self.model.context_length:
@@ -219,6 +242,23 @@ class DdpBucketConfig:
     @property
     def sha256(self) -> str:
         return sha256(canonical_json_bytes(self.to_mapping())).hexdigest()
+
+
+def planned_samples(config: DdpBucketConfig) -> int:
+    """Count the raw samples that a sweep records over all ranks and rounds.
+
+    Each point keeps five series of timed steps and the bucket all-reduces;
+    each launch adds the full all-reduces. A run refuses a plan whose report
+    could not be written before it starts any rank.
+    """
+
+    plan = config.scaling
+    point = (
+        len(MODES)
+        * len(plan.bucket_caps_mb)
+        * (5 * plan.timed_steps + plan.allreduce_repeats)
+    )
+    return plan.rounds * sum(plan.world_sizes) * (point + plan.allreduce_repeats)
 
 
 def rows_per_rank(config: DdpBucketConfig, mode: str, world_size: int) -> int:

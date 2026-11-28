@@ -7,9 +7,11 @@ from pathlib import Path
 import pytest
 
 from ai_journey.ddp_bucket_config import (
+    MAX_PLANNED_SAMPLES,
     MAX_RUN_SECONDS,
     config_from_mapping,
     load_config,
+    planned_samples,
 )
 from ai_journey.ddp_bucket_models import parameter_specs
 from ai_journey.ddp_bucket_sim import MIB, DdpBucketError
@@ -36,6 +38,8 @@ def test_the_shipped_config_declares_the_planned_sweep():
     assert 25 * MIB < gradient_bytes < 100 * MIB
     assert config_from_mapping(config.to_mapping()) == config
     assert config_from_mapping(shipped()).sha256 == config.sha256
+    # The pinned run recorded 11592 raw samples, as this count predicts.
+    assert planned_samples(config) == 11592 <= MAX_PLANNED_SAMPLES
 
 
 @pytest.mark.parametrize(
@@ -67,6 +71,11 @@ def test_the_shipped_config_declares_the_planned_sweep():
         (("scaling", "max_runtime_seconds"), 700),
         (("correctness", "global_batch"), 6),
         (("correctness", "world_sizes"), [1, 3]),
+        (("model", "layer_count"), 9),
+        (("model", "embedding_dim"), 1536),
+        (("check", "bucket_caps_mb"), [None, *range(1, 9)]),
+        (("scaling", "bucket_caps_mb"), list(range(1, 10))),
+        (("scaling", "timed_steps"), 200),
         (("correctness", "max_abs_error"), 0.0),
         (("correctness", "max_abs_error"), 1),
     ],

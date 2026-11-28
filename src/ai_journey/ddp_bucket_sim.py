@@ -49,8 +49,6 @@ DEFAULT_BUCKET_CAP_MB = 25
 DEFAULT_FIRST_BUCKET_BYTES = MIB
 NO_SIZE_LIMIT = 2**63 - 1
 DTYPE_BYTES = {"float16": 2, "bfloat16": 2, "float32": 4, "float64": 8}
-READY_ORDER_REVERSE = "reverse_registration"
-READY_ORDER_OBSERVED = "observed"
 SOURCES = (
     "torch/nn/parallel/distributed.py: _BucketCapacityConfig.create",
     "torch/nn/parallel/distributed.py: "
