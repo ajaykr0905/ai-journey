@@ -62,6 +62,16 @@
         "sha256": "07d4712059ce2506d233335ce5fc87ebded6bcc3353361f518c430de8de24094"
       },
       "read_on": "2026-11-28"
+    },
+    "torch-ddp-source": {
+      "title": "torch 2.15.0 source as installed on the lab host, DistributedDataParallel",
+      "installed": {
+        "package": "torch",
+        "version": "2.15.0",
+        "path": "torch/nn/parallel/distributed.py",
+        "sha256": "ff36d22a7d8d76713c99b37393e6cb9876de01043a3d7255527e58a6bb89f30f"
+      },
+      "read_on": "2026-11-28"
     }
   },
   "talks": [
@@ -393,6 +403,20 @@
         "source": "torch-zero-optimizer",
         "section": "ZeroRedundancyOptimizer",
         "states": "After parameters are updated locally, each rank will broadcast its parameters to all other peers to keep all model replicas in the same state."
+      },
+      {
+        "topic": "ddp_initial_one_bucket",
+        "status": "declared",
+        "source": "torch-ddp-source",
+        "section": "compute_bucket_size_limits",
+        "states": "When static_graph or not finding unused params, disable initial bucketing by using maxsize (put all params in one bucket initially)"
+      },
+      {
+        "topic": "ddp_bucket_rebuild",
+        "status": "declared",
+        "source": "torch-ddp-source",
+        "section": "_ddp_init_helper",
+        "states": "Notice, here we only disable bucketing for the first iteration. After the first iteration, it's OK to rebuild buckets, because \"bucket rebuild\" bucketizes parameters based on its real execution order in backward graph."
       }
     ]
   }

@@ -207,6 +207,17 @@ def test_the_paper_check_and_the_rules_are_stated_as_declared():
         assert config.fit.rule(approach).states in text
     assert '"provides mechanisms for multi-machine model training"' in text
     assert config.fit.note("rpc_status").states in text
+    assert "disable initial bucketing by using maxsize" in (
+        config.fit.note("ddp_initial_one_bucket").states
+    )
+    assert (
+        '"disable initial bucketing by using maxsize (put all params in one '
+        'bucket initially)"'
+    ) in text
+    assert "After the first iteration, it's OK to rebuild buckets" in (
+        config.fit.note("ddp_bucket_rebuild").states
+    )
+    assert '"After the first iteration, it\'s OK to rebuild buckets"' in text
     for source in config.sources:
         if source.url is not None:
             assert f"<{source.url}>" in guide()

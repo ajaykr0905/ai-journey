@@ -145,7 +145,7 @@ def test_installed_sources_match_their_pinned_digests():
 
     config = load_config(CONFIG)
     pinned = [source for source in config.sources if source.installed is not None]
-    assert len(pinned) == 4
+    assert len(pinned) == 5
     if torch.__version__.split("+")[0] != pinned[0].installed.version:
         pytest.skip(f"torch {torch.__version__} is not the pinned 2.15.0")
     package = Path(spec.origin).parent.parent

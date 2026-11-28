@@ -340,6 +340,14 @@ The DDP design note of PyTorch gives the bucketing steps:
    asynchronous all-reduce on that bucket.
 4. Every process runs the all-reduces in bucket order.
 
+The installed torch 2.15.0 source of DDP adds one detail to the note. With
+the default `find_unused_parameters=False`, the source states "disable
+initial bucketing by using maxsize (put all params in one bucket
+initially)". It also states "After the first iteration, it's OK to rebuild
+buckets". Thus the first iteration all-reduces every gradient in one bucket.
+Then the Reducer builds the buckets again in the order of the real backward
+pass, and later iterations use those buckets.
+
 The bucket size sets the number of all-reduce calls. Without padding, it
 does not change the volume. The volume model in this guide has no bucket
 count.
@@ -395,6 +403,7 @@ The exit codes are:
   <https://docs.pytorch.org/docs/stable/notes/ddp.html>
 - The installed torch 2.15.0 files `torch/distributed/fsdp/_flat_param.py`,
   `torch/distributed/fsdp/api.py`,
-  `torch/distributed/fsdp/_fully_shard/_fsdp_param.py` and
-  `torch/distributed/optim/zero_redundancy_optimizer.py`. The config pins
-  each file by its SHA-256.
+  `torch/distributed/fsdp/_fully_shard/_fsdp_param.py`,
+  `torch/distributed/optim/zero_redundancy_optimizer.py` and
+  `torch/nn/parallel/distributed.py`. The config pins each file by its
+  SHA-256.
