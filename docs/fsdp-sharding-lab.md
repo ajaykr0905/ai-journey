@@ -129,9 +129,13 @@ activations, temporary buffers, fragmentation and the CUDA context.
 
 The model gives the 4 values of Figure 1 and the 54 values of Table 1 of the
 paper. Each printed value is within one unit of its last printed digit of
-the model value. The paper prints 34 values exactly, rounds 16 values and
-truncates 8 values. For example, the model gives 4187.5 GB for the 1T model under Pos at DP degree
-64, and the paper prints 4187.
+the model value. For example, the model gives 4187.5 GB for the 1T model
+under Pos at DP degree 64, and the paper prints 4187.
+
+The check finds 34 exact values, 16 rounded values and 8 truncated values.
+Rounding half up gives each rounded value. Only cutting the digits gives
+each truncated value. Cutting the digits also gives 8 of the 16 rounded
+values. Thus these 8 values do not show which rule the paper used.
 
 The model also agrees with the Day 57 planner in `zero_planning` when the
 planner uses the same split of 2, 2 and 12 bytes. For the Day 57 decoder of
@@ -276,17 +280,21 @@ cases and records what torch holds on its rank. It also runs one forward and
 backward pass. `compare_receipts` puts each rank record beside the simulated
 record.
 
-One run on this host on 2026-11-28 used torch 2.15.0 on CPU with gloo. It
-used the code and the config of commit `ad65b97c`. All 54 rank records
-matched the simulation: 12 at world size 2, 18 at world size 3 and 24 at
-world size 4. Each gradient had the layout of its shard. Each loss agreed
-with the loss of an unwrapped copy within the tolerance of 1e-6. In this
-run, the two losses were equal bit for bit.
+One run on this host on 2026-11-28 at 14:36 IST used torch 2.15.0 on CPU
+with gloo. It used the config with the SHA-256
+`e43c004d7ec27803720d878e2da0b67753e8c382bd71e09bdc5b223bf821f675`. All 54
+rank records matched the simulation: 12 at world size 2, 18 at world size 3
+and 24 at world size 4. A match needs the same JSON type in each field and
+the same bits in each float value. Each gradient had the layout of its
+shard. Each loss agreed with the loss of an unwrapped copy within the
+tolerance of 1e-6. In this run, the two losses were equal bit for bit.
 
-The load averages were 7.09, 8.58 and 11.45 before the run and 7.16, 8.57
-and 11.43 after it. The run measured no time, so these values only describe
-the host. The sealed report of that run has the digest
-`f90c874b7cf8d1eaea1086bcbfae7c509d799cc9e4da48698255a0fb1aeb59f2`.
+The load averages were 8.15, 8.97 and 8.97 before the run and 9.42, 9.20
+and 9.05 after it. The run measured no time, so these values only describe
+the host. A loaded host makes timing and scaling numbers worse and noisier.
+This lab reports no time, so the load does not change its numbers. The
+sealed report of that run has the digest
+`a6bb20bcd95b33cac0383fdbc500d379ce7db0244755f42e0b2c4b4281b889b5`.
 
 This check shows the layout of the shards only. It measured no memory size
 and no time. It used no GPU, CUDA, NCCL or second node.
@@ -375,8 +383,10 @@ torch run.
 The exit codes are:
 
 - 0: the command succeeded.
-- 1: a report failed the verifier, the paper check failed, or a rank did not
-  match the simulation. The command still writes the report.
+- 1: the verifier rejected a report, the paper check failed, or a rank did
+  not match the simulation. When the paper check fails or a rank does not
+  match, `model` and `shard` still write the report. When the verifier
+  rejects a report, the command writes nothing.
 - 2: a usage error, an input that the command cannot read, an output that it
   refuses, or a failed worker.
 - 3: this host cannot run torch FSDP on CPU with gloo. `shard` stops before

@@ -3,6 +3,7 @@
 import re
 import shlex
 from fractions import Fraction
+from hashlib import sha256
 from pathlib import Path
 
 from ai_journey import fsdp_cli
@@ -199,8 +200,8 @@ def test_the_paper_check_and_the_rules_are_stated_as_declared():
     forms = paper_check(config)["forms"]
     text = flat(guide())
     assert (
-        f"The paper prints {forms['exact']} values exactly, rounds "
-        f"{forms['rounded']} values and truncates {forms['truncated']} values."
+        f"The check finds {forms['exact']} exact values, {forms['rounded']} "
+        f"rounded values and {forms['truncated']} truncated values."
     ) in text
     assert "the model gives 4187.5 GB for the 1T model" in text
     for approach in ("DDP", "FSDP"):
@@ -225,6 +226,45 @@ def test_the_paper_check_and_the_rules_are_stated_as_declared():
             assert f"`{source.installed.path}`" in text
 
 
+def test_the_guide_claims_no_more_rounding_than_the_check_shows():
+    """A rounded value that cutting the digits also gives shows neither rule."""
+
+    check = paper_check(load_config(CONFIG))
+    both = 0
+    for item in check["figure_1"] + check["table_1"]:
+        if item["printed_form"] != "rounded":
+            continue
+        printed = item["printed_gigabytes"]
+        places = len(printed.split(".")[1]) if "." in printed else 0
+        model = Fraction(
+            item["model_gigabytes"]["numerator"],
+            item["model_gigabytes"]["denominator"],
+        )
+        both += Fraction(int(model * 10**places), 10**places) == Fraction(printed)
+    text = flat(guide())
+    assert both == 8
+    assert (
+        f"Cutting the digits also gives {both} of the "
+        f"{check['forms']['rounded']} rounded values." in text
+    )
+    assert "Thus these 8 values do not show which rule the paper used." in text
+
+
+def test_the_exit_codes_say_what_each_command_writes():
+    text = flat(guide())
+    assert (
+        "When the paper check fails or a rank does not match, `model` and "
+        "`shard` still write the report. When the verifier rejects a report, "
+        "the command writes nothing."
+    ) in text
+    assert "never one that the verifier rejects" in flat(fsdp_cli.__doc__)
+
+
+def test_the_guide_says_that_a_loaded_host_hurts_timing():
+    text = flat(guide())
+    assert "A loaded host makes timing and scaling numbers worse and noisier." in text
+
+
 def test_the_guide_states_the_boundary_and_the_pending_learner_work():
     text = flat(guide())
     assert "Ajay must still watch both talks." in text
@@ -239,3 +279,15 @@ def test_the_guide_states_the_boundary_and_the_pending_learner_work():
     assert "The memory numbers are a model of model states only" in text
     assert "It measured no memory size and no time." in text
     assert "No row makes a speed claim." in text
+
+
+def test_the_run_record_names_the_config_of_the_run():
+    """A changed config needs a new recorded run, so the guide names its digest."""
+
+    digest = sha256(CONFIG.read_bytes()).hexdigest()
+    text = flat(guide())
+    assert f"It used the config with the SHA-256 `{digest}`." in text
+    assert (
+        "A match needs the same JSON type in each field and the same bits in "
+        "each float value."
+    ) in text

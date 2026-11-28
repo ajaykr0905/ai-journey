@@ -16,12 +16,13 @@ stops with exit code 3 before it writes a byte. A runner injected through
 ``verify`` recomputes a sealed report from the config on the CPU. It needs
 no torch.
 
-Exit codes: 0 success; 1 a report failed verification, the paper check
-failed or a rank did not match the simulation (the report is still written,
-so the cause can be read); 2 usage errors, unreadable or invalid inputs,
-refused outputs and failed workers; 3 this host cannot run torch FSDP on CPU
-with gloo, so ``shard`` wrote nothing. These are the codes of the Day 73 to
-82 labs.
+Exit codes: 0 success; 1 the verifier rejected a report, the paper check
+failed or a rank did not match the simulation (``model`` and ``shard`` still
+write a report whose paper check failed or whose ranks did not all match, so
+the cause can be read, but never one that the verifier rejects); 2 usage
+errors, unreadable or invalid inputs, refused outputs and failed workers; 3
+this host cannot run torch FSDP on CPU with gloo, so ``shard`` wrote
+nothing. These are the codes of the Day 73 to 82 labs.
 """
 
 from __future__ import annotations

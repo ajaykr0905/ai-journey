@@ -9,6 +9,7 @@ from test_fsdp_report import CLOCK, load, simulated_runner
 from ai_journey import fsdp_cli
 from ai_journey.fsdp_probe import torch_unavailable_reason
 from ai_journey.fsdp_report import DIGEST_FIELD, seal_report
+from ai_journey.fsdp_verify import FsdpVerificationError
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "config" / "day-84-fsdp-model.json"
@@ -92,6 +93,19 @@ def test_a_mismatch_still_writes_the_report_and_exits_1(tmp_path, capsys):
     assert "rejected: 51 of 54 rank records match" in captured.err
     assert output.is_file()
     assert run(["verify", "--report", output, "--config", CONFIG]) == 1
+
+
+def test_a_report_that_its_own_verifier_rejects_is_not_written(
+    tmp_path, monkeypatch, capsys
+):
+    def reject(report, config):
+        raise FsdpVerificationError("forced rejection")
+
+    monkeypatch.setattr(fsdp_cli, "verify_report", reject)
+    output = tmp_path / "model.json"
+    assert run(["model", "--config", CONFIG, "--output", output]) == 1
+    assert "rejected: forced rejection" in capsys.readouterr().err
+    assert not output.exists()
 
 
 def test_shard_stops_with_3_before_it_writes_anything(tmp_path, monkeypatch, capsys):
