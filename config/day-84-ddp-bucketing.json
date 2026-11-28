@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "name": "day-84-ddp-bucketing",
+  "seed": 84,
+  "model": {
+    "vocab_size": 256,
+    "context_length": 32,
+    "embedding_dim": 384,
+    "head_count": 6,
+    "layer_count": 4,
+    "layer_norm_epsilon": 0.00001,
+    "embedding_dropout": 0.0,
+    "attention_dropout": 0.0,
+    "residual_dropout": 0.0,
+    "activation_function": "gelu_new"
+  },
+  "check": {
+    "world_size": 2,
+    "bucket_caps_mb": [null, 1, 5, 25, 100],
+    "iterations": 3,
+    "max_runtime_seconds": 120
+  },
+  "scaling": {
+    "world_sizes": [1, 2, 4],
+    "bucket_caps_mb": [1, 5, 25, 100],
+    "strong_global_batch": 16,
+    "weak_per_rank_batch": 4,
+    "sequence_length": 32,
+    "learning_rate": 0.05,
+    "warmup_steps": 3,
+    "timed_steps": 12,
+    "rounds": 3,
+    "allreduce_repeats": 8,
+    "max_runtime_seconds": 600
+  },
+  "correctness": {
+    "world_sizes": [1, 2, 4],
+    "steps": 4,
+    "global_batch": 16,
+    "max_abs_error": 1e-05
+  }
+}
