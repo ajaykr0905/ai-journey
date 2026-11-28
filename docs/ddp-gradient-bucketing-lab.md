@@ -398,9 +398,12 @@ The CPU verifier never imports torch. It rebuilds these fields:
   every point.
 - Every simulator prediction and check comparison, from the recorded
   parameter lists and ready orders.
+- The bucket bytes of every timed point on every rank. The sweep wraps the
+  `gpt2` model of the check, so its ready order predicts them.
 - The analytic parameter list of each model.
 - Every summary, part, rate, efficiency and share, from the raw samples.
-- The agreement of the correctness records and the declared bound.
+- The agreement of the correctness records, their plan and the declared
+  bound.
 - The summary and the SHA-256 seal.
 
 It cannot rebuild what torch and the host reported:

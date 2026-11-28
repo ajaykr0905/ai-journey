@@ -13,10 +13,15 @@ copies too, because every rank runs the same reference with one thread.
 from __future__ import annotations
 
 import copy
+import math
+import re
 
 from .ddp_bucket_config import DdpBucketConfig
-from .ddp_bucket_sim import DdpBucketError
+from .ddp_bucket_sim import DdpBucketError, same_json
 
+MAGNITUDES = ("max_abs_error", "max_abs_update", "max_abs_parameter")
+FINGERPRINTS = ("initial_sha256", "ddp_sha256", "reference_sha256")
+_SHA256 = re.compile(r"[0-9a-f]{64}")
 FIELDS = {
     "world_size",
     "bucket_cap_mb",
@@ -99,9 +104,10 @@ def check_correctness(base, config: DdpBucketConfig, topology) -> dict[str, obje
 def check_ranks_agree(
     results: list[object], config: DdpBucketConfig, world_size: int
 ) -> dict[str, object]:
-    """Require equal replicas, equal references and the bound on every rank.
+    """Require equal replicas, equal references, the plan and the bound.
 
-    Returns rank 0's record, which then stands for the launch.
+    Every rank's record must hold them, because rank 0's record, which this
+    returns, then stands for the launch.
     """
 
     if len(results) != world_size or any(
@@ -109,16 +115,41 @@ def check_ranks_agree(
     ):
         raise DdpBucketError("every rank must report one correctness record")
     first = results[0]
-    for name in ("initial_sha256", "ddp_sha256", "reference_sha256"):
+    for name in FINGERPRINTS:
         if any(item[name] != first[name] for item in results):
             raise DdpBucketError(f"ranks disagree on {name}")
+    if any(
+        type(item[name]) is not str or _SHA256.fullmatch(item[name]) is None
+        for item in results
+        for name in FINGERPRINTS
+    ):
+        raise DdpBucketError("correctness fingerprints must be SHA-256 hex digests")
+    if any(
+        type(item[name]) is not float or not math.isfinite(item[name]) or item[name] < 0
+        for item in results
+        for name in MAGNITUDES
+    ):
+        raise DdpBucketError("correctness magnitudes must be finite nonnegative floats")
     if any(item["max_abs_error"] != first["max_abs_error"] for item in results):
         raise DdpBucketError("equal replicas must have equal errors")
-    if (
-        first["world_size"] != world_size
-        or first["steps"] != config.correctness.steps
-        or first["global_batch"] != config.correctness.global_batch
-        or first["bucket_cap_mb"] != config.scaling.bucket_caps_mb[0]
+    # The references are bit-equal on every rank, so their update sizes are too.
+    if any(
+        item[name] != first[name]
+        for item in results
+        for name in ("max_abs_update", "max_abs_parameter")
+    ):
+        raise DdpBucketError("equal references must have equal update sizes")
+    # Compared as JSON, so a plan field written as 2.0 or true does not pass.
+    planned = {
+        "world_size": world_size,
+        "bucket_cap_mb": config.scaling.bucket_caps_mb[0],
+        "steps": config.correctness.steps,
+        "global_batch": config.correctness.global_batch,
+        "rows_per_rank": config.correctness.global_batch // world_size,
+    }
+    if any(
+        not same_json({name: item[name] for name in planned}, planned)
+        for item in results
     ):
         raise DdpBucketError("a correctness record does not follow the plan")
     if not 0.0 <= first["max_abs_error"] <= config.correctness.max_abs_error:

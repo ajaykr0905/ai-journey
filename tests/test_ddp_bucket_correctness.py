@@ -48,6 +48,35 @@ def test_a_rank_that_disagrees_is_refused(changes, message):
         check_ranks_agree([record(), record(**changes)], tiny_config(), 2)
 
 
+@pytest.mark.parametrize(
+    "first,second",
+    [
+        ({}, {"max_abs_update": 0.5}),
+        ({}, {"max_abs_parameter": 5.0}),
+        ({}, {"steps": 3}),
+        ({}, {"rows_per_rank": 4}),
+        ({"rows_per_rank": 4}, {"rows_per_rank": 4}),
+        ({"max_abs_error": False}, {"max_abs_error": False}),
+        ({"max_abs_update": "0.13"}, {"max_abs_update": "0.13"}),
+        ({"max_abs_parameter": -1.0}, {"max_abs_parameter": -1.0}),
+        ({"steps": 2.0}, {"steps": 2.0}),
+        ({"world_size": 2.0}, {"world_size": 2.0}),
+        ({"bucket_cap_mb": True}, {"bucket_cap_mb": True}),
+        ({"initial_sha256": None}, {"initial_sha256": None}),
+        ({"ddp_sha256": "B" * 64}, {"ddp_sha256": "B" * 64}),
+    ],
+)
+def test_every_rank_record_follows_the_plan_and_agrees(first, second):
+    """Equal references give equal update sizes, and each record holds the plan.
+
+    The plan fields compare as JSON and the fingerprints must be SHA-256 hex,
+    so a value that Python's == accepts, such as 2.0 or true, is refused too.
+    """
+
+    with pytest.raises(DdpBucketError):
+        check_ranks_agree([record(**first), record(**second)], tiny_config(), 2)
+
+
 def test_the_bound_and_the_plan_are_enforced():
     config = tiny_config()
     beyond = record(max_abs_error=2e-05)

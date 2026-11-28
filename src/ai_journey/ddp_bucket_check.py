@@ -8,6 +8,8 @@ buckets equal the prediction, and the logger's rebuild fields equal it too
 (no rebuild at all when ``find_unused_parameters`` is true). The prediction
 uses the observed ready order. The same cases are also predicted with the
 textbook order (reverse registration) to show where autograd differs from it.
+The gpt2 ready order of the check also predicts the bucket bytes of every
+timed point of the sweep, which wraps the same model.
 """
 
 from __future__ import annotations
@@ -203,3 +205,48 @@ def compare_cases(
             + ", ".join(key for key, value in missed["checks"].items() if not value)
         )
     return comparisons, summary
+
+
+def sweep_layouts(cases: list[dict], config: DdpBucketConfig) -> dict[int, list[int]]:
+    """The bucket bytes that each scaling cap must give the sweep model.
+
+    The sweep wraps the check's gpt2 model, and its ready order does not
+    depend on the cap, so the order that the check recorded predicts every
+    timed layout too. Call this only on cases that ``compare_cases`` passed.
+    """
+
+    orders = {
+        tuple(case["autograd_ready_order"]) for case in cases if case["model"] == "gpt2"
+    }
+    if len(orders) != 1:
+        raise DdpBucketError("the gpt2 check cases must share one ready order")
+    order = orders.pop()
+    specs = parameter_specs("gpt2", config.model)
+    return {
+        cap: [
+            bucket.size_bytes
+            for bucket in simulate(specs, bucket_cap_mb=cap, ready_order=order).final
+        ]
+        for cap in config.scaling.bucket_caps_mb
+    }
+
+
+def check_sweep_layouts(
+    config: DdpBucketConfig, cases: list[dict], launches: list[dict]
+) -> None:
+    """Require the predicted layout at every timed point of every rank.
+
+    Call this after ``validate_launches``: a layout that the simulator does
+    not predict means the timings came from buckets that the check never saw.
+    """
+
+    expected = sweep_layouts(cases, config)
+    for launch in launches:
+        for output in launch["ranks"]:
+            for point in output["configurations"]:
+                if point["bucket_bytes"] != expected[point["bucket_cap_mb"]]:
+                    raise DdpBucketError(
+                        "real DDP built a sweep layout that the simulator does not "
+                        f"predict: world_size={launch['world_size']} "
+                        f"round={launch['round']} cap={point['bucket_cap_mb']}"
+                    )

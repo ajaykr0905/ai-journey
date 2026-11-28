@@ -2,9 +2,10 @@
 
 The verifier rebuilds every field that follows from others: the config and
 its digest, each simulator prediction and check comparison from the
-recorded parameter lists and ready orders, each analytic parameter list,
+recorded parameter lists and ready orders, the bucket bytes of every timed
+point from the gpt2 ready order of the check, each analytic parameter list,
 every derived scaling number from the raw samples, the correctness
-agreement and bound, the summary and the seal. It refuses any unknown,
+agreement, plan and bound, the summary and the seal. It refuses any unknown,
 missing or changed field.
 
 It cannot recompute what torch and the host reported: the raw samples, the
@@ -18,7 +19,7 @@ signature. ``NOT_RECOMPUTED`` in the report states the same limits.
 from __future__ import annotations
 
 from .ddp_bucket_analysis import derive_scaling, load_triple
-from .ddp_bucket_check import compare_cases
+from .ddp_bucket_check import check_sweep_layouts, compare_cases
 from .ddp_bucket_config import DdpBucketConfig, config_from_mapping
 from .ddp_bucket_report import (
     LOAD_AVERAGE_SOURCE,
@@ -232,6 +233,10 @@ def _verify(report: object, expected: DdpBucketConfig | None) -> dict[str, objec
         ),
         "scaling numbers do not follow from the raw samples",
     )
+    try:
+        check_sweep_layouts(config, check["cases"], scaling["launches"])
+    except DdpBucketError as error:
+        raise DdpBucketVerificationError(str(error)) from error
     _require(
         all(
             output["torch_version"] == environment["torch_version"]

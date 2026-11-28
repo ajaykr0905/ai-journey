@@ -141,6 +141,12 @@ def test_a_reading_that_breaks_the_plan_stops_the_report():
             max_abs_error=1.0
         ),
         lambda launches: launches[2].update(correctness=launches[1]["correctness"]),
+        # A timed layout that the simulator does not predict from the check.
+        lambda launches: [
+            point.update(bucket_bytes=[point["bucket_bytes"][0] - 4, 4])
+            for output in launches[0]["ranks"]
+            for point in output["configurations"]
+        ],
     )
     for edit in edits:
         launches = copy.deepcopy(tiny_sweep())

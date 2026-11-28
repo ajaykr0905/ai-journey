@@ -16,9 +16,14 @@ import json
 
 import pytest
 
+from ai_journey.ddp_bucket_analysis import derive_scaling
 from ai_journey.ddp_bucket_cli import main
 from ai_journey.ddp_bucket_config import config_from_mapping
-from ai_journey.ddp_bucket_report import MEASUREMENT_LABEL, REPORT_DIGEST_FIELD
+from ai_journey.ddp_bucket_report import (
+    MEASUREMENT_LABEL,
+    REPORT_DIGEST_FIELD,
+    report_summary,
+)
 from ai_journey.ddp_bucket_verify import DdpBucketVerificationError, verify_report
 from ai_journey.memory_access_plan import canonical_json_bytes
 from ai_journey.memory_access_report import seal_report
@@ -889,6 +894,55 @@ def _reseal(report):
     )
 
 
+def _rederive(report):
+    config = config_from_mapping(report["config"])
+    report["scaling"].update(derive_scaling(config, report["scaling"]["launches"]))
+    report["summary"] = report_summary(report)
+
+
+def _move_sweep_bytes(report):
+    for launch in report["scaling"]["launches"]:
+        for output in launch["ranks"]:
+            for point in output["configurations"]:
+                if point["bucket_cap_mb"] == 1:
+                    point["bucket_bytes"][0] += 4
+                    point["bucket_bytes"][1] -= 4
+    _rederive(report)
+
+
+def _one_rank_update(report):
+    launch = report["scaling"]["launches"][1]
+    assert launch["world_size"] == 2
+    launch["ranks"][1]["correctness"]["max_abs_update"] = 123.0
+
+
+def _rows_off_the_plan(report):
+    launch = report["scaling"]["launches"][1]
+    derived = report["scaling"]["correctness"][1]
+    assert derived == launch["correctness"]
+    for record in (derived, launch["correctness"]):
+        record["rows_per_rank"] = 99
+    for output in launch["ranks"]:
+        output["correctness"]["rows_per_rank"] = 99
+
+
+@pytest.mark.parametrize(
+    "edit", [_move_sweep_bytes, _one_rank_update, _rows_off_the_plan]
+)
+def test_a_consistent_edit_of_a_checked_reading_is_rejected(edit):
+    """Readings that the report says it checks must fail when changed.
+
+    Each edit rebuilds every derived field and reseals, so only those checks
+    can reject it: the simulator predicts each timed layout from the gpt2
+    ready order, the replicas share one update size, and rows follow the plan.
+    """
+
+    report = copy.deepcopy(recorded())
+    edit(report)
+    with pytest.raises(DdpBucketVerificationError):
+        verify_report(_reseal(report))
+
+
 def test_a_resealed_edit_of_the_recorded_report_is_rejected():
     edits = (
         lambda report: report["scaling"]["launches"][1]["ranks"][1]["configurations"][
@@ -903,3 +957,106 @@ def test_a_resealed_edit_of_the_recorded_report_is_rejected():
         edit(report)
         with pytest.raises(DdpBucketVerificationError):
             verify_report(_reseal(report))
+
+
+def _outputs(report):
+    return [
+        output for launch in report["scaling"]["launches"] for output in launch["ranks"]
+    ]
+
+
+def _records(report):
+    """Every copy of a correctness record: each rank's, each launch's, derived."""
+
+    launches = report["scaling"]["launches"]
+    return [
+        record
+        for record in [output["correctness"] for output in _outputs(report)]
+        + [launch["correctness"] for launch in launches]
+        + report["scaling"]["correctness"]
+        if record is not None
+    ]
+
+
+def _floats(values):
+    return [float(value) for value in values]
+
+
+# Each edit changes only the JSON type of fields, so Python's == still finds
+# every edited value equal to the recorded one.
+TYPE_EDITS = {
+    "boundary": lambda report: report["boundary"].update(gpu_used=0),
+    "comparison": lambda report: report["check"]["comparisons"][0].update(exact=1),
+    "summary": lambda report: report["summary"].update(measured=1),
+    "simulator": lambda report: report["simulator"].update(default_bucket_cap_mb=25.0),
+    "check_world_size": lambda report: report["check"].update(world_size=2.0),
+    "derived_points": lambda report: report["scaling"]["points"][0].update(
+        bucket_count=float(report["scaling"]["points"][0]["bucket_count"])
+    ),
+    "parameter_bytes": lambda report: [
+        parameter.update(nbytes=float(parameter["nbytes"]))
+        for case in report["check"]["cases"]
+        for parameter in case["parameters"]
+    ],
+    "bucket_index": lambda report: [
+        bucket.update(index=float(bucket["index"]))
+        for case in report["check"]["cases"]
+        for bucket in case["construction"] + case["final"]
+    ],
+    "logged_cap": lambda report: [
+        case["logged"].update(
+            bucket_cap_bytes=float(case["logged"]["bucket_cap_bytes"])
+        )
+        for case in report["check"]["cases"]
+    ],
+    "logged_sizes": lambda report: [
+        case["logged"].update(bucket_sizes=_floats(case["logged"]["bucket_sizes"]))
+        for case in report["check"]["cases"]
+    ],
+    "logged_rebuilt_sizes": lambda report: [
+        case["logged"].update(
+            rebuilt_bucket_sizes=_floats(case["logged"]["rebuilt_bucket_sizes"])
+        )
+        for case in report["check"]["cases"]
+        if case["logged"]["has_rebuilt_buckets"]
+    ],
+    "launch_round": lambda report: [
+        launch.update(round=False) for launch in report["scaling"]["launches"]
+    ],
+    "rank_threads": lambda report: [
+        output.update(torch_threads=True) for output in _outputs(report)
+    ],
+    "point_rows": lambda report: [
+        point.update(rows_per_rank=float(point["rows_per_rank"]))
+        for output in _outputs(report)
+        for point in output["configurations"]
+    ],
+    "correctness_steps": lambda report: [
+        record.update(steps=2.0) for record in _records(report)
+    ],
+}
+
+
+@pytest.mark.parametrize("name", sorted(TYPE_EDITS))
+def test_a_resealed_change_of_json_type_is_rejected(name):
+    """The verifier compares recorded and rebuilt fields as canonical JSON.
+
+    So it refuses a field that keeps its value under Python's == but not its
+    JSON type, such as an integer written as a float or false written as 0.
+    """
+
+    report = copy.deepcopy(recorded())
+    TYPE_EDITS[name](report)
+    assert report == recorded()
+    with pytest.raises(DdpBucketVerificationError):
+        verify_report(_reseal(report))
+
+
+def test_a_fingerprint_must_stay_a_sha256_digest():
+    """Ranks that agree on a fingerprint that is no digest are still refused."""
+
+    report = copy.deepcopy(recorded())
+    for record in _records(report):
+        record["initial_sha256"] = None
+    with pytest.raises(DdpBucketVerificationError, match="SHA-256"):
+        verify_report(_reseal(report))

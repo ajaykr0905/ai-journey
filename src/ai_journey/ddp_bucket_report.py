@@ -21,7 +21,7 @@ import re
 from collections.abc import Callable
 
 from .ddp_bucket_analysis import derive_scaling, load_triple
-from .ddp_bucket_check import compare_cases
+from .ddp_bucket_check import check_sweep_layouts, compare_cases
 from .ddp_bucket_config import DdpBucketConfig
 from .ddp_bucket_sim import (
     DEFAULT_BUCKET_CAP_MB,
@@ -181,6 +181,8 @@ def build_report(
     if check["world_size"] != config.check.world_size:
         raise DdpBucketError("the check ran with another world size")
     comparisons, summary = compare_cases(check["cases"], config)
+    scaling = derive_scaling(config, launches)
+    check_sweep_layouts(config, check["cases"], launches)
     report = {
         "schema_version": REPORT_SCHEMA_VERSION,
         "kind": REPORT_KIND,
@@ -209,7 +211,7 @@ def build_report(
             "comparisons": comparisons,
             "summary": summary,
         },
-        "scaling": {"launches": launches, **derive_scaling(config, launches)},
+        "scaling": {"launches": launches, **scaling},
         "boundary": MEASUREMENT_BOUNDARY if measured else SYNTHETIC_BOUNDARY,
         "recomputed": list(RECOMPUTED),
         "not_recomputed": list(NOT_RECOMPUTED),
