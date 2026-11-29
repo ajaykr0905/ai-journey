@@ -6,7 +6,7 @@ Communication for Large-Scale Training" by Sylvain Jeaugey of NVIDIA. The
 tracker note is "Ring vs tree all-reduce, bandwidth vs latency optimal,
 NVLink and InfiniBand topology." The hands-on task is "Run a NCCL
 all-reduce benchmark on a multi-GPU cloud instance." The plan date was
-2026-11-26, and the lab code dates from 2026-11-27.
+2026-11-26. The lab code dates from 2026-11-27, with fixes from 2026-11-28.
 
 This host has no NVIDIA GPU, no CUDA and no NCCL. So the lab measures what
 this host can run, and it models the rest:
@@ -450,12 +450,19 @@ The test suite verifies this report on any host, also without torch.
 The tests are `tests/test_gloo_*.py`. The tests of the report, the
 verifier and the command use a stand-in runner with SYNTHETIC samples, and
 they label its reports synthetic. A few tests start real gloo ranks. They
-skip when `torch.distributed` or gloo is not available. No test reads the
-platform name or the macOS version.
+skip when `torch.distributed` or gloo is not available. No test depends on
+the platform name or the macOS version of the host. One CI-contract test sets
+platform.system to Linux to emulate the CI job.
 
-This change holds no CI job. An integration step must add a Linux CI job
-that runs a tiny 2-rank gloo all-reduce for real. That job checks
-correctness only and makes no performance claim.
+The CI job `gloo-allreduce-contracts` runs the tests on a Linux runner
+with CPU-only torch, and it fails when a test skips. Then the installed
+`run` starts one tiny world of 2 ranks for real, with 3 sizes from 1 KiB to
+16 KiB. The job requires the counts of that run and zero mismatches, and
+`verify` checks its report against its config.
+
+That run checks correctness only. The job requires no time, and this guide
+states none of its times. The job also verifies the recorded report with
+the installed `verify`. That job did not run yet.
 
 ## Sources
 
@@ -498,3 +505,5 @@ The guide also cites these source files at fixed commits:
 - Ajay must still watch Lecture 17 and the NCCL talk.
 - Ajay must still run nccl-tests on a rented multi-GPU host, and compare
   its busbw with the link peaks of that host.
+- Ajay must still read the log of the first run of the CI job
+  `gloo-allreduce-contracts`.

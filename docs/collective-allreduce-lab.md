@@ -444,6 +444,14 @@ The tests reseal 21 tampered reports. Each report fails at the field that the
 test names. One test changes a config value to another valid value. That
 report fails at the first prediction row that depends on the value.
 
+## Tests and CI
+
+The tests are `tests/test_collective_*.py`, and they need NumPy only. The CI
+job `collective-model-contracts` runs the tests with NumPy and without torch,
+and it fails when a test skips. Then the installed command simulates two
+schedules and builds the report of the pinned config. The job requires the
+digest above, and it verifies the report. That job did not run yet.
+
 ## Sources outside the config
 
 The config file names the sources of its declared inputs. The guide also
@@ -471,3 +479,5 @@ uses these public pages, read on 2026-11-27:
   `-b 1024 -e 1G -f 2`.
 - Ajay must still compare the busbw that nccl-tests reports with the busbw of
   this model, and name the limits above that explain each gap.
+- Ajay must still read the log of the first run of the CI job
+  `collective-model-contracts`.

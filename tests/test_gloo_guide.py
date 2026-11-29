@@ -122,8 +122,9 @@ def test_the_guide_keeps_the_boundary_and_the_learner_work_honest():
         "Ajay must still watch Lecture 17 and the NCCL talk.",
         "Ajay must still run nccl-tests on a rented multi-GPU host",
         "these numbers say nothing about GPU interconnects.",
-        "This change holds no CI job.",
-        "No test reads the platform name or the macOS version.",
+        "That run checks correctness only.",
+        "this guide states none of its times.",
+        "No test depends on the platform name or the macOS version of the host.",
     ):
         assert phrase in text
     assert all(MEASUREMENT_BOUNDARY[key] is False for key in ("nccl_used", "gpu_used"))
