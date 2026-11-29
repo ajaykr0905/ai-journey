@@ -1784,6 +1784,146 @@ the first CI dump and measure an fp32 and bf16 ratio on an NVIDIA GPU. See
 the [Tensor Core lab guide](docs/triton-tensor-core-lab.md) and the
 [Metal matrix lab guide](docs/metal-matrix-precision-lab.md).
 
+## Simulate ring and tree all-reduce and time gloo on one CPU
+
+The Day 83 labs have two parts. The first part simulates three all-reduce
+algorithms on NumPy buffers, step by step: the ring, the binary tree and the
+double binary tree. The trees follow `ncclGetBtree` and `ncclGetDtree` of
+NCCL `src/graph/trees.cc`, and the lab builds them over all ranks. NCCL
+`tuning.cc` prices its tree as a chain inside each node and a tree between
+nodes, so the one-node tree rows are not an NCCL tree. The lab
+checks every rank against `numpy.sum` and predicts the time from declared
+NVLink, NVSwitch and InfiniBand inputs. The second part times float32 sum
+all-reduces with `torch.distributed` and gloo between local processes on
+the CPU of one host. Two commands do this work:
+
+- `ai-journey-collective` prints each step of one schedule, prints the
+  declared model and verifies a sealed report. It needs NumPy only.
+- `ai-journey-gloo` runs the declared gloo sweep and verifies its report.
+  Only its `run` command needs torch.
+
+These commands simulate one ring, print the model, build the sealed report
+and recompute it:
+
+```bash
+ai-journey-collective simulate --algorithm ring --ranks 4 --elements 10
+ai-journey-collective model \
+  --config config/day-83-collective-model.json \
+  --output /tmp/day-83-collective-model.json
+ai-journey-collective verify \
+  --report /tmp/day-83-collective-model.json \
+  --config config/day-83-collective-model.json
+```
+
+In the step model, one step takes `alpha + beta x B`. B is the largest byte
+count that one rank sends or receives in the step. For n ranks, the ring
+takes 2(n - 1) steps, and each tree takes 2 ceil(log2 n) steps. The tests
+hold these step counts and the closed forms of the critical path bytes equal
+to the counts of the simulator.
+
+One node of 8 GPUs gets the NVLink latency of 0.6 us. Its beta is one over
+the NVLink rate of one GPU in one direction. Two to 16 nodes get the network
+latency of 2.7 us. Their beta is one over the smaller of the NVLink rate and
+the network rate of a node. The config names a source for each input.
+
+This is part of the predicted table. The times are in microseconds, and
+busbw is in GB/s, with 1 GB = 10^9 bytes:
+
+| System | Nodes | Ranks | Bytes | Ring time | Ring busbw | Double tree time | Double tree busbw | Faster |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| a100-nvswitch-hdr | 1 | 8 | 1024 | 8.4 | 0.2 | 3.6 | 0.5 | double_tree |
+| a100-nvswitch-hdr | 1 | 8 | 1048576 | 14.5 | 126.4 | 21.1 | 87.1 | ring |
+| a100-nvswitch-hdr | 1 | 8 | 1073741824 | 6271.9 | 299.6 | 17899.3 | 105.0 | ring |
+| a100-nvswitch-hdr | 16 | 128 | 1024 | 685.8 | 0.0 | 37.9 | 0.1 | double_tree |
+| a100-nvswitch-hdr | 16 | 128 | 1048576 | 696.2 | 3.0 | 106.0 | 19.6 | double_tree |
+| a100-nvswitch-hdr | 16 | 128 | 1073741824 | 11339.3 | 187.9 | 69831.0 | 30.5 | ring |
+| h100-nvswitch-ndr | 1 | 8 | 1024 | 8.4 | 0.2 | 3.6 | 0.5 | double_tree |
+| h100-nvswitch-ndr | 1 | 8 | 1048576 | 12.5 | 147.1 | 15.3 | 120.3 | ring |
+| h100-nvswitch-ndr | 1 | 8 | 1073741824 | 4184.1 | 449.1 | 11934.1 | 157.5 | ring |
+| h100-nvswitch-ndr | 16 | 128 | 1024 | 685.8 | 0.0 | 37.8 | 0.1 | double_tree |
+| h100-nvswitch-ndr | 16 | 128 | 1048576 | 691.0 | 3.0 | 71.9 | 28.9 | double_tree |
+| h100-nvswitch-ndr | 16 | 128 | 1073741824 | 6012.6 | 354.4 | 34934.4 | 61.0 | ring |
+
+In this model, the double tree is faster at 1 KiB for every placement, and
+the ring is faster at 1 GiB for every placement. For one A100 node at 1 GiB,
+the ring shows 299.6 GB/s, near the 300 GB/s of NVLink. For 16 A100 nodes,
+the ring shows 187.9 GB/s against the 200 GB/s of the eight HDR ports. For
+one A100 node, the double tree takes less time than the ring below 443,077
+bytes. This table is a model of declared inputs, not a measurement.
+
+These commands run the gloo lab on this host and recompute its report on any
+host with NumPy:
+
+```bash
+ai-journey-gloo run \
+  --config config/day-83-gloo-allreduce.json \
+  --output /tmp/day-83-gloo-allreduce.json
+ai-journey-gloo verify \
+  --report /tmp/day-83-gloo-allreduce.json \
+  --config config/day-83-gloo-allreduce.json
+```
+
+The sweep follows `all_reduce_perf -b 1K -e 64M -f 4 -d float -o sum -w 5
+-n 20` of nccl-tests in its sizes, type, operation and iterations. It uses
+worlds of 2, 4 and 8 ranks. Each rank waits at an untimed barrier and then
+times `dist.all_reduce` alone. The time of one iteration is the largest time
+over the ranks, and the lab checks every result against the exact sum.
+
+The pinned run started at 10:28:39 IST on 2026-11-27, under the timing lock
+of the shared host. The `uptime` command printed load averages of 6.68, 6.37
+and 5.94 before the run, and 8.32, 6.74 and 6.08 after it. Other jobs on the
+host caused this load. Each cell gives the median time of one all-reduce in
+microseconds, with the IQR in parentheses, or busbw in GB/s:
+
+| Size | 2 ranks, median (IQR) | 2 ranks, busbw | 4 ranks, median (IQR) | 4 ranks, busbw | 8 ranks, median (IQR) | 8 ranks, busbw |
+|---|---:|---:|---:|---:|---:|---:|
+| 1 KiB | 443.9 (131.5) | 0.002 | 1704.5 (331.2) | 0.001 | 4447.6 (162.0) | 0.000 |
+| 4 KiB | 427.7 (98.9) | 0.010 | 1555.3 (319.5) | 0.004 | 4840.5 (129.5) | 0.001 |
+| 16 KiB | 291.7 (24.6) | 0.056 | 1115.8 (341.6) | 0.022 | 5047.0 (605.3) | 0.006 |
+| 64 KiB | 293.5 (10.8) | 0.223 | 1328.5 (344.1) | 0.074 | 5038.4 (175.7) | 0.023 |
+| 256 KiB | 314.4 (6.3) | 0.834 | 1543.2 (652.1) | 0.255 | 5348.5 (221.7) | 0.086 |
+| 1 MiB | 451.9 (24.1) | 2.321 | 2059.0 (576.8) | 0.764 | 5533.1 (472.8) | 0.332 |
+| 4 MiB | 1259.5 (83.4) | 3.330 | 3633.0 (824.1) | 1.732 | 8814.9 (869.9) | 0.833 |
+| 16 MiB | 7520.5 (1812.2) | 2.231 | 22145.3 (4426.5) | 1.136 | 31897.2 (1888.2) | 0.920 |
+| 64 MiB | 24151.2 (9022.8) | 2.779 | 60582.7 (15825.2) | 1.662 | 130202.8 (15106.9) | 0.902 |
+
+At 64 MiB, busbw fell from 2.779 GB/s at 2 ranks to 0.902 GB/s at 8 ranks.
+On equal links, the bus factor would keep busbw level. The fit of
+`median = a + b*S` gives a = 292.5 us and 1/b = 3.593 GB/s at 2 ranks. The
+ring formula with the alpha and B of that fit predicts no world within the
+declared tolerance of 0.25. The 2-rank world fails too, because its own
+line misses by 34%. The guide gives the load averages of each world.
+
+The collective commands exit 0 on success and 1 when a simulated run or a
+report fails its check. They exit 2 for usage errors, unreadable or invalid
+inputs, or a refused output. No collective command needs NCCL, a GPU or a
+network, so they never exit 3.
+
+The gloo commands exit 0 on success and 1 when a report fails verification.
+They exit 2 for the same input errors and for a run that failed. They exit
+3 when the host cannot run `torch.distributed` with gloo, and 130 after a
+SIGINT.
+
+Evidence boundary: the collective lab times nothing, and its table is a
+model. The config declares the NVLink, NVSwitch and InfiniBand values as
+model inputs, with a source for each. The gloo numbers come from local CPU
+processes on one shared host, over the loopback interface, at the stated
+load averages. They are host-specific CPU measurements, not portable
+figures. The labs used no NCCL, no GPU, no NVLink, no NVSwitch and no
+InfiniBand, and they ran on one host only.
+
+CI job `collective-model-contracts` runs the collective tests with NumPy and
+without torch. It simulates two schedules, builds the report of the pinned
+config, requires its digest and verifies it. CI job
+`gloo-allreduce-contracts` runs the gloo tests on Linux with CPU-only torch.
+It runs one tiny 2-rank gloo sweep for correctness only, and it verifies the
+recorded report. No run of either job happened yet.
+
+Ajay must still watch GPU MODE Lecture 17 and the NCCL talk. Ajay must still
+run nccl-tests on a rented multi-GPU host and compare its busbw with this
+model. See the [collective model guide](docs/collective-allreduce-lab.md)
+and the [gloo all-reduce guide](docs/gloo-allreduce-lab.md).
+
 ## Project 1 release status
 
 The flagship is a decoder-only transformer training and serving lab with
