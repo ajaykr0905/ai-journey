@@ -14,9 +14,12 @@ apply to the output of every repeat, and a case that breaks one stops the
 run, so a report never holds a failed check:
 
 - Every guard row of O keeps its sentinel bits.
-- Every output value is finite. A K or V value from a sentinel row that
-  entered the arithmetic would make its row NaN, and the runtime test
-  shows that a table entry that names a free block does so.
+- Every output value is finite. A sentinel in the K row of a token inside
+  the length, or in a V row that the weighted sum reads, makes its row
+  NaN. The runtime tests show this for a table entry that names a free
+  block and for a V loop past ``count``. A K sentinel in a slot past the
+  length does not show, because ``valid`` drops its score, so only
+  ``require_guarded_reads`` shows that no kernel reads those K rows.
 - Every value is within its declared bound of the float64 reference.
 
 A race or a missed barrier can spoil one repeat only, so the rules check

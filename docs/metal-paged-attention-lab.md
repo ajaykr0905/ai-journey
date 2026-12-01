@@ -210,13 +210,19 @@ gets four guard rows after the last row.
 
 Every free block, every slot past the length in a last block and every pad
 row holds a quiet NaN with the bits `0x7fc00000`. The guard rows of O hold
-it too. A K or V value from one of these rows that enters the arithmetic
-makes its output row NaN. A GPU test shows this effect. It points one table
-entry at a free block, and the 8 heads of that sequence give NaN.
+it too. A NaN in the K row of a token inside the length makes the output row
+of that head NaN. A NaN in a V row that the weighted sum reads does the
+same, because 0 times NaN is NaN. A GPU test points one table entry at a
+free block, and the 8 heads of that sequence give NaN. A second GPU test
+lets one kernel read V past the length, and every row gives NaN.
 
-The NaN rows show that no sentinel value entered an output. They cannot
-show that a kernel never loaded such an address and then dropped the value.
-The text rule on the K and V reads covers that part.
+A K value from a slot past the length does not show. The kernel drops the
+score of that slot with `valid`, and the weight of the slot is 0. A GPU test
+removes the K guard from one kernel. That kernel reads the NaN of each such
+slot, but each output stays finite and within its bound. So the NaN rows
+show that no sentinel value entered an output. They cannot show that a
+kernel never loaded such an address. For K, only the text rule on the reads
+shows that.
 
 These are the pinned cases:
 
@@ -485,18 +491,19 @@ Some numbers need care:
   ceiling at 2048 and 8192 tokens. The PyTorch call reached 0.66 to 0.86
   there. The lab cannot tell which kernel PyTorch ran or how many groups it
   used.
-- At batch 8 and 32, 35 of the 40 values were 0.60 to 0.94 of the ceiling,
-  and all of them were 0.51 to 1.02.
-- Two values passed the ceiling: 1.10 at 1 x 512, d 128, and 1.02 at 8 x
-  2048, d 128. At 1 x 512, d 128, 16 calls read the same 4 MiB of K and V
-  again, so a cache can serve some reads. The ceiling is the median of one
-  Day 74 kernel at 256 MiB, not a hardware limit, so a share above 1 is
-  possible.
-- Other jobs kept the load averages near 18 to 21 during the run. In 48 of
-  the 70 timings, the IQR was 30 percent of the median or more, and the
-  median of these shares was 0.38. Wide IQRs make the 1.1 rule give
-  `no_clear_difference` often. A run at a lower load can give other
-  verdicts.
+- At batch 8 and 32, the 40 values were 0.55 to 0.98 of the ceiling, and 32
+  of them were 0.75 or more.
+- Five values passed the ceiling. All five were at 1 x 512, d 128. There,
+  P1 at 8, 16 and 32 tokens reached 1.21, 1.16 and 1.16, C1 reached 1.15
+  and the PyTorch call reached 1.06. The 16 calls of a sample at this point
+  read the same 4 MiB of K and V again. So a cache can serve some reads. The
+  ceiling is the median of one Day 74 kernel at 256 MiB, not a hardware
+  limit, so a share above 1 is possible.
+- Other jobs kept the load averages near 14 to 21 during the run. In 53 of
+  the 70 timings, the IQR was 25 percent of the median or more. Over all 70
+  timings, the median of the IQR divided by the median time was 0.35. Wide
+  IQRs make the 1.1 rule give `no_clear_difference` often. A run at a lower
+  load can give other verdicts.
 
 ## One run on the development host
 

@@ -7,6 +7,7 @@ import numpy
 import pytest
 
 from ai_journey.kernel_metal_geometry import PipelineLimits
+from ai_journey.matmul_tiled_source import HEADER
 from ai_journey.metal_fused_reference import (
     SENTINEL_BITS,
     exp_probe_arguments,
@@ -45,7 +46,13 @@ from ai_journey.metal_paged_runtime import (
     launch_mapping,
     require_placements,
 )
-from ai_journey.metal_paged_source import KERNELS, MetalPagedError
+from ai_journey.metal_paged_source import (
+    GUARDED_K,
+    GUARDED_V,
+    KERNELS,
+    MetalPagedError,
+    require_guarded_reads,
+)
 from test_kernel_metal_runtime import darwin, fake_torch, importer, requires_metal
 
 RAGGED = DecodeLayout((1, 7, 9, 33, 100, 257), 64)
@@ -255,6 +262,62 @@ def test_this_gpu_gives_nan_when_a_table_names_a_free_block():
     rows = output.cpu().numpy().reshape(-1, 64)[: RAGGED.groups]
     assert numpy.all(numpy.isnan(rows[-8:]))
     assert numpy.all(numpy.isfinite(rows[:-8]))
+
+
+@requires_metal
+def test_this_gpu_shows_a_v_read_past_the_length_but_not_a_k_read():
+    """Only the text rule shows that no kernel reads K past the length.
+
+    A copy of P1 with no K guard reads the NaN of each slot past the length,
+    but ``valid`` drops that score and its weight is 0, so every output stays
+    finite and within its bound. A copy whose V loop runs past ``count``
+    adds 0 times NaN, so every row is NaN. Each sequence of ``RAGGED`` ends
+    in a partly filled block of 8 tokens, and every read stays in its block.
+    """
+
+    runtime = paged_runtime()
+    name = "paged_p1_b8_d64"
+    copies = {
+        "k": KERNELS[name].source.replace(GUARDED_K, "if (true) {"),
+        "v": KERNELS[name].source.replace(
+            GUARDED_V, "for (uint t = 0u; t < 8u; ++t) {"
+        ),
+    }
+    for text in copies.values():
+        with pytest.raises(MetalPagedError):
+            require_guarded_reads(text)
+    library = runtime._torch.mps.compile_shader(
+        HEADER
+        + "".join(
+            "\n" + text.replace(f"void {name}(", f"void {name}_{tag}(")
+            for tag, text in copies.items()
+        )
+    )
+    inputs = decode_inputs(86, CORRECTNESS_STREAM, 0, RAGGED, "normal")
+    reference = decode_reference(inputs)
+    placement = place_blocks(86, CORRECTNESS_STREAM, 0, RAGGED, 8, 5)
+    buffers = (
+        inputs.q,
+        *paged_pool(inputs, placement),
+        placement.tables,
+        RAGGED.table_starts(8),
+        RAGGED.lengths_array(),
+    )
+    _, geometry = launch("p1_b8", RAGGED)
+    rows = {}
+    for tag in copies:
+        output = runtime._to(sentinel_output(RAGGED, OUTPUT_GUARD))
+        getattr(library, f"{name}_{tag}")(
+            output,
+            *(runtime._to(array) for array in buffers),
+            **geometry.launch_arguments(),
+        )
+        runtime.synchronize()
+        rows[tag] = gather_groups(output.cpu().numpy(), reference.groups, 64)
+
+    assert numpy.all(numpy.isfinite(rows["k"]))
+    assert numpy.max(numpy.abs(rows["k"] - reference.output) / reference.bound) <= 1
+    assert numpy.all(numpy.isnan(rows["v"]))
 
 
 @requires_metal

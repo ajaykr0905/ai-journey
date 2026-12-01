@@ -1,6 +1,7 @@
 import json
 import re
 import shlex
+import statistics
 from pathlib import Path
 
 from ai_journey import gpu_ceiling_cli, metal_paged_cli
@@ -128,6 +129,42 @@ def test_the_verdict_table_agrees_with_the_stated_counts():
     assert "missed at 6 of 6 points" in text
 
 
+def test_the_shares_above_the_ceiling_agree_with_the_bandwidth_table():
+    """Each share above 1 in the table is in the note on the ceiling."""
+
+    rows = table("### The bandwidth table")
+    above = [
+        (row[0], cell.split("(")[1].rstrip(")"))
+        for row in rows
+        for cell in row[1:]
+        if float(cell.split("(")[1].rstrip(")")) > 1.0
+    ]
+    words = ("No", "One", "Two", "Three", "Four", "Five", "Six")
+    text = flat(guide())
+    lead = f"{words[len(above)]} values passed the ceiling."
+    assert lead in text
+    note = text[text.index(lead) :].split(" - ")[0]
+    for point, share in above:
+        assert point in note and share in note
+
+
+def test_the_guide_states_which_sentinel_reads_show_as_nan():
+    """A NaN in K past the length never reaches an output; a GPU test shows it."""
+
+    text = flat(guide())
+
+    assert "value from one of these rows that enters the arithmetic" not in text
+    for phrase in (
+        "A NaN in the K row of a token inside the length makes the output row "
+        "of that head NaN.",
+        "lets one kernel read V past the length, and every row gives NaN.",
+        "A K value from a slot past the length does not show.",
+        "A GPU test removes the K guard from one kernel.",
+        "For K, only the text rule on the reads shows that.",
+    ):
+        assert phrase in text
+
+
 def test_the_memory_table_agrees_with_its_token_shares():
     rows = table("| Side | KV | Live growth |")
     tokens = 29379
@@ -146,6 +183,52 @@ def test_the_memory_table_agrees_with_its_token_shares():
     assert f"need {shares[0]}, {shares[1]} and {shares[2]} of the contiguous" in flat(
         guide()
     )
+
+
+def shares(cell):
+    """The two numbers of a table cell such as ``22 (11)`` or ``96.4 (0.92)``."""
+
+    first, second = cell.split(" (")
+    return float(first), float(second.rstrip(")"))
+
+
+def test_the_notes_on_care_count_from_the_tables_as_printed():
+    """Each count and range in the notes holds for the rounded table values."""
+
+    timings = [
+        shares(cell) for row in table("### The timing table") for cell in row[2:]
+    ]
+    spread = [iqr / median for median, iqr in timings]
+    bandwidth = table("### The bandwidth table")
+    wide = [
+        shares(cell)[1]
+        for row in bandwidth
+        if row[0].split(" x ")[0] in ("8", "32")
+        for cell in row[1:]
+    ]
+    long = [
+        row for row in bandwidth if row[0].split(",")[0] in ("1 x 2048", "1 x 8192")
+    ]
+    kernels = [shares(cell)[1] for row in long for cell in row[1:5]]
+    calls = [shares(row[5])[1] for row in long]
+    ratios = [float(row[1].split()[0]) for row in table("### The verdict table")]
+    text = flat(guide())
+
+    assert (len(timings), len(wide), len(long)) == (70, 40, 4)
+    for phrase in (
+        f"P1 and C1 reached {min(kernels):.2f} to {max(kernels):.2f} of the "
+        "ceiling at 2048 and 8192 tokens.",
+        f"The PyTorch call reached {min(calls):.2f} to {max(calls):.2f} there.",
+        f"At batch 8 and 32, the {len(wide)} values were {min(wide):.2f} to "
+        f"{max(wide):.2f} of the ceiling, and {sum(x >= 0.75 for x in wide)} of "
+        "them were 0.75 or more.",
+        f"In {sum(x >= 0.25 for x in spread)} of the {len(spread)} timings, the "
+        "IQR was 25 percent of the median or more.",
+        f"Over all {len(spread)} timings, the median of the IQR divided by the "
+        f"median time was {statistics.median(spread):.2f}.",
+        f"Their ratio went from {min(ratios):.2f} to {max(ratios):.2f}.",
+    ):
+        assert phrase in text
 
 
 def test_the_guide_states_when_the_memory_counters_are_read():

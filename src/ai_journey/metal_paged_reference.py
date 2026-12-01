@@ -13,7 +13,8 @@ Two layouts hold the same logical rows:
   physical id for each logical block from its own stream, and the pool may
   hold free blocks that no table names. Every free block and every slot
   past the length in a last block holds the quiet-NaN sentinel, so a kernel
-  that uses one of those values gives NaN.
+  that puts one of those values in the score of a token inside the length,
+  or in the weighted sum of V, gives NaN.
 - The contiguous cache. The rows of each sequence and head sit in one run
   of ``stride`` rows, with ``stride`` at least the longest length. Every
   pad row holds the sentinel too.
