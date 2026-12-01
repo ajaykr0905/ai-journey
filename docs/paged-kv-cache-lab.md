@@ -328,6 +328,10 @@ ShareGPT means and 87.72% for the Alpaca means. With blocks of 16, the same
 budget fits 30 ShareGPT or 196 Alpaca mean requests. Reserved and internal
 waste then stay below 10% of the budget in every set.
 
+`waste` also prints each share in MiB of 2^20 bytes. For the ShareGPT means
+in chunks, the 7 requests hold 1804.7 MiB of tokens on average. Internal
+waste takes 8471.1 MiB of the 12288 MiB budget.
+
 Blocks of 32 fit 163 Alpaca mean requests, not 196. A request of 77 tokens
 then takes 3 blocks of 32 slots, 96 slots in all. Section 7.2 states the
 same direction: a larger block size increases internal fragmentation.

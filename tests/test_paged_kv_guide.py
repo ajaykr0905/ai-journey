@@ -220,6 +220,19 @@ def test_the_waste_table_is_the_model():
     # Fraction has no format spec before Python 3.12, so sort the cell texts.
     free = sorted((row[7] for row in paged), key=Fraction)
     assert f"Paging leaves {free[0]}% to {free[-1]}% of the budget" in guide()
+    first = waste_table(CONFIG)[0]
+    sizes = {
+        name: decimal_text(
+            Fraction(value["numerator"], value["denominator"]) / 2**20, 1
+        )
+        for name, value in first["average_bytes"].items()
+    }
+    text = flat(guide())
+    assert (first["set"], first["scheme"]) == ("sharegpt-mean", "contiguous-2048")
+    assert f"the 7 requests hold {sizes['used']} MiB of tokens on average." in text
+    assert (
+        f"Internal waste takes {sizes['internal']} MiB of the 12288 MiB budget." in text
+    )
     sixteen = [row for row in rows if row[1] == "paged-16"]
     assert max(Fraction(row[4]) + Fraction(row[5]) for row in sixteen) < 10
 

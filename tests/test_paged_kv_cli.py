@@ -191,10 +191,15 @@ def test_waste_prints_the_derivation_the_rows_and_the_paper_values(capsys):
         "derive model=OPT-13B kv_bytes_per_token = 2 x 40 layers x 40 heads x 128 "
         "head_dim x 2 bytes = 819200 (800.000000 KiB)"
     )
+    # 7 x 330, 7 x 169 and 7 x 1549 slots of 819,200 bytes, the tail, no free.
     assert (
         "waste set=sharegpt-mean scheme=contiguous-2048 batch=7 limited_by=memory "
-        "used=14.69% reserved=7.52% internal=68.94% external=8.85% free=0.00%"
+        "used=14.69% reserved=7.52% internal=68.94% external=8.85% free=0.00% "
+        "used_mib=1804.7 reserved_mib=924.2 internal_mib=8471.1 external_mib=1088.0 "
+        "free_mib=0.0"
     ) in lines
+    assert 7 * 330 * 819_200 / 2**20 == 1804.6875
+    assert (1804.6875 + 7 * 169 * 0.78125 + 7 * 1549 * 0.78125 + 1088) == 12 * 1024
     assert "figure3 request=A chunk=2048 used=8 reserved=2 internal=2038" in lines
     assert (
         'reference where="Figure 13" row=sharegpt orca_max=7.00 vllm=30.42 '

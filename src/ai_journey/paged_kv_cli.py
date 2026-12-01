@@ -8,8 +8,9 @@ declared pool, prints each preemption and each return, and checks that
 every finished sequence reads back through its table.
 
 ``waste`` loads the declared config and prints the step-by-step KV bytes of
-a token, the units of the budget, the batch and the waste shares of each
-length set and scheme, Figure 3, and the declared paper values beside them.
+a token, the units of the budget, the batch of each length set and scheme
+with its used, reserved, internal, external and free shares and MiB, Figure
+3, and the declared paper values beside them.
 With ``--output``, it also builds the sealed report, verifies it and writes
 it atomically, never over the config.
 
@@ -240,6 +241,13 @@ def _percent(mapping: Mapping[str, object]) -> str:
     return decimal_text(share * 100, 2) + "%"
 
 
+def _mib(mapping: Mapping[str, object]) -> str:
+    """Write exact average bytes in MiB of 2**20 bytes, rounded to 0.1."""
+
+    value = Fraction(mapping["numerator"], mapping["denominator"])
+    return decimal_text(value / (1 << 20), 1)
+
+
 def waste_lines(config: PagedKVConfig) -> list[str]:
     """Return the derivation, the units, the waste rows and the paper values."""
 
@@ -267,9 +275,12 @@ def waste_lines(config: PagedKVConfig) -> list[str]:
         shares = " ".join(
             f"{name}={_percent(value)}" for name, value in row["shares"].items()
         )
+        sizes = " ".join(
+            f"{name}_mib={_mib(value)}" for name, value in row["average_bytes"].items()
+        )
         lines.append(
             f"waste set={row['set']} scheme={row['scheme']} batch={row['batch']} "
-            f"limited_by={row['limited_by']} {shares}"
+            f"limited_by={row['limited_by']} {shares} {sizes}"
         )
     for item in figure_3():
         lines.append(
