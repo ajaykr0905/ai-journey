@@ -34,7 +34,7 @@ from pathlib import Path
 
 from .kernel_launch_io import canonical_json_bytes, paths_alias, write_atomic
 from .matmul_model_traffic import decimal_text
-from .paged_kv_blocks import PoolConfig
+from .paged_kv_blocks import MAX_BLOCK_SIZE, PoolConfig, require_int
 from .paged_kv_config import PagedKVConfig, load_config
 from .paged_kv_examples import EXAMPLES, example, run_example
 from .paged_kv_report import DIGEST_FIELD, build_report, seal_report
@@ -170,10 +170,19 @@ def example_lines(name: str) -> list[str]:
 
 
 def _pool(arguments: argparse.Namespace, config: PagedKVConfig) -> PoolConfig:
-    block_size = arguments.block_size or config.default_block_size.value
-    gpu_blocks = arguments.gpu_blocks or config.kv_budget_bytes // (
-        block_size * config.kv_bytes_per_token
-    )
+    """Use the declared pool unless an option names a size; refuse a size of 0.
+
+    Each option is compared with None, so ``--block-size 0`` fails instead of
+    falling back to the default, and no size of 0 reaches a division.
+    """
+
+    block_size = arguments.block_size
+    if block_size is None:
+        block_size = config.default_block_size.value
+    require_int(block_size, "--block-size", 1, MAX_BLOCK_SIZE)
+    gpu_blocks = arguments.gpu_blocks
+    if gpu_blocks is None:
+        gpu_blocks = config.kv_budget_bytes // (block_size * config.kv_bytes_per_token)
     cpu_blocks = gpu_blocks if arguments.cpu_blocks is None else arguments.cpu_blocks
     return PoolConfig(block_size, gpu_blocks, cpu_blocks=cpu_blocks)
 
