@@ -9,6 +9,7 @@ import pytest
 import torch  # noqa: F401
 
 from ai_journey.kernel_metal_geometry import PipelineLimits
+from ai_journey.kernel_metal_report import host_environment
 from ai_journey.memory_access_report import DIGEST_FIELD
 from ai_journey.metal_fused_ceiling import load_ceiling
 from ai_journey.metal_paged_config import config_from_mapping
@@ -22,11 +23,13 @@ from ai_journey.metal_paged_report import (
 )
 from ai_journey.metal_paged_runtime import MetalPagedRuntime
 from ai_journey.metal_paged_source import MetalPagedError
+from ai_journey.metal_paged_verify import verify_report
 from test_gpu_ceiling_recorded import RECORDED
 from test_kernel_metal_runtime import requires_metal
-from test_metal_fused_ceiling import host_drift, write_recorded
+from test_metal_fused_ceiling import write_recorded
 from test_metal_liger_emulator import ticking_clock
 from test_metal_paged_emulator import PagedEmulator
+from test_metal_paged_runtime import paged_runtime
 
 SMALL_CONFIG = {
     "schema_version": 1,
@@ -199,14 +202,23 @@ def test_this_gpu_with_an_injected_clock_makes_only_a_synthetic_report(tmp_path)
 
 
 @requires_metal
-def test_this_gpu_makes_a_measured_report_with_a_ceiling_of_this_host(tmp_path):
-    ceiling = recorded_ceiling(tmp_path)
-    drift = host_drift(ceiling)
-    if drift:
-        with pytest.raises(MetalPagedError, match="another interpreter"):
-            measure_report(small_config(), ceiling, clock=time.perf_counter_ns)
-        pytest.skip(f"the recorded ceiling comes from another host: {drift}")
-    report = measure_report(small_config(), ceiling, clock=time.perf_counter_ns)
+def test_this_gpu_makes_a_measured_report_that_verifies_on_the_cpu(tmp_path):
+    """A measured run needs a ceiling of the run's own interpreter and platform.
+
+    The test gives the recorded ceiling the environment that the run itself
+    records, so it never reads or compares the version of the host.
+    """
+
+    runtime = paged_runtime()
+    ceiling = dataclasses.replace(
+        recorded_ceiling(tmp_path),
+        environment=host_environment(runtime.torch_version),
+    )
+    report = measure_report(
+        small_config(), ceiling, backend=runtime, clock=time.perf_counter_ns
+    )
 
     assert report["measured"] is True
     assert report["evidence_boundary"] == MEASUREMENT_BOUNDARY
+    assert report["ceiling"]["environment"] == report["environment"]
+    assert verify_report(report, config=small_config(), ceiling=ceiling)["measured"]
