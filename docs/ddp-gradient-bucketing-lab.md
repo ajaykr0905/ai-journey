@@ -386,8 +386,8 @@ python -m ai_journey.ddp_bucket_cli verify \
 
 On a shared host, run each timed command under the timing lock, and record
 `uptime` before and after it. The parser uses the program name
-`ai-journey-ddp-bucket`. This branch does not install that name as a
-console script.
+`ai-journey-ddp-bucket`. An installed wheel gives the same commands under
+that name.
 
 The `run` command prints the plan before it starts. After the run, it
 prints the load averages, the check counts and the correctness errors. Then
