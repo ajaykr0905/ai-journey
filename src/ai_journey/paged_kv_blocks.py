@@ -25,9 +25,21 @@ Rules of this model:
   free list in the same call, and no block returns at any other time.
 
 Blocks are shared only inside a group, so a group can leave the GPU as a
-whole. An operation that needs more free blocks than the free list holds
-raises ``OutOfBlocksError`` and changes nothing. ``check`` recounts every
-invariant from the tables, so tests can call it after each step.
+whole. Section 4.5 preempts all blocks of a group or none of them:
+
+* ``swap_out`` copies each distinct block of a running group to a block of
+  the CPU pool and frees the GPU block. A block that k sequences of the
+  group share becomes one CPU block with count k, so the sharing survives.
+  ``swap_in`` copies the blocks back to blocks from the GPU free list.
+* ``evict`` frees every GPU block of a group of one sequence and keeps only
+  its token ids. ``restore`` stores them again in new blocks, as one prompt
+  step recomputes them. A group of several sequences must swap, because a
+  recompute here would store each shared block once for each sequence.
+
+An operation that needs more free blocks than a free list holds raises
+``OutOfBlocksError`` for the GPU or ``SwapSpaceError`` for the CPU and
+changes nothing. ``check`` recounts every invariant from the tables, so
+tests can call it after each step.
 """
 
 from __future__ import annotations
@@ -42,6 +54,9 @@ MAX_POOL_BLOCKS = 1 << 16
 MAX_TOKEN_ID = (1 << 31) - 1
 MAX_GROUP_SEQUENCES = 64
 GPU = "gpu"
+CPU = "cpu"
+WAITING = "waiting"
+LOCATIONS = (GPU, CPU, WAITING)
 _NAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9._-]{0,30}[A-Za-z0-9])?")
 
 
@@ -51,6 +66,10 @@ class PagedKVError(ValueError):
 
 class OutOfBlocksError(PagedKVError):
     """Raised when a GPU operation needs more free blocks than the list holds."""
+
+
+class SwapSpaceError(PagedKVError):
+    """Raised when a swap-out needs more CPU blocks than the CPU free list holds."""
 
 
 def require_int(value: object, name: str, low: int, high: int) -> int:
@@ -85,19 +104,22 @@ def _tokens(values: object, label: str) -> tuple[int, ...]:
 
 @dataclass(frozen=True)
 class PoolConfig:
-    """The block size, the pool size and the first free-list order.
+    """The block size, the two pool sizes and the first GPU free-list order.
 
     ``free_order`` lets an example hand out the physical block numbers of a
-    figure in the paper; ``None`` means ascending block numbers.
+    figure in the paper; ``None`` means ascending block numbers. The CPU pool
+    holds swapped blocks and starts in ascending order.
     """
 
     block_size: int
     gpu_blocks: int
     free_order: tuple[int, ...] | None = None
+    cpu_blocks: int = 0
 
     def __post_init__(self) -> None:
         require_int(self.block_size, "block_size", 1, MAX_BLOCK_SIZE)
         require_int(self.gpu_blocks, "gpu_blocks", 1, MAX_POOL_BLOCKS)
+        require_int(self.cpu_blocks, "cpu_blocks", 0, MAX_POOL_BLOCKS)
         order = self.free_order
         if order is not None and (
             type(order) is not tuple
@@ -117,6 +139,7 @@ class PoolConfig:
         return {
             "block_size": self.block_size,
             "gpu_blocks": self.gpu_blocks,
+            "cpu_blocks": self.cpu_blocks,
             "free_order": list(self.order()),
         }
 
@@ -139,10 +162,15 @@ class TableEntry:
 
 @dataclass(frozen=True)
 class BlockTable:
-    """A sequence's block table, as section 4.2 describes it."""
+    """A sequence's block table, as section 4.2 describes it, and its location.
+
+    The physical numbers name blocks of the GPU pool or of the CPU pool. A
+    group that waits for a recompute has no table rows.
+    """
 
     sequence: str
     group: str
+    location: str
     tokens: int
     entries: tuple[TableEntry, ...]
 
@@ -153,6 +181,7 @@ class BlockTable:
         return {
             "sequence": self.sequence,
             "group": self.group,
+            "location": self.location,
             "tokens": self.tokens,
             "entries": [entry.to_mapping() for entry in self.entries],
         }
@@ -183,6 +212,7 @@ class _Pool:
 
     def __init__(self, device: str, size: int, order: Iterable[int]) -> None:
         self.device = device
+        self.error = OutOfBlocksError if device == GPU else SwapSpaceError
         self.refcount = [0] * size
         self.slots: list[list[int]] = [[] for _ in range(size)]
         self.free: deque[int] = deque(order)
@@ -195,11 +225,17 @@ class _Pool:
     def used(self) -> int:
         return self.size - len(self.free)
 
+    def require_free(self, need: int) -> None:
+        if need > len(self.free):
+            raise self.error(
+                f"{need} {self.device} blocks are needed and the free list holds "
+                f"{len(self.free)}"
+            )
+
     def take(self) -> int:
         """Pop the front free block with a count of 1; refuse an empty list."""
 
-        if not self.free:
-            raise OutOfBlocksError(f"the {self.device} free list is empty")
+        self.require_free(1)
         block = self.free.popleft()
         self.refcount[block] = 1
         return block
@@ -216,9 +252,20 @@ class _Pool:
         self.free.append(block)
         return True
 
+    def move(self, block: int, target: _Pool) -> int:
+        """Copy a block with its count to the target pool, then free it here."""
+
+        moved = target.take()
+        target.refcount[moved] = self.refcount[block]
+        target.slots[moved] = self.slots[block]
+        self.refcount[block] = 0
+        self.slots[block] = []
+        self.free.append(block)
+        return moved
+
 
 class BlockManager:
-    """A GPU block pool, block tables and the sequence groups that use them."""
+    """GPU and CPU block pools, block tables and the sequence groups that use them."""
 
     def __init__(self, config: PoolConfig) -> None:
         if type(config) is not PoolConfig:
@@ -226,10 +273,13 @@ class BlockManager:
         self.config = config
         self.block_size = config.block_size
         self._gpu = _Pool(GPU, config.gpu_blocks, config.order())
+        self._cpu = _Pool(CPU, config.cpu_blocks, range(config.cpu_blocks))
         self._tables: dict[str, list[int]] = {}
         self._lengths: dict[str, int] = {}
+        self._kept: dict[str, tuple[int, ...]] = {}
         self._group_of: dict[str, str] = {}
         self._members: dict[str, list[str]] = {}
+        self._where: dict[str, str] = {}
 
     # Queries.
 
@@ -241,22 +291,35 @@ class BlockManager:
     def used_gpu_blocks(self) -> int:
         return self._gpu.used
 
-    def free_list(self) -> tuple[int, ...]:
-        return tuple(self._gpu.free)
+    @property
+    def free_cpu_blocks(self) -> int:
+        return len(self._cpu.free)
 
-    def refcount(self, block: int) -> int:
-        require_int(block, "block", 0, self._gpu.size - 1)
-        return self._gpu.refcount[block]
+    @property
+    def used_cpu_blocks(self) -> int:
+        return self._cpu.used
 
-    def block_slots(self, block: int) -> tuple[int, ...]:
-        require_int(block, "block", 0, self._gpu.size - 1)
-        return tuple(self._gpu.slots[block])
+    def free_list(self, device: str = GPU) -> tuple[int, ...]:
+        return tuple(self._pool(device).free)
+
+    def refcount(self, block: int, device: str = GPU) -> int:
+        pool = self._pool(device)
+        require_int(block, "block", 0, pool.size - 1)
+        return pool.refcount[block]
+
+    def block_slots(self, block: int, device: str = GPU) -> tuple[int, ...]:
+        pool = self._pool(device)
+        require_int(block, "block", 0, pool.size - 1)
+        return tuple(pool.slots[block])
 
     def groups(self) -> tuple[str, ...]:
         return tuple(self._members)
 
     def sequences(self, group: str) -> tuple[str, ...]:
         return tuple(self._members[self._known_group(group)])
+
+    def location(self, group: str) -> str:
+        return self._where[self._known_group(group)]
 
     def group_of(self, sequence: str) -> str:
         return self._group_of[self._known_sequence(sequence)]
@@ -268,24 +331,40 @@ class BlockManager:
         """Return the sequence's table with the filled slots of each block."""
 
         group = self._group_of[self._known_sequence(sequence)]
-        return BlockTable(
-            sequence=sequence,
-            group=group,
-            tokens=self._lengths[sequence],
-            entries=tuple(
-                TableEntry(index, block, len(self._gpu.slots[block]))
+        where = self._where[group]
+        entries: tuple[TableEntry, ...] = ()
+        if where != WAITING:
+            pool = self._pool(where)
+            entries = tuple(
+                TableEntry(index, block, len(pool.slots[block]))
                 for index, block in enumerate(self._tables[sequence])
-            ),
-        )
+            )
+        return BlockTable(sequence, group, where, self._lengths[sequence], entries)
 
     def tokens(self, sequence: str) -> tuple[int, ...]:
-        """Read a sequence back through its block table, slot by slot."""
+        """Read a sequence back through its block table, slot by slot.
 
-        self._known_sequence(sequence)
+        A sequence that waits for a recompute returns the token ids it kept.
+        """
+
+        where = self._where[self._group_of[self._known_sequence(sequence)]]
+        if where == WAITING:
+            return self._kept[sequence]
+        pool = self._pool(where)
         values: list[int] = []
         for block in self._tables[sequence]:
-            values.extend(self._gpu.slots[block])
+            values.extend(pool.slots[block])
         return tuple(values)
+
+    def group_blocks(self, group: str) -> tuple[int, ...]:
+        """Return each distinct block of a group once, in order of first use."""
+
+        if self._where[self._known_group(group)] == WAITING:
+            return ()
+        ordered: dict[int, None] = {}
+        for name in self._members[group]:
+            ordered.update(dict.fromkeys(self._tables[name]))
+        return tuple(ordered)
 
     def append_need(self, group: str) -> int:
         """Return the free blocks that one append to every sequence of a group takes.
@@ -295,7 +374,7 @@ class BlockManager:
         last writer finds a count of 1 and writes in place.
         """
 
-        self._known_group(group)
+        self._require_where(group, GPU)
         need = 0
         sharers: Counter[int] = Counter()
         for name in self._members[group]:
@@ -309,34 +388,51 @@ class BlockManager:
             need += count - 1
         return need
 
+    def restore_need(self, group: str) -> int:
+        """Return the GPU blocks that ``swap_in`` or ``restore`` takes for a group."""
+
+        where = self._where[self._known_group(group)]
+        if where == CPU:
+            return len(self.group_blocks(group))
+        if where == WAITING:
+            (name,) = self._members[group]
+            return blocks_for(len(self._kept[name]), self.block_size)
+        raise PagedKVError(f"group {group} is already on the GPU")
+
     def sharing(self, group: str | None = None) -> tuple[int, int]:
         """Return (physical blocks used, blocks the same tables use unshared).
 
         Section 6.3 of the paper defines the memory saving of sharing as the
-        blocks saved divided by the blocks without sharing.
+        blocks saved divided by the blocks without sharing. Only groups that
+        hold blocks count.
         """
 
         if group is None:
-            names = [name for members in self._members.values() for name in members]
+            groups = list(self._members)
         else:
-            names = list(self._members[self._known_group(group)])
-        shared: set[int] = set()
-        unshared = 0
-        for name in names:
-            unshared += len(self._tables[name])
-            shared.update(self._tables[name])
-        return len(shared), unshared
+            groups = [self._known_group(group)]
+        shared = unshared = 0
+        for name in groups:
+            if self._where[name] == WAITING:
+                continue
+            shared += len(self.group_blocks(name))
+            unshared += sum(len(self._tables[item]) for item in self._members[name])
+        return shared, unshared
 
     def state(self) -> dict[str, object]:
         """Return every field of the manager as plain data, for tests and reports."""
 
         return {
             "block_size": self.block_size,
-            "pool": _pool_state(self._gpu),
+            "pools": {
+                pool.device: _pool_state(pool) for pool in (self._gpu, self._cpu)
+            },
             "groups": [
                 {
                     "group": group,
+                    "location": self._where[group],
                     "sequences": [self.table(name).to_mapping() for name in members],
+                    "kept": [list(self._kept.get(name, ())) for name in members],
                 }
                 for group, members in self._members.items()
             ],
@@ -358,6 +454,7 @@ class BlockManager:
         for block in blocks:
             self._gpu.refcount[block] = len(names)
         self._members[group] = list(names)
+        self._where[group] = GPU
         for name in names:
             self._tables[name] = list(blocks)
             self._lengths[name] = len(tokens)
@@ -367,7 +464,7 @@ class BlockManager:
     def append(self, sequence: str, token: int) -> AppendResult:
         """Store one token in the next slot, taking or copying a block if needed."""
 
-        self._known_sequence(sequence)
+        self._require_where(self._group_of[self._known_sequence(sequence)], GPU)
         require_int(token, "token id", 0, MAX_TOKEN_ID)
         table = self._tables[sequence]
         position = self._lengths[sequence]
@@ -392,6 +489,7 @@ class BlockManager:
         """Map every block of ``parent`` into a new sequence of the same group."""
 
         group = self._group_of[self._known_sequence(parent)]
+        self._require_where(group, GPU)
         if len(self._members[group]) >= MAX_GROUP_SEQUENCES:
             raise PagedKVError(f"a group holds at most {MAX_GROUP_SEQUENCES} sequences")
         (name,) = self._new_names((child,))
@@ -404,12 +502,63 @@ class BlockManager:
         self._members[group].append(name)
 
     def free(self, sequence: str) -> tuple[int, ...]:
-        """Drop one sequence; return the blocks whose count reached 0, in table order."""
+        """Drop one sequence; return the blocks whose count reached 0, in table order.
 
-        self._known_sequence(sequence)
-        freed = [block for block in self._tables[sequence] if self._gpu.release(block)]
+        A sequence on the CPU frees CPU blocks; a waiting one frees none.
+        """
+
+        where = self._where[self._group_of[self._known_sequence(sequence)]]
+        freed: list[int] = []
+        if where != WAITING:
+            pool = self._pool(where)
+            freed = [block for block in self._tables[sequence] if pool.release(block)]
         self._forget(sequence)
         return tuple(freed)
+
+    def swap_out(self, group: str) -> tuple[tuple[int, int], ...]:
+        """Move every block of a running group to the CPU; return (GPU, CPU) pairs.
+
+        The GPU blocks join the back of the free list in order of first use.
+        """
+
+        blocks = self._movable(group, GPU)
+        self._cpu.require_free(len(blocks))
+        return self._move(group, blocks, self._gpu, self._cpu, CPU)
+
+    def swap_in(self, group: str) -> tuple[tuple[int, int], ...]:
+        """Move every block of a swapped group back; return (CPU, GPU) pairs."""
+
+        blocks = self._movable(group, CPU)
+        self._gpu.require_free(len(blocks))
+        return self._move(group, blocks, self._cpu, self._gpu, GPU)
+
+    def evict(self, group: str) -> tuple[int, ...]:
+        """Free every GPU block of a group of one sequence; keep its token ids."""
+
+        self._require_where(group, GPU)
+        if len(self._members[group]) != 1:
+            raise PagedKVError(
+                "recompute applies to a group of one sequence; swap a group of several"
+            )
+        (name,) = self._members[group]
+        kept = self.tokens(name)
+        freed = tuple(
+            block for block in self._tables.pop(name) if self._gpu.release(block)
+        )
+        self._kept[name] = kept
+        self._where[group] = WAITING
+        return freed
+
+    def restore(self, group: str) -> tuple[int, ...]:
+        """Store the kept tokens of a waiting group again, as one prompt step."""
+
+        self._require_where(group, WAITING)
+        (name,) = self._members[group]
+        blocks = self._fill(self._kept[name])
+        self._tables[name] = list(blocks)
+        del self._kept[name]
+        self._where[group] = GPU
+        return blocks
 
     def check(self) -> None:
         """Raise PagedKVError unless every pool, table and group invariant holds.
@@ -417,32 +566,55 @@ class BlockManager:
         Counts are recounted from the tables: a block in use is referenced by
         exactly as many table rows as its count says, all at one logical index
         of one group; a block is free exactly when its count is 0, and then it
-        holds no token.
+        holds no token. A waiting sequence keeps its tokens and no table.
         """
 
-        _check_pool(self._gpu)
-        owners: dict[int, tuple[str, int]] = {}
-        references: Counter[int] = Counter()
+        for pool in (self._gpu, self._cpu):
+            _check_pool(pool)
+        owners: dict[tuple[str, int], tuple[str, int]] = {}
+        references = {GPU: Counter(), CPU: Counter()}
         for group, members in self._members.items():
-            if not members:
-                raise PagedKVError(f"group {group} has no sequence")
+            where = self._where.get(group)
+            if not members or where not in LOCATIONS:
+                raise PagedKVError(f"group {group} has no sequence or no location")
+            if where == WAITING and len(members) != 1:
+                raise PagedKVError(f"waiting group {group} holds several sequences")
             for name in members:
                 if self._group_of.get(name) != group:
                     raise PagedKVError(f"sequence {name} names another group")
-                self._check_table(name, owners, references)
-        for block in range(self._gpu.size):
-            if references[block] != self._gpu.refcount[block]:
-                raise PagedKVError(
-                    f"block {block} has count {self._gpu.refcount[block]} "
-                    f"but {references[block]} table references"
-                )
+                if where == WAITING:
+                    kept = self._kept.get(name)
+                    if type(kept) is not tuple or len(kept) != self._lengths.get(name):
+                        raise PagedKVError(f"waiting sequence {name} lost its tokens")
+                else:
+                    self._check_table(name, where, owners, references[where])
+        for pool in (self._gpu, self._cpu):
+            counted = references[pool.device]
+            for block in range(pool.size):
+                if counted[block] != pool.refcount[block]:
+                    raise PagedKVError(
+                        f"{pool.device} block {block} has count "
+                        f"{pool.refcount[block]} but {counted[block]} table references"
+                    )
         live = {name for members in self._members.values() for name in members}
         if set(self._group_of) != live or set(self._lengths) != live:
             raise PagedKVError("the sequence records do not match the groups")
-        if set(self._tables) != live:
+        waiting = {
+            name for name in live if self._where[self._group_of[name]] == WAITING
+        }
+        if set(self._tables) != live - waiting or set(self._kept) != waiting:
             raise PagedKVError("the block tables do not match the groups")
+        if set(self._where) != set(self._members):
+            raise PagedKVError("the group locations do not match the groups")
 
     # Helpers.
+
+    def _pool(self, device: str) -> _Pool:
+        if device == GPU:
+            return self._gpu
+        if device == CPU:
+            return self._cpu
+        raise PagedKVError(f"device must be {GPU!r} or {CPU!r}")
 
     def _known_group(self, group: object) -> str:
         if type(group) is not str or group not in self._members:
@@ -453,6 +625,10 @@ class BlockManager:
         if type(sequence) is not str or sequence not in self._group_of:
             raise PagedKVError(f"unknown sequence {sequence!r}")
         return sequence
+
+    def _require_where(self, group: str, where: str) -> None:
+        if self._where[self._known_group(group)] != where:
+            raise PagedKVError(f"group {group} is not on {where}")
 
     def _new_names(self, sequences: object) -> tuple[str, ...]:
         if (
@@ -473,34 +649,58 @@ class BlockManager:
     def _fill(self, tokens: tuple[int, ...]) -> tuple[int, ...]:
         """Store tokens left to right in new blocks; take nothing if they do not fit."""
 
-        need = blocks_for(len(tokens), self.block_size)
-        if need > len(self._gpu.free):
-            raise OutOfBlocksError(
-                f"{need} blocks are needed and the GPU free list holds "
-                f"{len(self._gpu.free)}"
-            )
+        self._gpu.require_free(blocks_for(len(tokens), self.block_size))
         blocks = []
-        for index in range(need):
+        for start in range(0, len(tokens), self.block_size):
             block = self._gpu.take()
-            start = index * self.block_size
             self._gpu.slots[block] = list(tokens[start : start + self.block_size])
             blocks.append(block)
         return tuple(blocks)
 
+    def _movable(self, group: str, where: str) -> tuple[int, ...]:
+        self._require_where(group, where)
+        blocks = self.group_blocks(group)
+        pool = self._pool(where)
+        counted = Counter(
+            block for name in self._members[group] for block in self._tables[name]
+        )
+        for block in blocks:
+            if pool.refcount[block] != counted[block]:
+                raise PagedKVError(f"{where} block {block} is shared outside its group")
+        return blocks
+
+    def _move(
+        self,
+        group: str,
+        blocks: tuple[int, ...],
+        source: _Pool,
+        target: _Pool,
+        where: str,
+    ) -> tuple[tuple[int, int], ...]:
+        mapping = {block: source.move(block, target) for block in blocks}
+        for name in self._members[group]:
+            self._tables[name] = [mapping[block] for block in self._tables[name]]
+        self._where[group] = where
+        return tuple(mapping.items())
+
     def _forget(self, sequence: str) -> None:
         group = self._group_of.pop(sequence)
-        del self._tables[sequence]
+        self._tables.pop(sequence, None)
+        self._kept.pop(sequence, None)
         del self._lengths[sequence]
         self._members[group].remove(sequence)
         if not self._members[group]:
             del self._members[group]
+            del self._where[group]
 
     def _check_table(
         self,
         name: str,
-        owners: dict[int, tuple[str, int]],
+        where: str,
+        owners: dict[tuple[str, int], tuple[str, int]],
         references: Counter[int],
     ) -> None:
+        pool = self._pool(where)
         table = self._tables.get(name)
         length = self._lengths.get(name)
         if table is None or type(length) is not int or length < 1:
@@ -512,14 +712,15 @@ class BlockManager:
         group = self._group_of[name]
         last = len(table) - 1
         for logical, block in enumerate(table):
-            if not 0 <= block < self._gpu.size or self._gpu.refcount[block] == 0:
+            if not 0 <= block < pool.size or pool.refcount[block] == 0:
                 raise PagedKVError(f"{name} maps to a free or unknown block {block}")
-            if owners.setdefault(block, (group, logical)) != (group, logical):
+            if owners.setdefault((where, block), (group, logical)) != (group, logical):
                 raise PagedKVError(
-                    f"block {block} sits at two logical indexes or in two groups"
+                    f"{where} block {block} sits at two logical indexes or in two "
+                    "groups"
                 )
             references[block] += 1
-            filled = len(self._gpu.slots[block])
+            filled = len(pool.slots[block])
             expected = (
                 self.block_size if logical < last else length - last * self.block_size
             )
@@ -538,7 +739,7 @@ def _pool_state(pool: _Pool) -> dict[str, object]:
             {
                 "block": block,
                 "refcount": pool.refcount[block],
-                "slots": pool.slots[block],
+                "slots": list(pool.slots[block]),
             }
             for block in range(pool.size)
             if pool.refcount[block]

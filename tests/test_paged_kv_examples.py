@@ -125,6 +125,8 @@ def test_every_example_keeps_the_invariants_and_has_a_unique_name():
         "figure-7",
         "figure-8",
         "figure-9",
+        "preempt-swap",
+        "preempt-recompute",
     ]
     for item in EXAMPLES:
         manager, steps = run_example(item)
@@ -138,7 +140,7 @@ def test_every_example_keeps_the_invariants_and_has_a_unique_name():
 @pytest.mark.parametrize(
     "fields",
     [
-        ("evict", "A", (), ()),
+        ("compact", "A", (), ()),
         ("append", "A", ("one", "two"), ()),
         ("append", "A", (), ()),
         ("fork", "A", (), ()),
@@ -146,6 +148,8 @@ def test_every_example_keeps_the_invariants_and_has_a_unique_name():
         ("admit", "A", ("word",), ()),
         ("append", "A", ("café",), ()),
         ("append", "bad name", ("word",), ()),
+        ("swap_out", "B", ("word",), ()),
+        ("restore", "B", (), ("B",)),
     ],
 )
 def test_operations_refuse_malformed_fields(fields):

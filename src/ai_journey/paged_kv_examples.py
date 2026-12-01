@@ -1,4 +1,4 @@
-"""Worked examples that replay figures 6 to 9 of the paper on the block manager.
+"""Worked examples that replay figures 6 to 9 of the paper and two preemptions.
 
 Each example is a declared list of operations on words. A word's token id is
 its index in the example's vocabulary, the words in order of first use, so
@@ -10,6 +10,8 @@ every block reads back as the words that the figure draws.
   copy-on-write of the shared last block.
 * Figure 9: beam search with width 4, then two candidates freed and four new
   candidates forked from the other two.
+* Two preemptions of section 4.5: a swap of a group of two samples to the CPU
+  and back, and a recompute of a group of one sequence.
 
 Figures 6 to 8 need the free list to hand out the block numbers that each
 figure draws, so their pools declare that order. Figure 9 gets the numbers of
@@ -21,6 +23,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .paged_kv_blocks import (
+    CPU,
     AppendResult,
     BlockManager,
     PagedKVError,
@@ -32,7 +35,12 @@ ADMIT = "admit"
 APPEND = "append"
 FORK = "fork"
 FREE = "free"
-KINDS = (ADMIT, APPEND, FORK, FREE)
+SWAP_OUT = "swap_out"
+SWAP_IN = "swap_in"
+EVICT = "evict"
+RESTORE = "restore"
+GROUP_KINDS = (SWAP_OUT, SWAP_IN, EVICT, RESTORE)
+KINDS = (ADMIT, APPEND, FORK, FREE, *GROUP_KINDS)
 
 
 @dataclass(frozen=True)
@@ -54,8 +62,7 @@ class Operation:
             ADMIT: (True, True),
             APPEND: (True, False),
             FORK: (False, True),
-            FREE: (False, False),
-        }[self.kind]
+        }.get(self.kind, (False, False))
         if (bool(self.words), bool(self.names)) != expected:
             raise PagedKVError(f"a {self.kind} operation has the wrong fields")
         if self.kind == APPEND and len(self.words) != 1:
@@ -105,6 +112,10 @@ def fork(parent: str, child: str) -> Operation:
 
 def free(sequence: str) -> Operation:
     return Operation(FREE, sequence)
+
+
+def group_step(kind: str, group: str) -> Operation:
+    return Operation(kind, group)
 
 
 PROMPT = "Four score and seven years ago our"
@@ -162,7 +173,46 @@ FIGURE_9 = Example(
     PoolConfig(block_size=4, gpu_blocks=13),
     _beam_operations(),
 )
-EXAMPLES = (FIGURE_6, FIGURE_7, FIGURE_8, FIGURE_9)
+
+# Request A grows until the free list is empty. Then B, the later request,
+# leaves the GPU as a whole and comes back after A finishes.
+_GROWTH = (append("A", "a4"), append("A", "a5"), append("A", "a6"))
+PREEMPT_SWAP = Example(
+    "preempt-swap",
+    "Section 4.5: swap a group of two samples out and back in",
+    PoolConfig(block_size=2, gpu_blocks=6, cpu_blocks=6),
+    (
+        admit("A", "a1 a2 a3", "A"),
+        admit("B", "b1 b2 b3", "B1", "B2"),
+        append("B1", "x1"),
+        append("B2", "y1"),
+        *_GROWTH,
+        group_step(SWAP_OUT, "B"),
+        append("A", "a7"),
+        free("A"),
+        group_step(SWAP_IN, "B"),
+        append("B1", "x2"),
+        append("B2", "y2"),
+    ),
+)
+PREEMPT_RECOMPUTE = Example(
+    "preempt-recompute",
+    "Section 4.5: recompute a group of one sequence",
+    PoolConfig(block_size=2, gpu_blocks=6),
+    (
+        admit("A", "a1 a2 a3", "A"),
+        admit("B", "b1 b2 b3", "B"),
+        append("B", "b4"),
+        append("B", "b5"),
+        *_GROWTH,
+        group_step(EVICT, "B"),
+        append("A", "a7"),
+        free("A"),
+        group_step(RESTORE, "B"),
+        append("B", "b6"),
+    ),
+)
+EXAMPLES = (FIGURE_6, FIGURE_7, FIGURE_8, FIGURE_9, PREEMPT_SWAP, PREEMPT_RECOMPUTE)
 
 
 def example(name: str) -> Example:
@@ -175,7 +225,7 @@ def example(name: str) -> Example:
 def _result(value: object) -> object:
     if isinstance(value, AppendResult):
         return value.to_mapping()
-    return list(value)
+    return [list(item) if isinstance(item, tuple) else item for item in value]
 
 
 def words_of(
@@ -204,8 +254,10 @@ def run_example(item: Example) -> tuple[BlockManager, list[dict[str, object]]]:
         elif operation.kind == FORK:
             manager.fork(operation.target, operation.names[0])
             result = ()
-        else:
+        elif operation.kind == FREE:
             result = manager.free(operation.target)
+        else:
+            result = getattr(manager, operation.kind)(operation.target)
         manager.check()
         steps.append(
             {
@@ -213,6 +265,7 @@ def run_example(item: Example) -> tuple[BlockManager, list[dict[str, object]]]:
                 "operation": operation.to_mapping(),
                 "result": _result(result),
                 "free_list": list(manager.free_list()),
+                "cpu_free_list": list(manager.free_list(CPU)),
                 "tables": [
                     manager.table(name).to_mapping()
                     for group in manager.groups()
