@@ -312,6 +312,11 @@ class BlockManager:
         require_int(block, "block", 0, pool.size - 1)
         return tuple(pool.slots[block])
 
+    def filled_slots(self, device: str = GPU) -> int:
+        """Return the slots of a pool that hold a token; a shared slot counts once."""
+
+        return sum(len(slots) for slots in self._pool(device).slots)
+
     def groups(self) -> tuple[str, ...]:
         return tuple(self._members)
 
