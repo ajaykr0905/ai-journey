@@ -4,7 +4,9 @@
 the FCFS scheduler on the declared OPT-13B pool (983 blocks of 16 slots in
 12 GiB) with the first 96 ShareGPT and the first 512 Alpaca synthetic
 requests, all at step 0, once with swaps and once with recomputes, and
-records the derivation, the length sets, the waste table and Figure 3.
+records the derivation, the length sets, the waste table and Figure 3. A run
+records its number of requests, so a config that draws fewer requests than a
+run needs gives no report.
 
 Everything in a report follows from the config, so two builds give the same
 bytes. A report holds no host name, clock or time: nothing here was timed.
@@ -28,6 +30,7 @@ from .paged_kv_waste import derivation, figure_3, waste_table
 from .paged_kv_workload import (
     SYNTHETIC_RULE,
     LengthSet,
+    RequestShape,
     length_sets,
     scheduler_requests,
 )
@@ -135,6 +138,21 @@ def example_mapping(item: Example) -> dict[str, object]:
     }
 
 
+def run_shapes(lengths: LengthSet, count: int) -> tuple[RequestShape, ...]:
+    """Return the first ``count`` requests of a length set; refuse a shorter set.
+
+    A run records ``count`` as its number of requests. A slice of a shorter
+    set would hold fewer, and the report would name requests that never ran.
+    """
+
+    if len(lengths.shapes) < count:
+        raise PagedKVError(
+            f"{lengths.key} holds {len(lengths.shapes)} requests and a report run "
+            f"needs {count}"
+        )
+    return lengths.shapes[:count]
+
+
 def simulation_mapping(config: PagedKVConfig) -> dict[str, object]:
     """Run the FCFS scheduler on the declared pool, in both preemption modes."""
 
@@ -144,7 +162,7 @@ def simulation_mapping(config: PagedKVConfig) -> dict[str, object]:
     pool = PoolConfig(block_size, gpu_blocks, cpu_blocks=gpu_blocks)
     runs = []
     for key, count in SIMULATION_RUNS:
-        shapes = sets[key].shapes[:count]
+        shapes = run_shapes(sets[key], count)
         prefix = LengthSet(f"{key}-first", sets[key].workload, sets[key].kind, shapes)
         requests = scheduler_requests(shapes)
         for mode in MODES:

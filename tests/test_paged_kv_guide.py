@@ -21,7 +21,7 @@ from ai_journey.paged_kv_examples import (
     PREEMPT_SWAP,
     run_example,
 )
-from ai_journey.paged_kv_report import build_report
+from ai_journey.paged_kv_report import SIMULATION_RUNS, build_report
 from ai_journey.paged_kv_waste import derivation, figure_3, waste_table
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -164,6 +164,20 @@ def test_the_runs_table_is_the_report(report):
     assert report["summary"]["verified_sequences"] == 1216
     assert "exact tokens of all 1,216 sequences" in flat(guide())
     assert f"{report['simulation']['gpu_blocks']} GPU blocks" in guide()
+
+
+def test_the_guide_names_the_draws_that_the_report_runs_need():
+    (sharegpt, first), (alpaca, second) = SIMULATION_RUNS
+    text = flat(guide())
+
+    assert (sharegpt, alpaca) == ("sharegpt-synthetic", "alpaca-synthetic")
+    assert (
+        f"The runs take the first {first} ShareGPT and the first {second} Alpaca "
+        "draws."
+    ) in text
+    assert "If the config draws fewer requests, `waste --output` builds no report" in (
+        text
+    )
 
 
 def test_the_derivation_and_units_are_the_model():

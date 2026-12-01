@@ -4,9 +4,10 @@ from pathlib import Path
 
 import pytest
 
+from ai_journey import paged_kv_report
 from ai_journey.kernel_launch_io import canonical_json_bytes, canonical_sha256
 from ai_journey.paged_kv_blocks import PagedKVError
-from ai_journey.paged_kv_config import load_config
+from ai_journey.paged_kv_config import load_config, parse_config
 from ai_journey.paged_kv_examples import EXAMPLES, run_example
 from ai_journey.paged_kv_report import (
     DIGEST_FIELD,
@@ -18,9 +19,18 @@ from ai_journey.paged_kv_report import (
     seal_report,
 )
 from ai_journey.paged_kv_waste import derivation, figure_3, waste_table
+from ai_journey.paged_kv_workload import length_sets
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = load_config(ROOT / "config/day-86-paged-kv.json")
+
+
+def drawing(requests):
+    """Return the pinned config with another number of synthetic draws."""
+
+    raw = CONFIG.to_mapping()
+    raw["synthetic"]["requests"] = requests
+    return parse_config(raw)
 
 
 @pytest.fixture(scope="module")
@@ -120,6 +130,18 @@ def test_the_runs_preempt_and_read_every_sequence_back(report):
             assert swap["summary"][field] == recompute["summary"][field]
         assert swap["summary"]["swap_outs"] == recompute["summary"]["recomputes"]
         assert recompute["summary"]["peak_cpu_blocks"] == 0
+
+
+def test_a_config_that_draws_fewer_requests_than_a_run_gives_no_report():
+    # The runs record 96 and 512 requests. With 64 draws, a report would name
+    # requests that never ran, so the build must stop.
+    with pytest.raises(PagedKVError, match="needs 96"):
+        build_report(drawing(64))
+    sets = {item.key: item for item in length_sets(drawing(511))}
+    with pytest.raises(PagedKVError, match="needs 512"):
+        paged_kv_report.run_shapes(sets["alpaca-synthetic"], 512)
+    shapes = paged_kv_report.run_shapes(sets["sharegpt-synthetic"], 96)
+    assert shapes == sets["sharegpt-synthetic"].shapes[:96]
 
 
 def test_the_summary_counts_the_sections(report):

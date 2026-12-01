@@ -7,7 +7,8 @@ own code instead of the lab's:
 
 * every example and every FCFS run on its own block pools, built from dicts
   and plain lists, with its own copy-on-write, swap, recompute and
-  preemption rules, and its own read-back of each finished sequence;
+  preemption rules, and its own read-back of each finished sequence; a run
+  must hold as many draws as the requests that it names;
 * every request length from its own SHA-256 word stream, with its own
   rejection rule;
 * the derivation, the batches and the waste of each row in fractions, with
@@ -747,6 +748,12 @@ def _expected_simulation(
     blocks = _budget(raw) // (block_size * _per_token(raw))
     runs = []
     for key, count in _RUNS:
+        # A run names its number of requests, so it must hold that many draws.
+        _require(
+            len(sets[key]) >= count,
+            f"simulation needs {count} {key} requests and the config draws "
+            f"{len(sets[key])}",
+        )
         shapes = sets[key][:count]
         for mode in _MODES:
             summary = _run(block_size, blocks, blocks, shapes, mode)

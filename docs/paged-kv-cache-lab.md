@@ -379,6 +379,10 @@ sections:
 Two builds give the same bytes. The report holds no host name, clock or load
 average, because nothing in it depends on the host.
 
+The runs take the first 96 ShareGPT and the first 512 Alpaca draws. If the
+config draws fewer requests, `waste --output` builds no report. The verifier
+also refuses a report with a run that names more requests than it holds.
+
 `paged_kv_verify` trusts no number in a report. It checks the seal and the
 evidence boundary, and then it recomputes each section with its own code:
 

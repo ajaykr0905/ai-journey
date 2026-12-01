@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from ai_journey import paged_kv_blocks, paged_kv_verify
+from ai_journey import paged_kv_blocks, paged_kv_report, paged_kv_verify
 from ai_journey.kernel_launch_io import canonical_json_bytes, canonical_sha256
 from ai_journey.paged_kv_blocks import PagedKVError
 from ai_journey.paged_kv_config import load_config, parse_config
@@ -227,6 +227,27 @@ def test_a_report_from_another_config_is_refused(sealed):
     assert verify_report(report) == other
     with pytest.raises(PagedKVVerificationError, match="not built from this config"):
         verify_report(report, config=CONFIG)
+
+
+def test_a_run_that_names_more_requests_than_it_ran_is_refused(monkeypatch):
+    raw = CONFIG.to_mapping()
+    raw["synthetic"]["requests"] = 64
+    short = parse_config(raw)
+    # A lab with no request check runs 64 draws and records 96 and 512. The
+    # lab stays that way during the check, so only the verifier can refuse.
+    monkeypatch.setattr(
+        paged_kv_report,
+        "run_shapes",
+        lambda lengths, count: lengths.shapes[:count],
+        raising=False,
+    )
+    report = seal_report(build_report(short))
+    runs = report["simulation"]["runs"]
+    assert [run["requests"] for run in runs] == [96, 96, 512, 512]
+    assert {run["summary"]["sequences"] for run in runs} == {64}
+
+    with pytest.raises(PagedKVVerificationError, match="simulation needs 96"):
+        verify_report(report)
 
 
 def test_a_report_that_differs_only_from_a_rebuild_is_refused(sealed, monkeypatch):

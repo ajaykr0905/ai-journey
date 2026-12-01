@@ -230,6 +230,22 @@ def test_waste_writes_a_report_that_verify_accepts(capsys, tmp_path):
         ]
 
 
+def test_waste_writes_no_report_when_the_config_draws_too_few_requests(
+    capsys, tmp_path
+):
+    raw = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+    raw["synthetic"]["requests"] = 64
+    config = tmp_path / "short.json"
+    config.write_text(json.dumps(raw), encoding="utf-8")
+    output = tmp_path / "report.json"
+    code, lines, error = run(
+        capsys, "waste", "--config", str(config), "--output", str(output)
+    )
+
+    assert code == paged_kv_cli.EXIT_INVALID and "needs 96" in error
+    assert lines == [] and not output.exists()
+
+
 def test_waste_never_writes_over_its_config(capsys, tmp_path):
     config = tmp_path / "config.json"
     config.write_bytes(CONFIG_PATH.read_bytes())
