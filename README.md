@@ -1924,6 +1924,176 @@ run nccl-tests on a rented multi-GPU host and compare its busbw with this
 model. See the [collective model guide](docs/collective-allreduce-lab.md)
 and the [gloo all-reduce guide](docs/gloo-allreduce-lab.md).
 
+## Check DDP gradient buckets and model ZeRO memory on one CPU
+
+The Day 84 labs have two parts. The first part simulates how
+`DistributedDataParallel` in torch 2.15.0 puts gradients into buckets. It
+checks the simulator against real DDP on 2 gloo ranks, and it times DDP with
+CPU processes and the gloo backend on one host. The second part models the
+bytes of model states that one rank holds under DDP and ZeRO stages 1, 2 and
+3. It also simulates how FSDP shards a toy model, and it checks the shards
+against torch FSDP in CPU processes with gloo. Two commands do this work:
+
+- `ai-journey-ddp-bucket` prints simulated bucket layouts, runs the check
+  and the scaling sweep, and verifies a sealed report. Only its `run`
+  command needs torch.
+- `ai-journey-fsdp` prints the memory and volume model, runs the sharding
+  check, and verifies a sealed report. Only its `shard` command needs
+  torch.
+
+These commands print the buckets of one check model, run the bucketing lab
+on this host and recompute its report on the CPU:
+
+```bash
+ai-journey-ddp-bucket simulate \
+  --config config/day-84-ddp-bucketing.json --model mlp
+ai-journey-ddp-bucket run \
+  --config config/day-84-ddp-bucketing.json \
+  --output /tmp/day-84-ddp-bucketing.json
+ai-journey-ddp-bucket verify \
+  --report /tmp/day-84-ddp-bucketing.json \
+  --config config/day-84-ddp-bucketing.json
+```
+
+The check wraps 3 models in DDP on 2 gloo ranks. It uses the default cap and
+caps of 1, 5, 25 and 100 MiB, each with `find_unused_parameters` false and
+true. All 30 cases matched the simulator exactly. The simulator predicts
+from the recorded parameter list and ready order, and it never sees the
+buckets first. For the GPT-2 model, autograd makes each LayerNorm weight
+ready before its bias, so the ready order is not the reverse of
+registration. For the GPT-2 model of the sweep, the default gives a first
+bucket of 2363904 bytes. A 2.25 MiB weight closed that 1 MiB bucket. An
+explicit cap of 25 MiB gives a first bucket of 26617344 bytes.
+
+The sweep model is a GPT-2 with 7209216 parameters, so each step all-reduces
+28836864 bytes of float32 gradients. The pinned run used the pinned config
+on 2026-11-28 from 13:45 to 13:48 IST, under the shared timing lock. The
+`uptime` command printed load averages of 9.78, 10.28 and 10.81 before the
+run and 8.92, 9.87 and 10.53 after it. Other jobs used the CPU. Around the 9
+starts of the ranks, the 1-minute load average stayed between 8.92 and
+10.90. The report digest is `55202a51`.
+
+Each T cell gives the nearest-rank median step time in milliseconds over the
+36 steps of a point, with the IQR in parentheses. A step lasts until its
+slowest rank ends. Strong scaling keeps a global batch of 16 rows, and its
+efficiency is T1 / (n x Tn):
+
+| Cap (MiB) | Buckets | T1 (IQR) | T2 (IQR) | T4 (IQR) | E2 | E4 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 13 | 79.43 (5.05) | 76.45 (6.40) | 93.79 (13.02) | 0.520 | 0.212 |
+| 5 | 5 | 79.71 (5.38) | 77.42 (4.05) | 87.38 (7.57) | 0.515 | 0.228 |
+| 25 | 2 | 77.79 (5.09) | 91.95 (5.61) | 98.91 (5.58) | 0.423 | 0.197 |
+| 100 | 1 | 78.58 (4.39) | 93.72 (6.14) | 102.73 (11.88) | 0.419 | 0.191 |
+
+Weak scaling keeps 4 rows on each rank, and its efficiency is T1 / Tn:
+
+| Cap (MiB) | Buckets | T1 (IQR) | T2 (IQR) | T4 (IQR) | E2 | E4 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 13 | 28.70 (2.96) | 54.71 (6.75) | 92.78 (8.19) | 0.525 | 0.309 |
+| 5 | 5 | 28.30 (2.77) | 57.20 (6.72) | 86.11 (7.73) | 0.495 | 0.329 |
+| 25 | 2 | 28.10 (2.29) | 67.95 (4.93) | 97.56 (6.10) | 0.414 | 0.288 |
+| 100 | 1 | 28.51 (2.70) | 71.33 (6.36) | 97.84 (9.52) | 0.400 | 0.291 |
+
+With a 1 MiB cap, T2 is 76.45 ms against a T1 of 79.43 ms, so the speedup is
+1.04. With a 25 MiB or a 100 MiB cap, two ranks were slower than one rank.
+With a 1 MiB cap on 4 ranks, the efficiency is 0.212, and 1 / 0.212 is 4.72.
+That is 2.84 for compute and 1.88 for communication. The measured causes are
+core contention between the ranks, slow ranks, small batches and
+communication that the backward pass hides only in part. On 4 ranks with a 1
+MiB cap, 37.39 ms of communication stayed exposed. The 13 bucket all-reduces
+alone took 42.34 ms. A loaded host makes these scaling numbers worse and
+noisier.
+
+The correctness check trains DDP and one process on the same global batch
+for 4 SGD steps. The largest parameter difference was 2.38e-07 on 1 rank,
+1.79e-07 on 2 ranks and 2.38e-07 on 4 ranks. The declared bound is 1e-05.
+
+These commands print the memory model, write its report, shard the toy model
+with torch and run `verify` on each report:
+
+```bash
+ai-journey-fsdp model --config config/day-84-fsdp-model.json --output /tmp/fsdp-day84/model.json
+ai-journey-fsdp verify --report /tmp/fsdp-day84/model.json --config config/day-84-fsdp-model.json
+ai-journey-fsdp shard --config config/day-84-fsdp-model.json --output /tmp/fsdp-day84/shard.json
+ai-journey-fsdp verify --report /tmp/fsdp-day84/shard.json --config config/day-84-fsdp-model.json
+```
+
+Section 3.1 of the ZeRO paper (arXiv:1910.02054) gives the bytes for
+mixed-precision training with Adam. Each parameter has 2 bytes of fp16
+parameters, 2 bytes of fp16 gradients and 12 bytes of fp32 optimizer states.
+The total is 16 bytes for each parameter. The config declares each count as
+a model input, with its section and the words of the paper. DDP holds 16 Psi
+bytes on one rank. ZeRO-1 holds 4 Psi + 12 Psi / N, ZeRO-2 holds 2 Psi + 14
+Psi / N and ZeRO-3 holds 16 Psi / N. Psi is the parameter count, and N is
+the world size.
+
+This is part of the model table. Each cell gives the model-state bytes of
+one rank in GB, with 1 GB = 10^9 bytes. The model pads the flat parameter to
+a multiple of N, as FSDP does:
+
+| Parameters | World size | DDP | ZeRO-1 | ZeRO-2 | ZeRO-3 |
+|---|---:|---:|---:|---:|---:|
+| 125M | 8 | 2.000 | 0.688 | 0.469 | 0.250 |
+| 125M | 64 | 2.000 | 0.523 | 0.277 | 0.031 |
+| 1.3B | 8 | 20.800 | 7.150 | 4.875 | 2.600 |
+| 1.3B | 64 | 20.800 | 5.444 | 2.884 | 0.325 |
+| 7B | 8 | 112.000 | 38.500 | 26.250 | 14.000 |
+| 7B | 64 | 112.000 | 29.312 | 15.531 | 1.750 |
+| 70B | 8 | 1120.000 | 385.000 | 262.500 | 140.000 |
+| 70B | 64 | 1120.000 | 293.125 | 155.312 | 17.500 |
+
+This table is a model of declared inputs, not a measurement. It holds model
+states only. It does not include activations, temporary buffers,
+fragmentation or the CUDA context. The model gives the 4 values of Figure 1
+and the 54 values of Table 1 of the paper. Each printed value is within one
+unit of its last printed digit of the model value. ZeRO-3 sends 1.5 times
+the ring volume of DDP for each step at every world size.
+
+The Day 85 hands-on task asks for the memory budget of a 7B model with Adam.
+The 7B rows of this Day 84 table cover that task for model states. With DDP,
+each rank holds 112 GB. On 8 ranks, ZeRO stages 1, 2 and 3 hold 38.5, 26.25
+and 14 GB on each rank. The Day 85 talks are still pending.
+
+The sharding check ran on 2026-11-28 at 14:36 IST with torch 2.15.0 in CPU
+processes with gloo. All 54 rank records matched the simulation: 12 at world
+size 2, 18 at world size 3 and 24 at world size 4. The load averages were
+8.15, 8.97 and 8.97 before the run and 9.42, 9.20 and 9.05 after it. The run
+measured no time and no memory size. The report digest is `a6bb20bc`.
+
+The bucketing commands exit 0 on success and 1 when the verifier rejects a
+report. They exit 2 for usage errors, invalid inputs and refused outputs.
+They also exit 2 for a run that failed a check, a rank or the deadline. They
+exit 3 when the host cannot run the lab. Then `run` writes nothing.
+
+The FSDP commands exit 0 on success. They exit 1 when the verifier rejects a
+report, the paper check fails or a rank does not match the simulation. They
+exit 2 for the same input errors and for a failed worker. They exit 3 when
+the host cannot run torch FSDP on CPU with gloo. Then `shard` writes
+nothing.
+
+Evidence boundary: the bucketing times come from local CPU processes with
+gloo on one shared host, at the stated load averages. They are host-specific
+CPU measurements, not portable figures, and they do not predict GPU, NCCL,
+multi-node or production DDP performance. The ZeRO bytes are a model of the
+declared inputs of the paper. The sharding check shows the layout of the
+shards only. The labs used no GPU, no CUDA and no NCCL, and they ran on one
+host only.
+
+CI job `distributed-cpu-lab` runs the bucketing tests on Linux with CPU-only
+torch. The earlier DDP lab tests run in the same job. Its timeout is now 25
+minutes. CI job `fsdp-model-contracts` runs the FSDP tests on Linux with
+CPU-only torch. It fails on a skip that it does not explain. Then it runs
+the installed `model`, `shard` and `verify` commands. No run of either job
+with these tests happened yet.
+
+Ajay must still watch the talk "PyTorch Distributed: Towards Large Scale
+Training". Ajay must still watch the Sharcnet talk "Too Big to Train: Large
+model training in PyTorch with Fully Sharded Data Parallel". Ajay must still
+train a model with DDP on 2 GPUs with NCCL, measure the scaling efficiency
+and explain why it is not 2x. See the [bucketing
+guide](docs/ddp-gradient-bucketing-lab.md) and the [FSDP sharding
+guide](docs/fsdp-sharding-lab.md).
+
 ## Project 1 release status
 
 The flagship is a decoder-only transformer training and serving lab with
