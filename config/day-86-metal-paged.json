@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "name": "day-86-metal-paged",
+  "seed": 86,
+  "plan_sha256": "78d19e67d8a735e53ca57a57e379b6ed5e5881f007de6057c5ba6e54b299c672",
+  "correctness": {
+    "cases": [
+      {"lengths": [1, 7, 9, 33, 100, 257], "head_dim": 64, "inputs": "normal", "free_blocks": 5},
+      {"lengths": [1000, 2049], "head_dim": 128, "inputs": "wide_scores", "free_blocks": 3},
+      {"lengths": [64, 700], "head_dim": 64, "inputs": "offset_values", "free_blocks": 2},
+      {"lengths": [8192, 31], "head_dim": 128, "inputs": "normal", "free_blocks": 7}
+    ],
+    "repeats": 2
+  },
+  "benchmark": {
+    "inputs": "normal",
+    "shapes": [
+      {"batch": 1, "context": 512, "head_dim": 64},
+      {"batch": 1, "context": 2048, "head_dim": 64},
+      {"batch": 1, "context": 8192, "head_dim": 64},
+      {"batch": 8, "context": 512, "head_dim": 64},
+      {"batch": 8, "context": 2048, "head_dim": 64},
+      {"batch": 8, "context": 8192, "head_dim": 64},
+      {"batch": 32, "context": 512, "head_dim": 64},
+      {"batch": 32, "context": 2048, "head_dim": 64},
+      {"batch": 1, "context": 512, "head_dim": 128},
+      {"batch": 1, "context": 2048, "head_dim": 128},
+      {"batch": 1, "context": 8192, "head_dim": 128},
+      {"batch": 8, "context": 512, "head_dim": 128},
+      {"batch": 8, "context": 2048, "head_dim": 128},
+      {"batch": 32, "context": 512, "head_dim": 128}
+    ],
+    "check_groups": 16,
+    "warmup": 2,
+    "repeats": 15,
+    "target_bytes_per_sample": 67108864,
+    "max_runtime_seconds": 600
+  },
+  "memory": {"sequences": 32, "max_length": 2048, "head_dim": 64, "inputs": "normal"},
+  "comparison": {"min_faster_ratio": 1.1}
+}
