@@ -2406,3 +2406,122 @@ jobs:
             ${{ runner.temp }}/metal-tc-evidence/
             ${{ runner.temp }}/metal-tc-dist/
           if-no-files-found: error
+  collective-model-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install Day 83 collective model lab contract tools and NumPy, without torch
+        run: |
+          python -m pip install "numpy>=1.24,<2"
+          python -m pip install -e . --no-deps
+          python -m pip install ruff==0.6.9 pytest==9.0.2 build==1.2.2.post1
+      - name: Check the simulator, the model and the verifier with NumPy only and no skip
+        run: |
+          ruff check src/ai_journey/collective_*.py tests/test_collective_*.py
+          ruff format --check src/ai_journey/collective_*.py tests/test_collective_*.py
+          python -m compileall -q src/ai_journey/collective_*.py tests/test_collective_*.py
+          python -c 'import importlib.util; found = [name for name in ("torch", "matplotlib", "triton") if importlib.util.find_spec(name) is not None]; assert not found, found'
+          mkdir -p "$RUNNER_TEMP/collective-evidence"
+          python -m pytest -q -rs --junitxml="$RUNNER_TEMP/collective-evidence/pytest.xml" tests/test_collective_*.py
+          python -c 'import sys, xml.etree.ElementTree as tree; suite = tree.parse(sys.argv[1]).getroot()[0]; assert suite.get("skipped") == "0", suite.attrib' "$RUNNER_TEMP/collective-evidence/pytest.xml"
+      - name: Build and install isolated Day 83 collective model lab wheel
+        run: |
+          python -m build --wheel --outdir "$RUNNER_TEMP/collective-dist"
+          python -m pip install --no-deps --target "$RUNNER_TEMP/collective-installed" "$RUNNER_TEMP"/collective-dist/*.whl
+      - name: Simulate, model and verify a fresh report with the installed command
+        working-directory: ${{ runner.temp }}
+        env:
+          PYTHONPATH: ${{ runner.temp }}/collective-installed
+        run: |
+          export PATH="$RUNNER_TEMP/collective-installed/bin:$PATH"
+          python -c 'import ai_journey, os; assert ai_journey.__file__.startswith(os.environ["RUNNER_TEMP"] + "/collective-installed/")'
+          ai-journey-collective simulate --algorithm ring --ranks 4 --elements 10 > "$RUNNER_TEMP/collective-evidence/simulate-ring.txt"
+          cat "$RUNNER_TEMP/collective-evidence/simulate-ring.txt"
+          grep -Fx "counts steps=6 critical_bytes=72 formula_steps=6 formula_critical_bytes=72 total_bytes=240 max_rank_sent_bytes=64 links=4 formula=match" "$RUNNER_TEMP/collective-evidence/simulate-ring.txt"
+          grep -Fx "check ranks_matching_sum=4/4 contributions_exact=true sum_sha256=b207cfea5706330d15b90b8c0734b8ee3ef3c414861b1ce6ce5a09f907bf43fc numpy_sum=match" "$RUNNER_TEMP/collective-evidence/simulate-ring.txt"
+          ai-journey-collective simulate --algorithm double_tree --ranks 13 --elements 97 > "$RUNNER_TEMP/collective-evidence/simulate-double-tree.txt"
+          cat "$RUNNER_TEMP/collective-evidence/simulate-double-tree.txt"
+          grep -Fx "counts steps=8 critical_bytes=2744 formula_steps=8 formula_critical_bytes=2744 total_bytes=9312 max_rank_sent_bytes=780 links=42 formula=match" "$RUNNER_TEMP/collective-evidence/simulate-double-tree.txt"
+          grep -Fx "check ranks_matching_sum=13/13 contributions_exact=true sum_sha256=1b6766961427c7d6617e455eecbc769d228dc8d7517dedf06b1543b766fa998b numpy_sum=match" "$RUNNER_TEMP/collective-evidence/simulate-double-tree.txt"
+          ai-journey-collective model --config "$GITHUB_WORKSPACE/config/day-83-collective-model.json" --output "$RUNNER_TEMP/collective-evidence/collective-model.json" > "$RUNNER_TEMP/collective-evidence/model.txt"
+          tail -n 3 "$RUNNER_TEMP/collective-evidence/model.txt"
+          grep -Fx "model system=a100-nvswitch-hdr nodes=1 bytes=1073741824 ring_us=6271.894 ring_busbw=299.598 tree_us=35794.994 tree_busbw=52.495 double_tree_us=17899.297 double_tree_busbw=104.979 fastest=ring" "$RUNNER_TEMP/collective-evidence/model.txt"
+          grep -Fx "model system=a100-nvswitch-hdr nodes=16 bytes=1073741824 ring_us=11339.332 ring_busbw=187.904 tree_us=139624.237 tree_busbw=15.260 double_tree_us=69831.019 double_tree_busbw=30.512 fastest=ring" "$RUNNER_TEMP/collective-evidence/model.txt"
+          grep -Fx "collective_report=7cfd094964271a06e09ea1f553aa47d45d1213517cd3ea24b205fb640820e7ca config=day-83-collective-model numpy_sum=315/315 formulas=315/315 placements=10 predictions=630 model=declared measured=false nccl=false gpu=false nvlink=false infiniband=false timed=false" "$RUNNER_TEMP/collective-evidence/model.txt"
+          ai-journey-collective verify --report "$RUNNER_TEMP/collective-evidence/collective-model.json" --config "$GITHUB_WORKSPACE/config/day-83-collective-model.json"
+      - name: Retain the simulations, the model report, the test results and the package
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: collective-model-contracts-evidence
+          path: |
+            ${{ runner.temp }}/collective-evidence/
+            ${{ runner.temp }}/collective-dist/
+          if-no-files-found: warn
+  gloo-allreduce-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install Day 83 gloo all-reduce lab contract tools and CPU-only PyTorch
+        run: |
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install "numpy>=1.24,<2"
+          python -m pip install -e . --no-deps
+          python -m pip install ruff==0.6.9 pytest==9.0.2 build==1.2.2.post1
+      - name: Check the gloo all-reduce contracts with real local gloo ranks and no skip
+        run: |
+          ruff check src/ai_journey/gloo_*.py tests/test_gloo_*.py
+          ruff format --check src/ai_journey/gloo_*.py tests/test_gloo_*.py
+          python -m compileall -q src/ai_journey/gloo_*.py tests/test_gloo_*.py
+          python -c 'import torch, torch.distributed as dist; assert dist.is_available() and dist.is_gloo_available(); assert not torch.cuda.is_available()'
+          mkdir -p "$RUNNER_TEMP/gloo-evidence"
+          python -m pytest -q -rs --junitxml="$RUNNER_TEMP/gloo-evidence/pytest.xml" tests/test_gloo_*.py
+          python -c 'import sys, xml.etree.ElementTree as tree; suite = tree.parse(sys.argv[1]).getroot()[0]; assert suite.get("skipped") == "0", suite.attrib' "$RUNNER_TEMP/gloo-evidence/pytest.xml"
+      - name: Build and install isolated Day 83 gloo all-reduce lab wheel
+        run: |
+          python -m build --wheel --outdir "$RUNNER_TEMP/gloo-dist"
+          python -m pip install --no-deps --target "$RUNNER_TEMP/gloo-installed" "$RUNNER_TEMP"/gloo-dist/*.whl
+      - name: Run one tiny 2-rank gloo all-reduce sweep for correctness only with the installed command
+        working-directory: ${{ runner.temp }}
+        env:
+          PYTHONPATH: ${{ runner.temp }}/gloo-installed
+        run: |
+          export PATH="$RUNNER_TEMP/gloo-installed/bin:$PATH"
+          python -c 'import ai_journey, os; assert ai_journey.__file__.startswith(os.environ["RUNNER_TEMP"] + "/gloo-installed/")'
+          python -c 'import json, os, sys; sys.path.insert(0, os.environ["GITHUB_WORKSPACE"] + "/tests"); from test_gloo_report import small_mapping; config = {**small_mapping(world_sizes=(2,), max_bytes=16384, iterations=3), "name": "day-83-gloo-ci-correctness"}; open(sys.argv[1], "w", encoding="ascii").write(json.dumps(config) + "\n")' "$RUNNER_TEMP/gloo-evidence/tiny-config.json"
+          ai-journey-gloo run --config "$RUNNER_TEMP/gloo-evidence/tiny-config.json" --output "$RUNNER_TEMP/gloo-evidence/tiny-run.json" > "$RUNNER_TEMP/gloo-evidence/tiny-run.txt"
+          cat "$RUNNER_TEMP/gloo-evidence/tiny-run.txt"
+          grep -E "^gloo_allreduce_measurement=[0-9a-f]{64} worlds=2 sizes=3 timed_samples=18 checked_results=24 mismatched_results=0 scope=cpu_gloo_loopback_this_host " "$RUNNER_TEMP/gloo-evidence/tiny-run.txt"
+          ai-journey-gloo verify --report "$RUNNER_TEMP/gloo-evidence/tiny-run.json" --config "$RUNNER_TEMP/gloo-evidence/tiny-config.json"
+      - name: Verify the recorded gloo report with the installed command
+        working-directory: ${{ runner.temp }}
+        env:
+          PYTHONPATH: ${{ runner.temp }}/gloo-installed
+        run: |
+          export PATH="$RUNNER_TEMP/gloo-installed/bin:$PATH"
+          python -c 'import os, sys; sys.path.insert(0, os.environ["GITHUB_WORKSPACE"] + "/tests"); from test_gloo_recorded import RECORDED_REPORT_JSON; open(sys.argv[1], "w", encoding="ascii").write(RECORDED_REPORT_JSON + "\n")' "$RUNNER_TEMP/gloo-evidence/recorded-gloo.json"
+          python -c 'import json, os, sys; sys.path.insert(0, os.environ["GITHUB_WORKSPACE"] + "/tests"); from test_gloo_recorded import recorded_config; open(sys.argv[1], "w", encoding="ascii").write(json.dumps(recorded_config().to_mapping()) + "\n")' "$RUNNER_TEMP/gloo-evidence/recorded-gloo-config.json"
+          ai-journey-gloo verify --report "$RUNNER_TEMP/gloo-evidence/recorded-gloo.json" --config "$RUNNER_TEMP/gloo-evidence/recorded-gloo-config.json"
+      - name: Retain the correctness run, the recorded report, the test results and the package
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gloo-allreduce-contracts-evidence
+          path: |
+            ${{ runner.temp }}/gloo-evidence/
+            ${{ runner.temp }}/gloo-dist/
+          if-no-files-found: warn
