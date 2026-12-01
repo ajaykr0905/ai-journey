@@ -1,0 +1,193 @@
+{
+  "schema_version": 1,
+  "name": "day-86-paged-kv",
+  "statement": "Each value with the status declared comes from the PagedAttention paper or the OPT paper, read from the arXiv PDFs on 2026-12-01. The schema_version, the block sizes 8 and 32, and the synthetic seed and request count are choices of this lab, not values from a paper. This host measured no number, and no vLLM, CUDA or NVIDIA GPU ran.",
+  "sources": {
+    "vllm-paper": {
+      "title": "Kwon et al., Efficient Memory Management for Large Language Model Serving with PagedAttention, SOSP 2023, arXiv:2309.06180v1",
+      "url": "https://arxiv.org/abs/2309.06180v1",
+      "read_on": "2026-12-01"
+    },
+    "opt-paper": {
+      "title": "Zhang et al., OPT: Open Pre-trained Transformer Language Models, arXiv:2205.01068v4",
+      "url": "https://arxiv.org/abs/2205.01068v4",
+      "read_on": "2026-12-01"
+    }
+  },
+  "model": {
+    "name": "OPT-13B",
+    "layers": {
+      "value": 40,
+      "status": "declared",
+      "source": "vllm-paper",
+      "where": "Section 3",
+      "states": "40 (number of layers)"
+    },
+    "hidden_size": {
+      "value": 5120,
+      "status": "declared",
+      "source": "vllm-paper",
+      "where": "Section 3",
+      "states": "5120 (hidden state size)"
+    },
+    "attention_heads": {
+      "value": 40,
+      "status": "declared",
+      "source": "opt-paper",
+      "where": "Table 1",
+      "states": "13B 40 40 5120 (#L, #H, d model)"
+    },
+    "bytes_per_element": {
+      "value": 2,
+      "status": "declared",
+      "source": "vllm-paper",
+      "where": "Section 3",
+      "states": "2 (bytes per FP16)"
+    },
+    "max_sequence_tokens": {
+      "value": 2048,
+      "status": "declared",
+      "source": "vllm-paper",
+      "where": "Section 6.1",
+      "states": "the maximum sequence length of the model, i.e., 2048 tokens"
+    },
+    "kv_kb_per_token": {
+      "value": 800,
+      "status": "declared",
+      "source": "vllm-paper",
+      "where": "Section 3",
+      "states": "the KV cache of a single token demands 800 KB of space"
+    },
+    "max_request_gb": {
+      "value": "1.6",
+      "status": "declared",
+      "source": "vllm-paper",
+      "where": "Section 3",
+      "states": "the memory required to store the KV cache of one request can be as much as 1.6 GB"
+    }
+  },
+  "server": {
+    "gpu": "A100",
+    "total_gpu_memory_gb": {
+      "value": 40,
+      "status": "declared",
+      "source": "vllm-paper",
+      "where": "Table 1",
+      "states": "Total GPU memory 40 GB"
+    },
+    "parameter_size_gb": {
+      "value": 26,
+      "status": "declared",
+      "source": "vllm-paper",
+      "where": "Table 1",
+      "states": "Parameter size 26 GB"
+    },
+    "kv_cache_gb": {
+      "value": 12,
+      "status": "declared",
+      "source": "vllm-paper",
+      "where": "Table 1",
+      "states": "Memory for KV cache 12 GB"
+    },
+    "kv_cache_slots_thousands": {
+      "value": "15.7",
+      "status": "declared",
+      "source": "vllm-paper",
+      "where": "Table 1",
+      "states": "Max. # KV cache slots 15.7K"
+    }
+  },
+  "workloads": [
+    {
+      "key": "sharegpt",
+      "name": "ShareGPT",
+      "mean_prompt_tokens": {
+        "value": "161.31",
+        "status": "declared",
+        "source": "vllm-paper",
+        "where": "Figure 11",
+        "states": "Input (mean: 161.31)"
+      },
+      "mean_output_tokens": {
+        "value": "337.99",
+        "status": "declared",
+        "source": "vllm-paper",
+        "where": "Figure 11",
+        "states": "Output (mean: 337.99)"
+      }
+    },
+    {
+      "key": "alpaca",
+      "name": "Alpaca",
+      "mean_prompt_tokens": {
+        "value": "19.31",
+        "status": "declared",
+        "source": "vllm-paper",
+        "where": "Figure 11",
+        "states": "Input (mean: 19.31)"
+      },
+      "mean_output_tokens": {
+        "value": "58.45",
+        "status": "declared",
+        "source": "vllm-paper",
+        "where": "Figure 11",
+        "states": "Output (mean: 58.45)"
+      }
+    }
+  ],
+  "ratios": {
+    "prompt_ratio": {
+      "value": "8.4",
+      "status": "declared",
+      "source": "vllm-paper",
+      "where": "Section 6.1",
+      "states": "the ShareGPT dataset has 8.4x longer input prompts"
+    },
+    "output_ratio": {
+      "value": "5.8",
+      "status": "declared",
+      "source": "vllm-paper",
+      "where": "Section 6.1",
+      "states": "and 5.8x longer outputs on average than the Alpaca dataset"
+    }
+  },
+  "block_sizes": [8, 16, 32],
+  "default_block_size": {
+    "value": 16,
+    "status": "declared",
+    "source": "vllm-paper",
+    "where": "Section 7.2",
+    "states": "vLLM sets its default block size as 16"
+  },
+  "synthetic": {
+    "seed": 86,
+    "requests": 512
+  },
+  "references": {
+    "batched_requests": {
+      "status": "declared",
+      "source": "vllm-paper",
+      "where": "Figure 13",
+      "states": "Average number of batched requests when serving OPT-13B for the ShareGPT (2 reqs/s) and Alpaca (30 reqs/s) traces",
+      "values": {
+        "sharegpt": {"orca_max": "7.00", "vllm": "30.42"},
+        "alpaca": {"orca_max": "7.00", "vllm": "132.44"}
+      }
+    },
+    "kv_cache_usage_percent": {
+      "status": "declared",
+      "source": "vllm-paper",
+      "where": "Figure 2",
+      "states": "Average percentage of memory wastes in different LLM serving systems during the experiment in 6.2",
+      "values": {
+        "orca_max": {
+          "token_states": "20.4",
+          "reservation": "13.3",
+          "internal_fragmentation": "57.3",
+          "external_fragmentation_and_others": "8.9"
+        },
+        "vllm": {"token_states": "96.3"}
+      }
+    }
+  }
+}
