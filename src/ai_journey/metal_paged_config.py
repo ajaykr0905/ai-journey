@@ -17,6 +17,8 @@ Before anything runs, the config is checked as a whole:
   one partly filled block, a sequence longer than 32 that is not a
   multiple of 32, a sequence of 1000 or more tokens, both head dimensions,
   a ragged case, a case with free blocks and a ``wide_scores`` case.
+- A timing shape takes a batch size of the plan, 1, 8 or 32, so each step
+  of the plan knows whether it predicts a verdict there.
 - The K and V of one copy of a timing shape fit ``MAX_POINT_KV_BYTES``,
   because a point holds four copies on the device at once.
 - The repeats are a multiple of the five timed sides, so each side takes
@@ -44,7 +46,7 @@ from .memory_access_benchmark import MAX_REPEATS, MAX_WARMUP
 from .memory_access_plan import canonical_json_bytes
 from .memory_access_report_io import read_json_object
 from .metal_flash_reference import WIDE_SCORES
-from .metal_paged_plan import KERNEL_SIDES, SIDES, plan_sha256
+from .metal_paged_plan import BATCHES, KERNEL_SIDES, SIDES, plan_sha256
 from .metal_paged_reference import (
     DISTRIBUTIONS,
     MAX_FREE_BLOCKS,
@@ -172,6 +174,10 @@ class PagedShape:
 
     def __post_init__(self) -> None:
         _head_dim(self.head_dim)
+        if type(self.batch) is not int or self.batch not in BATCHES:
+            raise MetalPagedError(
+                f"a timing batch is one of {BATCHES}, the batch sizes of the plan"
+            )
         layout = self.layout()
         if kv_bytes(layout) > MAX_POINT_KV_BYTES:
             raise MetalPagedError(

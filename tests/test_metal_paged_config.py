@@ -144,6 +144,8 @@ def test_a_timing_shape_must_fit_four_copies_on_the_device():
         PagedShape(8, 8192, 128)
     with pytest.raises(MetalPagedError, match="multiple of 32"):
         PagedShape(1, 500, 64)
+    with pytest.raises(MetalPagedError, match="batch sizes of the plan"):
+        PagedShape(2, 512, 64)
 
 
 @pytest.mark.parametrize(

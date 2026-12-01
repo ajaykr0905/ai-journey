@@ -28,7 +28,7 @@ from test_metal_liger_emulator import ticking_clock
 from test_metal_paged_emulator import PagedEmulator, readings
 from test_metal_paged_runtime import paged_runtime
 
-POINT = PagedPoint(0, PagedShape(2, 64, 64))
+POINT = PagedPoint(0, PagedShape(8, 64, 64))
 MIX = SimpleNamespace(sequences=6, max_length=90, head_dim=64, inputs="normal")
 
 
@@ -48,7 +48,7 @@ def timed(backend=None, clock=None, point=POINT):
 
 def test_a_point_times_five_sides_in_plan_order_with_raw_samples():
     mapping = timed().to_mapping()
-    layout = dense_layout(2, 64, 64)
+    layout = dense_layout(8, 64, 64)
     calls = -(-(1 << 20) // compulsory_bytes(layout))
 
     assert mapping["side_order"] == list(SIDES)
@@ -57,7 +57,7 @@ def test_a_point_times_five_sides_in_plan_order_with_raw_samples():
         assert entry["calls_per_sample"] == calls
         assert len(entry["samples_ns"]) == 5
         assert entry["modeled_bytes_per_call"] == modeled_bytes(side, layout)
-    assert mapping["compulsory_bytes_per_call"] == 2 * 4 * 8 * 2 * 65 * 64
+    assert mapping["compulsory_bytes_per_call"] == 2 * 4 * 8 * 8 * 65 * 64
     assert set(mapping["placements"]) == {"8", "16", "32"}
     assert all(entry["free_blocks"] == 0 for entry in mapping["placements"].values())
     assert mapping["launches"]["c1"]["kernel"] == "paged_c1_d64"
