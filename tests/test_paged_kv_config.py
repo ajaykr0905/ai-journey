@@ -3,11 +3,13 @@
 import copy
 import inspect
 import json
+from dataclasses import replace
 from fractions import Fraction
 from pathlib import Path
 
 import pytest
 
+from ai_journey.kernel_launch_io import canonical_json_bytes
 from ai_journey.paged_kv_blocks import PagedKVError
 from ai_journey.paged_kv_config import (
     GIB,
@@ -72,6 +74,18 @@ def test_the_mapping_round_trips_and_equals_the_file():
 
     assert config.to_mapping() == RAW
     assert parse_config(config.to_mapping()) == config
+
+
+def test_a_config_equals_its_canonical_json_round_trip():
+    config = load_config(PATH)
+    again = parse_config(json.loads(canonical_json_bytes(config.to_mapping())))
+
+    # The file lists vllm-paper first; the parsed table is sorted by key.
+    assert list(RAW["sources"]) == ["vllm-paper", "opt-paper"]
+    assert [source.key for source in config.sources] == ["opt-paper", "vllm-paper"]
+    assert again == config
+    with pytest.raises(PagedKVError, match="sorted"):
+        replace(config, sources=tuple(reversed(config.sources)))
 
 
 def test_binary_units_are_the_only_reading_that_matches_the_paper():

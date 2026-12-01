@@ -425,6 +425,9 @@ class PagedKVConfig:
         _text(self.statement, "statement")
         keys = [source.key for source in self.sources]
         _require(bool(keys) and len(set(keys)) == len(keys), "sources must not repeat")
+        # Canonical JSON sorts the source table, so the dataclass keeps that order
+        # and a config equals its own canonical JSON round trip.
+        _require(keys == sorted(keys), "sources must be sorted by key")
         _require(
             tuple(item.key for item in self.workloads) == WORKLOAD_KEYS,
             f"workloads must be {WORKLOAD_KEYS} in that order",
@@ -590,8 +593,8 @@ def parse_config(value: object) -> PagedKVConfig:
         name=config["name"],
         statement=config["statement"],
         sources=tuple(
-            Source(key, **_object(item, _SOURCE_FIELDS, f"source {key}"))
-            for key, item in sources.items()
+            Source(key, **_object(sources[key], _SOURCE_FIELDS, f"source {key}"))
+            for key in sorted(sources)
         ),
         model=ModelShape(
             model["name"],

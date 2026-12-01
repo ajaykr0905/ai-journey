@@ -2,6 +2,7 @@
 
 import ast
 import copy
+import json
 from pathlib import Path
 
 import pytest
@@ -33,6 +34,8 @@ def reseal(report):
 def test_the_pinned_report_verifies_with_and_without_its_config(sealed):
     assert verify_report(sealed, config=CONFIG) == CONFIG
     assert verify_report(sealed) == CONFIG
+    # A report read back from canonical bytes returns an equal config.
+    assert verify_report(json.loads(canonical_json_bytes(sealed))) == CONFIG
 
 
 def test_load_report_needs_canonical_bytes(tmp_path, sealed):
