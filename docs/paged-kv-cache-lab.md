@@ -211,14 +211,20 @@ blocks of B and keeps its 5 token ids. Step 10 stores them again in blocks 3,
    through its table, compares it with its tokens and frees it.
 
 A group fits when the free list holds its blocks plus one block for each of
-its sequences. Section 4.5 of the paper gives the FCFS order, the
-all-or-nothing preemption and the two recovery methods. The other details
-are rules of this lab, not code from vLLM.
+its sequences. The extra blocks are only a test. The scheduler does not keep
+them for the group. In the next step, earlier groups decode first and can
+take them, so a group can still be preempted at its first decode step.
+Section 4.5 of the paper gives the FCFS order, the all-or-nothing preemption
+and the two recovery methods. The other details are rules of this lab, not
+code from vLLM.
 
 The pool is the declared budget at the default block size of 16 that
-section 7.2 states: 983 GPU blocks. The CPU pool also holds 983 blocks,
-because section 4.5 bounds the swap space by the GPU memory of the KV cache.
-All requests arrive at step 0.
+section 7.2 states: 983 GPU blocks. The CPU pool also holds 983 blocks.
+Section 4.5 states that the blocks that vLLM swaps to the CPU never exceed
+the physical blocks of the GPU. The rules of this lab do not give that bound.
+Running groups grow while swapped groups wait, so a CPU pool of the same size
+can run out. The run then stops with an error. The four runs use at most 461
+CPU blocks. All requests arrive at step 0.
 
 | Length set | Requests | Mode | Steps | Preemptions | Blocks moved to the CPU | Tokens recomputed | Peak CPU blocks | Filled share of allocated slots |
 |---|---|---|---|---|---|---|---|---|

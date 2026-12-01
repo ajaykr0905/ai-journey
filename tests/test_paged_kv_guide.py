@@ -180,6 +180,21 @@ def test_the_guide_names_the_draws_that_the_report_runs_need():
     )
 
 
+def test_the_guide_states_what_the_reserve_and_the_cpu_pool_do_not_promise(report):
+    text = flat(guide())
+
+    # test_paged_kv_scheduler replays both cases on small pools.
+    assert "so a group can still be preempted at its first decode step." in text
+    assert "because section 4.5 bounds the swap space" not in text
+    assert "The rules of this lab do not give that bound." in text
+    assert "so a CPU pool of the same size can run out" in text
+    peak = report["summary"]["peak_cpu_blocks"]
+    assert peak == max(
+        run["summary"]["peak_cpu_blocks"] for run in report["simulation"]["runs"]
+    )
+    assert f"The four runs use at most {peak} CPU blocks." in text
+
+
 def test_the_derivation_and_units_are_the_model():
     steps = derivation(CONFIG)
     text = flat(guide())

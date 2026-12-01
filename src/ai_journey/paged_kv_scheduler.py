@@ -19,11 +19,19 @@ This module drives the block manager with that policy, one step at a time:
    through its table, compared with its prompt and outputs, and freed.
 
 A group fits when the free list holds its blocks plus one block for each of
-its sequences, so its first decode step cannot preempt it at once. Mode
-``swap`` swaps every preempted group out to the CPU. Mode ``recompute``
-evicts a group of one sequence and swaps a group of several. A request must
-fit alone: its unshared blocks at the end plus one block for each sequence
-must not exceed the GPU pool, so the earliest group always makes progress.
+its sequences. That reserve is only a test when a group enters or returns,
+not a block held for the group: in the next step earlier groups decode
+first and can take it, so a group can still be preempted at its first
+decode step. Mode ``swap`` swaps every preempted group out to the CPU. Mode
+``recompute`` evicts a group of one sequence and swaps a group of several. A
+request must fit alone: its unshared blocks at the end plus one block for
+each sequence must not exceed the GPU pool, so the earliest group always
+makes progress.
+
+Section 4.5 of the paper bounds the blocks swapped to the CPU by the GPU
+pool. These rules do not keep that bound: running groups grow while swapped
+groups wait, so the swapped blocks can need more than a CPU pool as large as
+the GPU pool. ``swap_out`` then raises ``SwapSpaceError`` and the run stops.
 """
 
 from __future__ import annotations

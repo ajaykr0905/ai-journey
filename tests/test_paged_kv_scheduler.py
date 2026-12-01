@@ -4,6 +4,7 @@ import random
 
 import pytest
 
+from ai_journey import paged_kv_scheduler
 from ai_journey.paged_kv_blocks import (
     CPU,
     WAITING,
@@ -120,6 +121,40 @@ def test_recompute_mode_swaps_a_group_of_several_sequences():
 def test_a_full_cpu_pool_stops_a_swap_run():
     with pytest.raises(SwapSpaceError):
         trace(SWAP, GROWING, PoolConfig(2, 8, cpu_blocks=3))
+
+
+def test_an_earlier_group_can_take_the_reserve_before_a_new_group_decodes():
+    # B enters at step 0 with its prompt block and one reserve block. At step
+    # 1, A decodes first and takes that block, so B leaves at its first
+    # decode step. The reserve is a test at entry, not a held block.
+    requests = (Request("A", (1, 2), ((3, 4),)), Request("B", (5, 6), ((7,),)))
+    scheduler = FcfsScheduler(PoolConfig(2, 3, cpu_blocks=3), requests, SWAP)
+
+    assert [event["event"] for event in scheduler.step()] == ["admit", "admit"]
+    assert scheduler.step() == [
+        {"event": "decode", "group": "A", "tokens": 1, "new_blocks": 1, "copies": 0},
+        {"event": "preempt", "group": "B", "mode": SWAP, "pairs": [[1, 0]]},
+    ]
+    assert "cannot preempt" not in paged_kv_scheduler.__doc__
+    assert "preempted at its first decode step" in " ".join(
+        paged_kv_scheduler.__doc__.split()
+    )
+
+
+def test_a_cpu_pool_as_large_as_the_gpu_pool_can_run_out():
+    # C leaves for the CPU at step 1 with 7 blocks. A and B then fill the
+    # 10 GPU blocks, and at step 5 B needs 5 CPU blocks while 3 are free.
+    requests = (
+        Request("A", (1,), (tuple(range(10, 18)),)),
+        Request("B", (2,), (tuple(range(20, 28)),)),
+        Request("C", tuple(range(30, 37)), ((40,),)),
+    )
+    scheduler = FcfsScheduler(PoolConfig(1, 10, cpu_blocks=10), requests, SWAP)
+
+    with pytest.raises(SwapSpaceError, match="5 cpu blocks are needed .* holds 3"):
+        scheduler.run()
+    assert scheduler.step_count == 5
+    assert "SwapSpaceError" in paged_kv_scheduler.__doc__
 
 
 def test_idle_steps_wait_for_a_late_arrival():
