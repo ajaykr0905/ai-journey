@@ -36,7 +36,7 @@ def test_every_cited_page_is_https_and_the_statement_says_nothing_ran():
 
     assert all(source.url.startswith("https://") for source in config.sources)
     assert "155488d8" in config.sources[1].url
-    for words in ("No tokenizer, model, vLLM server or GPU", "nothing is timed"):
+    for words in ("No tokenizer, model, vLLM server, GPU or link", "nothing is timed"):
         assert words in config.statement
 
 
@@ -78,6 +78,31 @@ def mutated(change):
         (lambda c: c["cache"]["design_sources"].append("missing"), "lacks"),
         (lambda c: c.update(name="Day 87"), "slug"),
         (lambda c: c["cache"].update(block_sizes=16), "JSON array"),
+        (lambda c: c["disaggregation"].update(math_path="fp32"), "2 bytes"),
+        (lambda c: c["disaggregation"].update(decode_streams=0), "decode_streams"),
+        (
+            lambda c: c["disaggregation"].update(prompt_tokens=[4096, 1024]),
+            "increasing token counts",
+        ),
+        (
+            lambda c: c["disaggregation"]["references"]["devices"].update(
+                file="../day-82-triton-tc.json"
+            ),
+            "plain .json file name",
+        ),
+        (
+            lambda c: c["disaggregation"]["references"]["links"].update(sha256="AB"),
+            "64 lowercase hex",
+        ),
+        (lambda c: c["disaggregation"]["references"].pop("links"), "fields mismatch"),
+        (
+            lambda c: c["disaggregation"]["pairs"].append(
+                dict(c["disaggregation"]["pairs"][0])
+            ),
+            "distinct pairs",
+        ),
+        (lambda c: c["disaggregation"]["model_sources"].pop(), "nothing cites"),
+        (lambda c: c["disaggregation"].update(pairs={}), "JSON array"),
     ),
 )
 def test_parse_config_refuses_each_bad_field(change, message):

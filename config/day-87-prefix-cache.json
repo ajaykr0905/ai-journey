@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "name": "day-87-prefix-cache",
-  "statement": "The cache section fixes seeded synthetic workloads, block sizes and cache sizes for a CPU simulation of automatic prefix caching as the cited vLLM pages describe it. The workloads are lab choices. No tokenizer, model, vLLM server or GPU produced any token or count, and nothing is timed.",
+  "statement": "The cache section fixes seeded synthetic workloads, block sizes and cache sizes for a CPU simulation of automatic prefix caching as the cited vLLM pages describe it. The disaggregation section fixes a model grid. It reads the Day 61 lab plan of the model and the declared Day 82 GPU and Day 83 link inputs from their configs, which it pins by digest. The workloads are lab choices. No tokenizer, model, vLLM server, GPU or link produced any token, count or time, and nothing is timed.",
   "sources": {
     "vllm-prefix-caching": {
       "title": "vLLM design documentation, Automatic Prefix Caching",
@@ -16,6 +16,16 @@
     "vllm-kv-cache-manager": {
       "title": "vLLM vllm/v1/core/kv_cache_manager.py at commit 155488d8, get_computed_blocks and its hit cap",
       "url": "https://github.com/vllm-project/vllm/blob/155488d853a0bc42df227dbfc74005b3fd488e94/vllm/v1/core/kv_cache_manager.py",
+      "read_on": "2026-12-04"
+    },
+    "vllm-disagg-prefill": {
+      "title": "vLLM documentation, Disaggregated Prefilling (experimental)",
+      "url": "https://docs.vllm.ai/en/latest/features/disagg_prefill/",
+      "read_on": "2026-12-04"
+    },
+    "vllm-disagg-prefill-source": {
+      "title": "vLLM docs/features/disagg_prefill.md at commit 155488d8, the source of the disaggregated prefilling page",
+      "url": "https://github.com/vllm-project/vllm/blob/155488d853a0bc42df227dbfc74005b3fd488e94/docs/features/disagg_prefill.md",
       "read_on": "2026-12-04"
     }
   },
@@ -50,5 +60,36 @@
         "output_tokens": [8, 48]
       }
     }
+  },
+  "disaggregation": {
+    "model_sources": ["vllm-disagg-prefill", "vllm-disagg-prefill-source"],
+    "references": {
+      "model_plan": {
+        "file": "day-61-inference-plan.json",
+        "sha256": "7c700b2bbd716fe1944556a7bd7990af7fb0e45eb6fc117b86acd9b0cb4991eb"
+      },
+      "devices": {
+        "file": "day-82-triton-tc.json",
+        "sha256": "c1049e5e2da418600fa18cf5fe9373680f02d74f0c5f9367150e7bc29699e74e"
+      },
+      "links": {
+        "file": "day-83-collective-model.json",
+        "sha256": "4cefcafaac0a74456b81407ffceaf172b833c258f3139f9c28f5f752857d0681"
+      }
+    },
+    "math_path": "bf16",
+    "decode_streams": 16,
+    "prompt_tokens": [1024, 4096, 16384],
+    "output_tokens": [32, 256, 2048],
+    "pairs": [
+      {
+        "device": "a100-sxm4-80gb",
+        "system": "a100-nvswitch-hdr"
+      },
+      {
+        "device": "h100-sxm5-80gb",
+        "system": "h100-nvswitch-ndr"
+      }
+    ]
   }
 }
