@@ -121,7 +121,8 @@ def device_status(
 
     try:
         torch = importer("torch")
-    except ImportError:
+    except (ImportError, OSError):
+        # A torch wheel whose shared library fails to load raises OSError.
         return "torch_not_importable"
     if device == "cpu":
         return None
