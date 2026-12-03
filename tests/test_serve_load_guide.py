@@ -206,6 +206,50 @@ def test_each_ttft_median_starts_at_the_prefill_tick_and_grows(device):
     assert medians == sorted(medians)
 
 
+def test_the_tpot_text_names_both_causes_of_its_growth():
+    text = guide()
+    start = text.index("CPU, one thread. Load averages")
+    tpot = [row[4] for row in table(text[start:], "| Batch size | TTFT median")]
+    ticks = {row[0]: row for row in table(text, "| Side | Decode tick median")}
+    sides = [f"cpu-batch-{size}" for size in CONFIG.load.batch_sizes]
+    decode = [ticks[side][1] for side in sides]
+    gaps = [f"{float(number(t) - number(d)):.3f}" for t, d in zip(tpot, decode)]
+    words = flat(text)
+
+    # Batch size 1 has no mixed tick, so only the decode ticks set its TPOT.
+    assert ticks[sides[0]][4].split(", ")[1] == "0"
+    assert number(gaps[0]) < number(gaps[1]) < number(gaps[2])
+    assert f"{tpot[0]}, {tpot[1]} and {tpot[2]} ms on the CPU" in words
+    assert f"grows from {decode[0]} ms to {decode[1]} ms and {decode[2]} ms" in words
+    assert f"only {gaps[0]} ms above its decode tick median" in words
+    assert f"the gap is {gaps[1]} ms and {gaps[2]} ms" in words
+
+
+def test_the_weight_bytes_text_holds_only_while_every_slot_is_busy():
+    largest = CONFIG.load.batch_sizes[-1]
+    plan = schedules()[largest]
+
+    # An average tick returns fewer tokens than slots, so the 1 / B share of
+    # the weight bytes in the model rows holds for a step with every slot busy.
+    assert Fraction(plan.total_tokens, len(plan.ticks)) < largest
+    assert (
+        "So with every slot busy, the weight bytes for each output token fall"
+        in flat(guide())
+    )
+
+
+def test_the_mps_prefill_text_gives_both_probes():
+    # The probe outputs stay outside the repository, so this test checks that
+    # the guide gives the first probe as well as the second.
+    text = flat(guide())
+
+    assert "The first probe used 5 prompt lengths." in text
+    assert "A second call of each length took 1.931 to 2.044 ms" in text
+    assert "made the next call fast with 5 lengths, but not with 57 lengths" in text
+    assert "The two probes also used engines of 16 and 1 slots" in text
+    assert "also after a warmup with that length" not in text
+
+
 def test_the_ratios_in_the_prose_follow_from_the_tables():
     text = flat(guide())
     rates = {

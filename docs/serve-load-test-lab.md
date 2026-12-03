@@ -220,9 +220,9 @@ run does not time that part apart. The dispatch of each kernel and the copy
 to host memory may be in it.
 
 The Day 61 helpers give the same direction as a model. All rows of a decode
-step share one read of the weights. So the weight bytes for each output token
-fall from 13,817,856 at batch size 1 to 863,616 at batch size 16. These model
-rows describe the engine, not a measurement:
+step share one read of the weights. So with every slot busy, the weight bytes
+for each output token fall from 13,817,856 at batch size 1 to 863,616 at batch
+size 16. These model rows describe the engine, not a measurement:
 
 | Batch size | Weight bytes per output token | Decode FLOPs per byte | KV bytes allocated | Mean share of KV entries in use | Peak KV entries in use |
 |---|---|---|---|---|---|
@@ -259,11 +259,19 @@ batch size 16, that tick runs 16 prompts and takes 20.190 ms on the CPU. These
 16 requests are 25% of the mix. So the CPU TTFT p90 at batch size 16 is
 20.553 ms, while its median is 2.929 ms.
 
-The mixed ticks also slow the running requests. A running request waits
-while its tick runs a prefill for a new request. So the TPOT median grows
-with the batch size: 0.347, 0.906 and 1.707 ms on the CPU. The vLLM page
+The TPOT median also grows with the batch size: 0.338, 0.889 and 1.719 ms on
+the CPU. Two causes make it longer. First, a decode tick runs one row for each
+slot. Its median grows from 0.333 ms to 0.754 ms and 1.226 ms on the CPU.
+Second, a mixed tick also runs a prefill, so a running request waits longer
+for its next token.
+
+Batch size 1 has no mixed ticks, and its TPOT median is only 0.005 ms above
+its decode tick median. At batch sizes 4 and 16, the gap is 0.135 ms and
+0.493 ms.
+
+The vLLM page
 [Disaggregated Prefilling (experimental)](https://docs.vllm.ai/en/latest/features/disagg_prefill/)
-describes the same effect. On 2026-12-04, it stated: "Without disaggregated
+describes the second cause. On 2026-12-04, it stated: "Without disaggregated
 prefilling, vLLM may insert some prefill jobs during the decoding of one
 request. This results in higher tail latency." This lab runs no
 disaggregated prefill.
@@ -281,9 +289,15 @@ probe gave these medians:
 - On the CPU, the second cycle took 1.342 ms, and one prompt length took
   0.977 ms.
 
-So on MPS, a prefill that changes the prompt length may cost more time, also
-after a warmup with that length. Prompts padded to a few fixed lengths may
-help on MPS. This lab did not test that.
+The first probe used 5 prompt lengths. On MPS, each new length took 5.498 to
+361.604 ms in its first call. A second call of each length took 1.931 to
+2.044 ms, against a median of 2.159 ms for one fixed length. So on MPS, one
+earlier call of a prompt length made the next call fast with 5 lengths, but
+not with 57 lengths. The two probes also used engines of 16 and 1 slots, and
+they did not find the cause.
+
+Prompts padded to a few fixed lengths may help on MPS. This lab did not test
+that.
 
 ## The cost arithmetic
 
