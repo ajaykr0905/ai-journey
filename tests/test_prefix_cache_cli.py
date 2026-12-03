@@ -7,8 +7,10 @@ from pathlib import Path
 import pytest
 
 from ai_journey import prefix_cache_cli
+from ai_journey.kernel_launch_io import canonical_json_bytes, canonical_sha256
 from ai_journey.prefix_cache_blocks import PrefixCacheError
 from ai_journey.prefix_cache_cli import EXIT_INVALID, EXIT_OK, EXIT_REJECTED, main
+from ai_journey.prefix_cache_report import seal_report
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "config/day-87-prefix-cache.json"
@@ -162,6 +164,27 @@ def test_verify_rejects_a_changed_report_and_refuses_unreadable_input(
 
     code, _, err = run(capsys, "verify", "--report", str(tmp_path / "none.json"))
     assert code == EXIT_INVALID and "failed" in err
+
+
+def test_verify_rejects_a_read_report_that_its_references_cannot_rebuild(
+    capsys, written, tmp_path
+):
+    # Every recomputed section still matches, because the model never reads
+    # request_lengths. The report was read, so the refusal is exit 1, not 2.
+    report = json.loads(written.read_bytes())
+    del report["report_sha256"]
+    plan = report["references"]["model_plan"]["content"]
+    plan["request_lengths"] = "16 requests"
+    pin = canonical_sha256(plan)
+    report["references"]["model_plan"]["sha256"] = pin
+    report["config"]["disaggregation"]["references"]["model_plan"]["sha256"] = pin
+    report["config_sha256"] = canonical_sha256(report["config"])
+    crafted = tmp_path / "crafted.json"
+    crafted.write_bytes(canonical_json_bytes(seal_report(report)) + b"\n")
+
+    code, lines, err = run(capsys, "verify", "--report", str(crafted))
+    assert (code, lines) == (EXIT_REJECTED, [])
+    assert "verify rejected: the embedded config and references do not rebuild" in err
 
 
 def test_verify_against_changed_reference_files_is_refused(capsys, written, tmp_path):

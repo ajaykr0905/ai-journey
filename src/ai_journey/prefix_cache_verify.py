@@ -822,7 +822,15 @@ def _verify(
     _compare(example, report["lifecycle_example"], "lifecycle_example")
     cache = _check_cache(raw["cache"], report["cache"])
     _compare(_expected_summary(example, cache, model), report["summary"], "summary")
-    rebuilt = seal_report(build_report(embedded, report["references"]))
+    try:
+        rebuilt = seal_report(build_report(embedded, report["references"]))
+    except PrefixCacheError as error:
+        # The model above has none of the lab's loader, budget or pair checks,
+        # so a crafted report can match every section and still fail here.
+        # The report was read, so this is a rejection, not an invalid input.
+        raise PrefixCacheVerificationError(
+            f"the embedded config and references do not rebuild the report: {error}"
+        ) from error
     _require(
         canonical_json_bytes(rebuilt) == canonical_json_bytes(dict(report)),
         "report differs from a fresh build of its config",

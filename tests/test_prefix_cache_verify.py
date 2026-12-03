@@ -159,6 +159,34 @@ def tamper_summary(report):
     report["summary"]["runs_matching_cold_kv"] -= 1
 
 
+def repin_plan(report):
+    plan = report["references"]["model_plan"]["content"]
+    pin = canonical_sha256(plan)
+    report["references"]["model_plan"]["sha256"] = pin
+    report["config"]["disaggregation"]["references"]["model_plan"]["sha256"] = pin
+    report["config_sha256"] = canonical_sha256(report["config"])
+
+
+def tamper_plan_loader(report):
+    # The model never reads request_lengths, so every recomputed section still
+    # matches. Only the Day 61 loader refuses the plan when the lab rebuilds.
+    report["references"]["model_plan"]["content"]["request_lengths"] = "16 requests"
+    repin_plan(report)
+
+
+def tamper_kv_budget(report):
+    # The verifier's own model has no KV budget check, so these sections match
+    # it. 64 streams overflow the Day 61 budget, so the lab refuses to rebuild.
+    report["config"]["disaggregation"]["decode_streams"] = 64
+    report["config_sha256"] = canonical_sha256(report["config"])
+    report["disaggregation"] = prefix_cache_verify._expected_disaggregation(
+        report["config"], report["references"]
+    )
+    report["summary"] = prefix_cache_verify._expected_summary(
+        report["lifecycle_example"], report["cache"], report["disaggregation"]
+    )
+
+
 @pytest.mark.parametrize(
     ("tamper", "message"),
     (
@@ -186,6 +214,8 @@ def tamper_summary(report):
         (tamper_measured, r"disaggregation\.measured"),
         (tamper_input, r"disaggregation\.inputs\.pairs\[1\]\.peak_tflops"),
         (tamper_summary, r"summary\.runs_matching_cold_kv"),
+        (tamper_plan_loader, "do not rebuild.*request_lengths"),
+        (tamper_kv_budget, "do not rebuild.*Day 61 budget"),
     ),
 )
 def test_a_resealed_tampered_report_fails_verification(sealed, tamper, message):
