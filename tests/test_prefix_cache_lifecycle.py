@@ -20,7 +20,7 @@ from ai_journey.prefix_cache_lifecycle import (
 
 def step_results():
     manager, trace = replay_design_example()
-    return manager, {step.time: (result, queue) for step, result, queue in trace}
+    return manager, {e.step.time: (e.result, e.free_queue) for e in trace}
 
 
 def test_the_design_page_example_allocates_the_blocks_that_the_page_names():
@@ -59,6 +59,9 @@ def test_the_lab_steps_release_request_2_and_evict_the_two_oldest_keys():
     assert release_r2.cached_free == (4, 9, 8, 7, 2, 1, 0)
     assert times[8] == ((5, 4), queue)
     assert [step.from_page for step in DESIGN_STEPS] == [True] * 6 + [False] * 2
+    _, trace = replay_design_example()
+    assert trace[1].table("r0") == (0, 1, 2, 3, 4) and trace[3].table("r0") == ()
+    assert trace[3].cached_free == (3, 2) and trace[7].cached_free == (9, 8, 7, 2, 1, 0)
     assert manager.stats() == CacheStats(
         requests=3,
         query_tokens=58,

@@ -475,13 +475,30 @@ DESIGN_STEPS = (
 )
 
 
+@dataclass(frozen=True)
+class DesignTrace:
+    """One replayed design step: its result and the cache state right after it."""
+
+    step: DesignStep
+    result: object
+    free_queue: tuple[int, ...]
+    cached_free: tuple[int, ...]
+    tables: tuple[tuple[str, tuple[int, ...]], ...]
+
+    def table(self, request_id: str | None) -> tuple[int, ...]:
+        """Return a live request's block table after the step, or () if it is gone."""
+
+        return dict(self.tables).get(request_id, ())
+
+
 def replay_design_example(
     steps: tuple[DesignStep, ...] = DESIGN_STEPS,
-) -> tuple[KVCacheManager, tuple[tuple[DesignStep, object, tuple[int, ...]], ...]]:
-    """Run the design steps; return the manager and each step's result and queue."""
+) -> tuple[KVCacheManager, tuple[DesignTrace, ...]]:
+    """Run the design steps; return the manager and the trace of every step."""
 
     manager = KVCacheManager(DESIGN_BLOCKS, DESIGN_BLOCK_SIZE)
-    trace: list[tuple[DesignStep, object, tuple[int, ...]]] = []
+    pool = manager.pool
+    trace: list[DesignTrace] = []
     for step in steps:
         if step.operation == "admit":
             result: object = manager.admit(step.request_id, step.tokens)
@@ -494,5 +511,16 @@ def replay_design_example(
         else:
             raise PrefixCacheError(f"unknown design operation {step.operation!r}")
         manager.check(content=True)
-        trace.append((step, result, manager.pool.free_queue()))
+        queue = pool.free_queue()
+        trace.append(
+            DesignTrace(
+                step=step,
+                result=result,
+                free_queue=queue,
+                cached_free=tuple(b for b in queue if pool.key(b) is not None),
+                tables=tuple(
+                    (name, manager.block_table(name)) for name in manager.live()
+                ),
+            )
+        )
     return manager, tuple(trace)
