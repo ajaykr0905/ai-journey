@@ -1,0 +1,119 @@
+{
+  "schema_version": 1,
+  "name": "day-87-serve-load",
+  "statement": "A closed-loop load test of the batched KV-cache decode loop of this repository. It serves a seeded, untrained decoder on the CPU, and on the Apple GPU through MPS when torch reports MPS. Every time is a measurement of the host that runs it. No vLLM, CUDA, NVIDIA GPU or cloud instance runs. The hourly prices are declared inputs from the Azure Retail Prices API, read on 2026-12-04. A cost row divides a declared price by the tokens per hour of this host, so it shows the arithmetic, not the cost of that instance.",
+  "model": {
+    "seed": 87,
+    "vocab_size": 512,
+    "block_size": 128,
+    "embedding_dim": 256,
+    "head_count": 8,
+    "layer_count": 4,
+    "feed_forward_expansion": 4
+  },
+  "requests": {
+    "seed": 87,
+    "count": 64,
+    "min_prompt_tokens": 8,
+    "max_prompt_tokens": 64,
+    "min_output_tokens": 8,
+    "max_output_tokens": 48
+  },
+  "load": {
+    "batch_sizes": [1, 4, 16],
+    "devices": ["cpu", "mps"],
+    "cpu_threads": 1,
+    "warmup": 1,
+    "repeats": 7,
+    "max_runtime_seconds": 600
+  },
+  "sources": {
+    "azure-retail-prices-api": {
+      "title": "Azure Retail Prices REST API overview, Microsoft Learn",
+      "url": "https://learn.microsoft.com/en-us/rest/api/cost-management/retail-prices/azure-retail-prices",
+      "read_on": "2026-12-04"
+    },
+    "azure-prices-nc24ads-a100-v4": {
+      "title": "Azure Retail Prices API response for armSkuName Standard_NC24ads_A100_v4 in armRegionName eastus",
+      "url": "https://prices.azure.com/api/retail/prices?$filter=armSkuName%20eq%20%27Standard_NC24ads_A100_v4%27%20and%20armRegionName%20eq%20%27eastus%27",
+      "read_on": "2026-12-04"
+    },
+    "azure-prices-d16ps-v6": {
+      "title": "Azure Retail Prices API response for armSkuName Standard_D16ps_v6 in armRegionName eastus",
+      "url": "https://prices.azure.com/api/retail/prices?$filter=armSkuName%20eq%20%27Standard_D16ps_v6%27%20and%20armRegionName%20eq%20%27eastus%27",
+      "read_on": "2026-12-04"
+    },
+    "azure-nc-a100-v4-sizes": {
+      "title": "NC_A100_v4 sizes series, Azure Virtual Machines, Microsoft Learn",
+      "url": "https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/gpu-accelerated/nca100v4-series",
+      "read_on": "2026-12-04"
+    },
+    "azure-dpsv6-sizes": {
+      "title": "Dpsv6 sizes series, Azure Virtual Machines, Microsoft Learn",
+      "url": "https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/general-purpose/dpsv6-series",
+      "read_on": "2026-12-04"
+    }
+  },
+  "price_basis": {
+    "currency": {
+      "value": "USD",
+      "status": "declared",
+      "source": "azure-retail-prices-api",
+      "states": "The currency that Microsoft uses to price all Azure services is USD. Prices shown in USD currency are Microsoft retail prices."
+    },
+    "price_field": {
+      "value": "retailPrice",
+      "status": "declared",
+      "source": "azure-retail-prices-api",
+      "states": "retailPrice: Microsoft Retail Prices without discount. type: Meter consumption type. Other types are Reservation and Consumption."
+    }
+  },
+  "prices": [
+    {
+      "key": "azure-nc24ads-a100-v4",
+      "instance": "Azure Standard_NC24ads_A100_v4 virtual machine, Linux, type Consumption (pay as you go)",
+      "region": "eastus",
+      "usd_per_hour": {
+        "value": "3.673",
+        "status": "declared",
+        "source": "azure-prices-nc24ads-a100-v4",
+        "states": "\"armSkuName\": \"Standard_NC24ads_A100_v4\", \"productName\": \"NCads A100 v4 Series Linux\", \"meterName\": \"NC24ads_A100_v4\", \"type\": \"Consumption\", \"retailPrice\": 3.673, \"unitOfMeasure\": \"1 Hour\", \"currencyCode\": \"USD\""
+      },
+      "vcpus": {
+        "value": 24,
+        "status": "declared",
+        "source": "azure-nc-a100-v4-sizes",
+        "states": "Size Name | vCPUs (Qty.) | Memory (GiB): Standard_NC24ads_A100_v4 | 24 | 220"
+      },
+      "gpus": {
+        "value": 1,
+        "status": "declared",
+        "source": "azure-nc-a100-v4-sizes",
+        "states": "Size Name | Accelerators (Qty.) | Accelerator-Memory (GB): Standard_NC24ads_A100_v4 | 1 | 80. Accelerators: Nvidia PCIe A100 GPU (80GB)"
+      }
+    },
+    {
+      "key": "azure-d16ps-v6",
+      "instance": "Azure Standard_D16ps_v6 virtual machine, Azure Cobalt 100 Arm64 CPU, type Consumption (pay as you go)",
+      "region": "eastus",
+      "usd_per_hour": {
+        "value": "0.562",
+        "status": "declared",
+        "source": "azure-prices-d16ps-v6",
+        "states": "\"armSkuName\": \"Standard_D16ps_v6\", \"productName\": \"Virtual Machines Dpsv6 Series\", \"meterName\": \"D16ps v6\", \"type\": \"Consumption\", \"retailPrice\": 0.562, \"unitOfMeasure\": \"1 Hour\", \"currencyCode\": \"USD\""
+      },
+      "vcpus": {
+        "value": 16,
+        "status": "declared",
+        "source": "azure-dpsv6-sizes",
+        "states": "Size Name | vCPUs (Qty.) | Memory (GiB): Standard_D16ps_v6 | 16 | 64. Processor: Azure Cobalt 100 [Arm64]"
+      },
+      "gpus": {
+        "value": 0,
+        "status": "declared",
+        "source": "azure-dpsv6-sizes",
+        "states": "Part | Quantity Count Units: Accelerators | None"
+      }
+    }
+  ]
+}
