@@ -221,7 +221,8 @@ def test_the_day_84_row_keeps_the_fsdp_work_pending():
 
     for part in (
         "A declared per-rank model-state memory model of DDP and ZeRO stages 1 to 3 "
-        "from the ZeRO paper, and a ring volume model of one step, present.",
+        "from the ZeRO paper present.",
+        "A ring volume model of one step present.",
         "An FSDP1 and FSDP2 shard simulator, checked against torch FSDP in CPU "
         "processes with gloo, present.",
         "Sealed reports, independent verifiers, installed commands, and CI gates "
