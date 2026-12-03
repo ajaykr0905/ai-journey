@@ -392,9 +392,11 @@ def parse_config(value: object) -> PrefixCacheConfig:
     return PrefixCacheConfig(
         name=config["name"],
         statement=config["statement"],
+        # Sorted by key, so a config read back from canonical JSON, which sorts
+        # keys, equals the config read from its file.
         sources=tuple(
             Source(key, **_object(item, _SOURCE_FIELDS, f"source {key}"))
-            for key, item in sources.items()
+            for key, item in sorted(sources.items())
         ),
         design_sources=tuple(cache["design_sources"]),
         grid=CacheGrid(

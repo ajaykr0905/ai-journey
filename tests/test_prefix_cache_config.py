@@ -35,9 +35,23 @@ def test_every_cited_page_is_https_and_the_statement_says_nothing_ran():
     config = load_config(PATH)
 
     assert all(source.url.startswith("https://") for source in config.sources)
-    assert "155488d8" in config.sources[1].url
+    for key in ("vllm-prefix-caching-source", "vllm-kv-cache-manager"):
+        assert "155488d853a0bc42df227dbfc74005b3fd488e94" in config.source(key).url
+    assert [source.key for source in config.sources] == sorted(
+        source.key for source in config.sources
+    )
     for words in ("No tokenizer, model, vLLM server, GPU or link", "nothing is timed"):
         assert words in config.statement
+
+
+def test_the_source_order_of_the_file_does_not_change_the_config():
+    # Canonical JSON sorts keys, so a report holds its sources in key order.
+    shuffled = copy.deepcopy(RAW)
+    shuffled["sources"] = dict(reversed(list(RAW["sources"].items())))
+    sorted_raw = json.loads(json.dumps(RAW, sort_keys=True))
+
+    assert parse_config(shuffled) == load_config(PATH)
+    assert parse_config(sorted_raw) == load_config(PATH)
 
 
 def mutated(change):
