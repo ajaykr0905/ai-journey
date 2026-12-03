@@ -6,11 +6,12 @@ from fractions import Fraction
 import pytest
 
 from ai_journey import prefix_cache_blocks
-from ai_journey.prefix_cache_blocks import MAX_BLOCKS, PrefixCacheError
+from ai_journey.prefix_cache_blocks import MAX_BLOCKS, PrefixCacheError, prefix_keys
 from ai_journey.prefix_cache_lifecycle import (
     DESIGN_STEPS,
     CacheStats,
     KVCacheManager,
+    Prompt,
     cold_kv,
     kv_stand_in,
     replay_design_example,
@@ -250,3 +251,16 @@ def test_eviction_counts_are_bounded_like_the_pool():
     assert manager.evict(MAX_BLOCKS) == ()
     with pytest.raises(PrefixCacheError):
         manager.evict(MAX_BLOCKS + 1)
+
+
+def test_a_checked_prompt_keeps_its_keys_for_one_block_size():
+    prompt = Prompt((1, 2, 3, 4, 5), 2)
+    manager = KVCacheManager(8, 2)
+
+    assert prompt.keys == prefix_keys((1, 2, 3, 4, 5), 2)
+    assert manager.plan(prompt) == manager.plan((1, 2, 3, 4, 5))
+    assert manager.admit("a", prompt).computed_tokens == 5
+    with pytest.raises(PrefixCacheError, match="another block size"):
+        KVCacheManager(8, 4).plan(prompt)
+    with pytest.raises(PrefixCacheError, match="1 to"):
+        Prompt((), 2)

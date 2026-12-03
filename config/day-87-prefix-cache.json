@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "name": "day-87-prefix-cache",
+  "statement": "The cache section fixes seeded synthetic workloads, block sizes and cache sizes for a CPU simulation of automatic prefix caching as the cited vLLM pages describe it. The workloads are lab choices. No tokenizer, model, vLLM server or GPU produced any token or count, and nothing is timed.",
+  "sources": {
+    "vllm-prefix-caching": {
+      "title": "vLLM design documentation, Automatic Prefix Caching",
+      "url": "https://docs.vllm.ai/en/latest/design/prefix_caching/",
+      "read_on": "2026-12-04"
+    },
+    "vllm-prefix-caching-source": {
+      "title": "vLLM docs/design/prefix_caching.md at commit 155488d8, the source of the design page",
+      "url": "https://github.com/vllm-project/vllm/blob/155488d853a0bc42df227dbfc74005b3fd488e94/docs/design/prefix_caching.md",
+      "read_on": "2026-12-04"
+    },
+    "vllm-kv-cache-manager": {
+      "title": "vLLM vllm/v1/core/kv_cache_manager.py at commit 155488d8, get_computed_blocks and its hit cap",
+      "url": "https://github.com/vllm-project/vllm/blob/155488d853a0bc42df227dbfc74005b3fd488e94/vllm/v1/core/kv_cache_manager.py",
+      "read_on": "2026-12-04"
+    }
+  },
+  "cache": {
+    "design_sources": ["vllm-prefix-caching", "vllm-prefix-caching-source", "vllm-kv-cache-manager"],
+    "seed": 87,
+    "vocab_size": 32000,
+    "block_sizes": [16, 64],
+    "cache_tokens": [4096, 8192, 32768],
+    "max_running": 8,
+    "workloads": {
+      "shared-system-prompt": {
+        "requests": 48,
+        "system_tokens": 700,
+        "user_tokens": [40, 200],
+        "output_tokens": [16, 96]
+      },
+      "multi-turn-chat": {
+        "conversations": 8,
+        "turns": 6,
+        "first_user_tokens": [100, 300],
+        "user_tokens": [20, 120],
+        "output_tokens": [40, 200]
+      },
+      "few-shot": {
+        "requests": 48,
+        "templates": 6,
+        "instruction_tokens": 60,
+        "examples": 6,
+        "example_tokens": [60, 120],
+        "query_tokens": [20, 80],
+        "output_tokens": [8, 48]
+      }
+    }
+  }
+}

@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from fractions import Fraction
 from hashlib import sha256
 
@@ -74,6 +74,28 @@ def require_request_id(value: object) -> str:
         "request_id must be a bounded identifier",
     )
     return value
+
+
+@dataclass(frozen=True)
+class Prompt:
+    """A checked prompt and the keys of its full blocks, worked out once.
+
+    A request that waits for blocks is planned again at every step, so a
+    caller that keeps its Prompt does not hash the same blocks each time.
+    """
+
+    tokens: tuple[int, ...]
+    block_size: int
+    keys: tuple[str, ...] = field(init=False, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        require_tokens(self.tokens, "prompt")
+        require(
+            1 <= len(self.tokens) <= MAX_REQUEST_TOKENS,
+            f"a prompt must hold 1 to {MAX_REQUEST_TOKENS} tokens",
+        )
+        require_int(self.block_size, "block_size", 1, MAX_BLOCK_SIZE)
+        object.__setattr__(self, "keys", prefix_keys(self.tokens, self.block_size))
 
 
 @dataclass(frozen=True)
@@ -236,18 +258,23 @@ class KVCacheManager:
         self._logical += count
         self._peak_logical = max(self._peak_logical, self._logical)
 
-    def plan(self, prompt: tuple[int, ...]) -> AdmissionPlan:
+    def _prompt(self, prompt: tuple[int, ...] | Prompt) -> Prompt:
+        if type(prompt) is Prompt:
+            require(
+                prompt.block_size == self.block_size,
+                "the prompt was keyed for another block size",
+            )
+            return prompt
+        return Prompt(prompt, self.block_size)
+
+    def plan(self, prompt: tuple[int, ...] | Prompt) -> AdmissionPlan:
         """Return the hits and the blocks that admitting ``prompt`` needs now."""
 
-        require_tokens(prompt, "prompt")
-        require(
-            1 <= len(prompt) <= MAX_REQUEST_TOKENS,
-            f"a prompt must hold 1 to {MAX_REQUEST_TOKENS} tokens",
-        )
+        prepared = self._prompt(prompt)
         size = self.block_size
-        keys = prefix_keys(prompt, size)
+        keys = prepared.keys
         hits: list[int] = []
-        for key in keys[: (len(prompt) - 1) // size]:
+        for key in keys[: (len(prepared.tokens) - 1) // size]:
             block_id = self._pool.lookup(key)
             if block_id is None:
                 break
@@ -256,16 +283,18 @@ class KVCacheManager:
         return AdmissionPlan(
             hit_blocks=tuple(hits),
             keys=keys,
-            new_blocks=-(-len(prompt) // size) - len(hits),
+            new_blocks=-(-len(prepared.tokens) // size) - len(hits),
             free_hits=free_hits,
         )
 
-    def admit(self, request_id: str, prompt: tuple[int, ...]) -> Admission:
+    def admit(self, request_id: str, prompt: tuple[int, ...] | Prompt) -> Admission:
         """Allocate blocks for one prompt and fill them by prefill."""
 
         require_request_id(request_id)
         require(request_id not in self._live, f"request {request_id!r} is live")
-        plan = self.plan(prompt)
+        prepared = self._prompt(prompt)
+        prompt = prepared.tokens
+        plan = self.plan(prepared)
         require(
             plan.needed_free <= self._pool.free_count(),
             f"admission needs {plan.needed_free} free blocks and "
