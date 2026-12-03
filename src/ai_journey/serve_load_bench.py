@@ -145,12 +145,16 @@ def select_devices(
 
     Raises ``ServeLoadUnavailableError`` when the CPU cannot run, or when
     the caller requires MPS and MPS cannot run, so the CLI exits 3 before
-    it writes anything.
+    it writes anything. A config that declares no MPS cannot meet the
+    requirement on any host, so that is an invalid input, not a missing
+    runtime.
     """
 
     reason = device_status("cpu", importer)
     if reason is not None:
         raise ServeLoadUnavailableError(f"the CPU side cannot run: {reason}")
+    if require_mps and "mps" not in config.load.devices:
+        raise ServeLoadError("the run requires MPS, but the config declares no mps")
     devices, skipped = ["cpu"], []
     for device in config.load.devices[1:]:
         reason = device_status(device, importer)
@@ -159,8 +163,7 @@ def select_devices(
         else:
             skipped.append((device, reason))
     if require_mps and "mps" not in devices:
-        reason = dict(skipped).get("mps", "mps_not_declared")
-        raise ServeLoadUnavailableError(f"the run requires MPS: {reason}")
+        raise ServeLoadUnavailableError(f"the run requires MPS: {dict(skipped)['mps']}")
     return tuple(devices), tuple(skipped)
 
 

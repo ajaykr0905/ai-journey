@@ -85,10 +85,11 @@ def test_select_devices_skips_or_requires_mps():
     )
     with pytest.raises(ServeLoadUnavailableError, match="mps_unavailable"):
         select_devices(config, require_mps=True, importer=missing)
-    with pytest.raises(ServeLoadUnavailableError, match="mps_not_declared"):
+    with pytest.raises(ServeLoadError, match="declares no mps") as raised:
         select_devices(
             small_config(), require_mps=True, importer=importer(fake_torch())
         )
+    assert not isinstance(raised.value, ServeLoadUnavailableError)
     with pytest.raises(ServeLoadUnavailableError, match="torch_not_importable"):
         select_devices(config, importer=importer(ImportError("no torch")))
 

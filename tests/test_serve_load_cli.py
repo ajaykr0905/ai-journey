@@ -86,6 +86,21 @@ def test_run_exits_3_when_it_requires_mps_that_cannot_run(tmp_path, capsys):
     assert not output.parent.exists()
 
 
+def test_requiring_mps_of_a_config_without_mps_is_an_invalid_input(tmp_path, capsys):
+    config = write_config(tmp_path / "config.json")
+    output = tmp_path / "out" / "report.json"
+
+    code = main(
+        ["run", "--config", str(config), "--output", str(output), "--require-mps"],
+        runner=synthetic_runner,
+        importer=importer(fake_torch(available=True)),
+    )
+
+    assert code == EXIT_INVALID
+    assert "declares no mps" in capsys.readouterr().err
+    assert not output.parent.exists()
+
+
 def test_a_broken_torch_library_also_exits_3(tmp_path):
     code, _, output = synthetic_run(tmp_path, module=OSError("dlopen failed"))
 
