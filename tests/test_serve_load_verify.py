@@ -13,7 +13,9 @@ from pathlib import Path
 
 import pytest
 
+from ai_journey.memory_access_plan import canonical_json_bytes
 from ai_journey.memory_access_report import DIGEST_FIELD, seal_report
+from ai_journey.serve_load_cli import EXIT_REJECTED, main
 from ai_journey.serve_load_config import parse_config
 from ai_journey.serve_load_report import measure_report
 from ai_journey.serve_load_verify import ServeLoadVerificationError, verify_report
@@ -226,6 +228,27 @@ def summary_row(report):
 def test_a_resealed_tamper_names_the_broken_section(sealed, change, message):
     with pytest.raises(ServeLoadVerificationError, match=message):
         verify_report(edited(sealed, change))
+
+
+@pytest.mark.parametrize("reason", [[], {}, "torch_not_importable"])
+def test_a_skip_reason_that_no_run_can_give_is_rejected(reason, tmp_path):
+    # The CPU side imports torch before MPS is checked, so a skipped MPS side
+    # has one of the two MPS reasons of device_status, always a string.
+    report = synthetic_report(
+        two_device_config(), devices=("cpu",), skipped=(("mps", "mps_unavailable"),)
+    )
+
+    def change(copied):
+        copied["devices"]["skipped"]["mps"] = reason
+        copied["summary"]["skipped"]["mps"] = reason
+
+    tampered = edited(report, change)
+    path = tmp_path / "report.json"
+    path.write_bytes(canonical_json_bytes(tampered) + b"\n")
+
+    with pytest.raises(ServeLoadVerificationError, match="known reason"):
+        verify_report(tampered)
+    assert main(["verify", "--report", str(path)]) == EXIT_REJECTED
 
 
 def test_the_verifier_binds_a_report_to_its_config(sealed):

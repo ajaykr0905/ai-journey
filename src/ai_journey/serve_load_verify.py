@@ -107,7 +107,9 @@ _ENVIRONMENT_FIELDS = {
     "cpu_count",
 }
 _PASS_FIELDS = {"repeat", "position", "tick_ns", "load_before", "load_after"}
-_SKIP_REASONS = {"pytorch_without_mps", "mps_unavailable", "torch_not_importable"}
+# The CPU side imports torch before any other device, so a skipped MPS side
+# can only have one of the MPS reasons of serve_load_bench.device_status.
+_SKIP_REASONS = ("pytorch_without_mps", "mps_unavailable")
 _TOKEN = re.compile(r"[A-Za-z0-9._+-]{1,64}")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _KINDS = ("prefill", "mixed", "decode")
@@ -330,7 +332,10 @@ def _check_devices(devices: object, config: ServeLoadConfig) -> list[str]:
     _require(
         type(skipped) is dict
         and set(skipped) == set(declared) - set(run)
-        and all(reason in _SKIP_REASONS for reason in skipped.values()),
+        and all(
+            type(reason) is str and reason in _SKIP_REASONS
+            for reason in skipped.values()
+        ),
         "each declared device that did not run needs a known reason",
     )
     _require(
