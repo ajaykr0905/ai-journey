@@ -44,30 +44,6 @@ from .serve_load_mix import LoadRequest, Schedule
 from .transformer_cache import generate_cached
 from .transformer_lab import DecoderLanguageModel, TransformerConfig
 
-ENGINE_RULE = (
-    "serve_load_engine.SlotEngine: B slots of slot_tokens keys and values in "
-    "each layer; a decode step runs all B slots with one token each and masks "
-    "every key after the slot position; a prefill runs the admitted prompts "
-    "right-padded under the causal mask; the next token is the argmax"
-)
-TICK_RULE = (
-    "a tick runs the decode step for its running requests, then the prefill "
-    "for its admitted ones, then copies the new tokens to host memory with "
-    "Tensor.tolist(), which waits for the device; the clock reads "
-    "time.perf_counter_ns() at the start of the run and after each tick"
-)
-REFERENCE_RULE = (
-    "transformer_cache.generate_cached(model, prompt, new_tokens=n, top_k=1, "
-    "seed=0) on the CPU, one request at a time; every warmup and timed run "
-    "must return each output equal to it token for token"
-)
-MARGIN_RULE = (
-    "the smallest lead of a reference token over the largest other logit, "
-    "from one full forward pass of the CPU model over each prompt and output; "
-    "a run returns another token only after a numeric change larger than the "
-    "lead"
-)
-
 
 def model_config(spec: ModelSpec) -> TransformerConfig:
     """The full ``TransformerConfig`` of a declared model; the rest are defaults."""
