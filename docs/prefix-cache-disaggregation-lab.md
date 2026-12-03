@@ -266,9 +266,11 @@ The table shows these results:
   0.830.
 - For few-shot prompts, six templates of about 600 tokens compete for the
   cache. At 4096 tokens, the hit rate is 0.689. At 8192 tokens, it is 0.797.
-- A 64-token block loses more tokens at the end of each shared prefix, so it
-  hits less. It also holds more unused slots, so its peak use in tokens is
-  higher.
+- The grid has 9 pairs of runs that differ only in block size. In each pair,
+  the 64-token block hits less, because it loses more tokens at the end of
+  each shared prefix. It also holds more unused slots, so its peak use in
+  tokens is higher in 8 of the 9 pairs. In multi-turn chat at 4096 tokens,
+  the peak is 3840 tokens at block size 64 and 4000 tokens at block size 16.
 - The peak logical blocks are the blocks that the same requests would hold
   without sharing. For the shared system prompt at block size 16, 143 used
   blocks hold 444 logical blocks.
@@ -397,12 +399,18 @@ whole prefill.
   parallelism.
 - All D streams have the same P and O. The model puts each stream at the
   mid-output context.
-- The times use the declared peaks with no kernel efficiency. Thus each time
-  is a lower bound.
+- The times use the declared peaks with no kernel efficiency. Thus each
+  prefill, decode step, colocated step and KV move time is a lower bound for
+  the work that the model counts. The interference removed is a difference of
+  two such bounds, so it is not a bound. A lower kernel efficiency can make it
+  larger or smaller, so a verdict can change.
 - The colocated layout gets ideal chunked prefill. This is the best case for
   colocation.
 - The prefill FLOPs count the full P x P attention, as the Day 61 formula
-  does. A causal mask needs about half of the attention term.
+  does. A causal mask needs about half of the attention term. At 16384 prompt
+  tokens, a causal kernel does about 19 percent less prefill work. Thus the
+  prefill times and the colocated steps of the model can be longer than a
+  causal kernel needs.
 - The KV moves once, after the prefill, at the full link rate. The model has
   no overlap of the move with compute, no compression and no contention.
 - The model has no queues, no prefix cache and no preemption.

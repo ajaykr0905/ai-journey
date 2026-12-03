@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from ai_journey import prefix_cache_cli
+from ai_journey.inference_work import estimate_prefill_work
 from ai_journey.matmul_model_traffic import decimal_text
 from ai_journey.prefix_cache_config import load_config
 from ai_journey.prefix_cache_disagg import load_inputs, model_cells
@@ -186,6 +187,40 @@ def test_the_findings_quote_the_runs(cache):
     ) in text
 
 
+def test_each_block_size_finding_holds_for_its_pairs_of_runs(cache):
+    small, large = CONFIG.grid.block_sizes
+    by_key = {
+        (run["workload"], run["block_size"], run["cache_tokens"]): run
+        for run in cache["runs"]
+    }
+    pairs = [
+        (by_key[(item.name, small, tokens)], by_key[(item.name, large, tokens)])
+        for item in CONFIG.grid.workloads
+        for tokens in CONFIG.grid.cache_tokens
+    ]
+    text = flat(guide())
+
+    assert all(wide["hit_tokens"] < narrow["hit_tokens"] for narrow, wide in pairs)
+    lower = [
+        (narrow, wide)
+        for narrow, wide in pairs
+        if wide["peak_used_tokens"] <= narrow["peak_used_tokens"]
+    ]
+    assert f"The grid has {len(pairs)} pairs of runs that differ only" in text
+    assert (
+        f"so its peak use in tokens is higher in {len(pairs) - len(lower)} of the "
+        f"{len(pairs)} pairs."
+    ) in text
+    # The one exception: a tight cache, where the peaks are near its size.
+    ((narrow, wide),) = lower
+    assert narrow["workload"] == "multi-turn-chat"
+    assert (
+        f"In multi-turn chat at {narrow['cache_tokens']} tokens, the peak is "
+        f"{wide['peak_used_tokens']} tokens at block size {large} and "
+        f"{narrow['peak_used_tokens']} tokens at block size {small}."
+    ) in text
+
+
 def ms(value):
     return decimal_text(value * 1000, 3)
 
@@ -258,6 +293,59 @@ def test_the_model_findings_hold_in_every_cell(cells):
         for cell in cells
         if cell.output_tokens == 32
     )
+
+
+def test_the_limits_hedge_the_prefill_times_as_the_count_allows(cells):
+    plan = load_inputs(CONFIG, ROOT / "config")[0].plan
+    shape = {
+        "parameter_count": plan.parameter_count,
+        "layers": plan.layers,
+        "query_heads": plan.query_heads,
+        "head_dim": plan.head_dim,
+    }
+    longest = CONFIG.disaggregation.prompt_tokens[-1]
+    work = estimate_prefill_work(**shape, sequence_tokens=longest, batch_size=1)
+    # A causal mask skips about half of the P x P attention pairs.
+    saved = Fraction(work.attention_flops, 2 * work.total_flops)
+    text = flat(guide())
+
+    # Prefill is compute-bound in every cell, so less work takes less time,
+    # and the counted prefill time is not a lower bound for a causal kernel.
+    assert all(
+        cell.prefill_compute_seconds > cell.prefill_memory_seconds for cell in cells
+    )
+    assert "Thus each time is a lower bound." not in text
+    assert "Thus each time is a lower bound for the work" not in text
+    assert (
+        "Thus each prefill, decode step, colocated step and KV move time is a lower "
+        "bound for the work that the model counts. The interference removed is a "
+        "difference of two such bounds, so it is not a bound."
+    ) in text
+
+    def interference(cell, compute=1, memory=1):
+        # The removed time at a share of the declared compute and bandwidth.
+        decode_memory = cell.decode_memory_seconds / memory
+        colocated = max(cell.colocated_compute_seconds / compute, decode_memory)
+        decode = max(cell.decode_compute_seconds / compute, decode_memory)
+        return cell.output_tokens * (colocated - decode)
+
+    assert all(interference(c) == c.interference_removed_seconds for c in cells)
+    # Half the compute adds interference; 70 percent of the bandwidth removes
+    # all of it from a cell where the KV move costs less at the declared peaks.
+    half = Fraction(1, 2)
+    assert any(
+        interference(c, compute=half) > c.interference_removed_seconds for c in cells
+    )
+    slow = Fraction(7, 10)
+    assert any(
+        c.link("nvlink").verdict == "disaggregate" and interference(c, memory=slow) == 0
+        for c in cells
+    )
+    assert "A lower kernel efficiency can make it larger or smaller" in text
+    assert (
+        f"At {longest} prompt tokens, a causal kernel does about "
+        f"{round(100 * saved)} percent less prefill work."
+    ) in text
 
 
 def test_the_declared_input_table_is_the_config(cells):
