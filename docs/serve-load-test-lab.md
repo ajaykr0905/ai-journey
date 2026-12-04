@@ -36,9 +36,9 @@ python -m ai_journey.serve_load_cli verify --report /tmp/day-87-serve-load.json 
 ```
 
 From a source checkout, put `PYTHONPATH=src` in front of each command. The
-parser uses the program name `ai-journey-serve-load`. The package installs no
-console script for it. `verify` never imports torch and never calls
-`os.getloadavg`, so it runs on any host with NumPy.
+parser uses the program name `ai-journey-serve-load`. An installed wheel
+gives the same commands under that name. `verify` never imports torch and
+never calls `os.getloadavg`, so it runs on any host with NumPy.
 
 `run` always runs the CPU. It also runs MPS when the config lists `mps` and
 torch reports MPS. Without `--require-mps`, a host without MPS runs the CPU

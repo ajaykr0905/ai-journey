@@ -45,8 +45,8 @@ PYTHONPATH=src python -m ai_journey.paged_kv_cli verify \
   --report /tmp/day-86-paged-kv.json --config config/day-86-paged-kv.json
 ```
 
-The parser uses the program name `ai-journey-paged-kv`. This lab adds no
-console script, so the commands run with `python -m`.
+The parser uses the program name `ai-journey-paged-kv`. An installed wheel
+gives the same commands under that name.
 
 - `simulate --example` replays one of six examples: `figure-6`, `figure-7`,
   `figure-8`, `figure-9`, `preempt-swap` and `preempt-recompute`. It prints

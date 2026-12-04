@@ -103,6 +103,10 @@ ai-journey-collective = "ai_journey.collective_cli:main"
 ai-journey-gloo = "ai_journey.gloo_cli:main"
 ai-journey-ddp-bucket = "ai_journey.ddp_bucket_cli:main"
 ai-journey-fsdp = "ai_journey.fsdp_cli:main"
+ai-journey-paged-kv = "ai_journey.paged_kv_cli:main"
+ai-journey-metal-paged = "ai_journey.metal_paged_cli:main"
+ai-journey-prefix-cache = "ai_journey.prefix_cache_cli:main"
+ai-journey-serve-load = "ai_journey.serve_load_cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

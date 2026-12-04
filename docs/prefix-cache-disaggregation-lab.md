@@ -50,8 +50,8 @@ PYTHONPATH=src python -m ai_journey.prefix_cache_cli verify \
   --config config/day-87-prefix-cache.json
 ```
 
-The parser calls itself `ai-journey-prefix-cache`. This branch adds no console
-script, so run the module with `python -m`.
+The parser uses the program name `ai-journey-prefix-cache`. An installed wheel
+gives the same commands under that name.
 
 - `simulate` replays the example of the design page. It prints each stage,
   block table and free queue, and it ends with a host line. The host line

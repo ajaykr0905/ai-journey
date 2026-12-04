@@ -95,7 +95,8 @@ python -m ai_journey.metal_paged_cli verify \
 ```
 
 On a shared host, run each timed command under the GPU lock. The parser uses
-the program name `ai-journey-metal-paged`.
+the program name `ai-journey-metal-paged`. An installed wheel gives the same
+commands under that name.
 
 The `run` command prints these lines:
 
