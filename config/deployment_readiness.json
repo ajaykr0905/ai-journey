@@ -2059,7 +2059,11 @@
     "tests/test_serve_load_recorded.py",
     "tests/test_serve_load_report.py",
     "tests/test_serve_load_stats.py",
-    "tests/test_serve_load_verify.py"
+    "tests/test_serve_load_verify.py",
+    "tests/test_metal_paged_delivery.py",
+    "tests/test_paged_kv_delivery.py",
+    "tests/test_prefix_cache_delivery.py",
+    "tests/test_serve_load_delivery.py"
   ],
   "required_directories": [
     "days",
