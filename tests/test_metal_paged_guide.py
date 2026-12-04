@@ -283,7 +283,7 @@ def test_the_guide_keeps_the_evidence_boundary_and_the_learner_work_honest():
         "this lab does not run vLLM",
         "Ajay must still install vLLM and serve a 1B model locally with it.",
         "It cannot prove that a timing was observed or that a GPU ran.",
-        "This branch adds no CI job.",
+        "Ajay must still read the first log of that job.",
     ):
         assert phrase in text
     assert MEASUREMENT_BOUNDARY["vllm_executed"] is False

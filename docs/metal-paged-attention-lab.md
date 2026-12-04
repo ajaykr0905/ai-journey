@@ -586,9 +586,10 @@ result. The report is there to be verified on a Linux host without torch,
 not to show speed.
 
 The tests do not depend on the operating system of the host. Each test that
-needs MPS skips where MPS is not available. This branch adds no CI job. Ajay
-must still add a CI job that runs these tests with CPU-only torch, and he
-must still read its first log.
+needs MPS skips where MPS is not available. The CI job
+`metal-paged-contracts` runs the tests with CPU-only torch. It requires the
+installed `run` command to exit 3 and write no report, and it verifies the
+recorded report. Ajay must still read the first log of that job.
 
 ## Work that Ajay must still do
 
@@ -598,7 +599,6 @@ must still read its first log.
 - Ajay must still check the three declared numbers against the SOSP paper
   and the talks.
 - Ajay must still install vLLM and serve a 1B model locally with it.
-- Ajay must still add a CI job for the `metal_paged` tests and read its first
-  log.
+- Ajay must still read the first log of the CI job `metal-paged-contracts`.
 - Ajay must still compare P1 with the vLLM kernel. That comparison needs a
   host with an NVIDIA GPU.

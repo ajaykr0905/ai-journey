@@ -367,6 +367,11 @@ pass on a Linux host too. No test depends on the platform name or the macOS
 version of the host. The MPS tests of the engine and the bench run only where
 torch reports MPS.
 
+The CI job `serve-load-contracts` runs the tests on a Linux runner with
+CPU-only torch. Then the installed `run` serves one tiny mix on the CPU for
+correctness only, and the installed `verify` checks that report and the
+recorded report.
+
 ## The honest boundary
 
 - The model is small and untrained, so its tokens are not text.

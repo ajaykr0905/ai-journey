@@ -444,6 +444,9 @@ seal the report again and check that the verifier names that field. One test
 plants a bug in the release order of the lab. Each run still reads cold-run
 KV, but the verifier names the first step of the example that changes.
 
+The CI job `prefix-cache-cpu` runs the tests of this lab and of the earlier
+prefix lab on a Linux runner with CPU-only torch.
+
 ## Differences from vLLM
 
 The lab follows the design page. The vLLM source at commit 155488d8 is

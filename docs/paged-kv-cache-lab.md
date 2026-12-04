@@ -407,6 +407,11 @@ the copy-on-write writes a report that the verifier refuses at the examples.
 The seal detects drift. It is not a signature, and it proves nothing about
 vLLM or a GPU.
 
+The CI job `paged-kv-contracts` runs the tests with NumPy and without torch,
+and it fails when a test skips. Then the installed command replays Figure 8,
+runs one length set, and builds and verifies the report of the pinned
+config.
+
 ## Limits of this model
 
 - No vLLM server, PagedAttention kernel, CUDA call or NVIDIA GPU took part.

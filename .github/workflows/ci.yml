@@ -2593,3 +2593,179 @@ jobs:
             ${{ runner.temp }}/fsdp-evidence/
             ${{ runner.temp }}/fsdp-dist/
           if-no-files-found: warn
+  paged-kv-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install Day 86 paged KV lab contract tools and NumPy, without torch
+        run: |
+          python -m pip install "numpy>=1.24,<2"
+          python -m pip install -e . --no-deps
+          python -m pip install ruff==0.6.9 pytest==9.0.2 build==1.2.2.post1
+      - name: Check the block manager, the scheduler, the waste model and the verifier with NumPy only and no skip
+        run: |
+          ruff check src/ai_journey/paged_kv_*.py tests/test_paged_kv_*.py
+          ruff format --check src/ai_journey/paged_kv_*.py tests/test_paged_kv_*.py
+          python -m compileall -q src/ai_journey/paged_kv_*.py tests/test_paged_kv_*.py
+          python -c 'import importlib.util; found = [name for name in ("torch", "matplotlib", "triton") if importlib.util.find_spec(name) is not None]; assert not found, found'
+          mkdir -p "$RUNNER_TEMP/paged-kv-evidence"
+          python -m pytest -q -rs --junitxml="$RUNNER_TEMP/paged-kv-evidence/pytest.xml" tests/test_paged_kv_*.py
+          python -c 'import sys, xml.etree.ElementTree as tree; suite = tree.parse(sys.argv[1]).getroot()[0]; assert suite.get("skipped") == "0", suite.attrib' "$RUNNER_TEMP/paged-kv-evidence/pytest.xml"
+      - name: Build and install isolated Day 86 paged KV lab wheel
+        run: |
+          python -m build --wheel --outdir "$RUNNER_TEMP/paged-kv-dist"
+          python -m pip install --no-deps --target "$RUNNER_TEMP/paged-kv-installed" "$RUNNER_TEMP"/paged-kv-dist/*.whl
+      - name: Replay figure 8, run one length set, and build and verify a fresh report with the installed command
+        working-directory: ${{ runner.temp }}
+        env:
+          PYTHONPATH: ${{ runner.temp }}/paged-kv-installed
+        run: |
+          export PATH="$RUNNER_TEMP/paged-kv-installed/bin:$PATH"
+          python -c 'import ai_journey, os; assert ai_journey.__file__.startswith(os.environ["RUNNER_TEMP"] + "/paged-kv-installed/")'
+          ai-journey-paged-kv simulate --example figure-8 > "$RUNNER_TEMP/paged-kv-evidence/simulate-figure-8.txt"
+          cat "$RUNNER_TEMP/paged-kv-evidence/simulate-figure-8.txt"
+          grep -Fx 'block 7 refcount=2 words="Four score and seven"' "$RUNNER_TEMP/paged-kv-evidence/simulate-figure-8.txt"
+          grep -Fx "sharing used_blocks=3 unshared_blocks=4" "$RUNNER_TEMP/paged-kv-evidence/simulate-figure-8.txt"
+          ai-journey-paged-kv simulate --set sharegpt-synthetic --requests 96 --mode swap --config "$GITHUB_WORKSPACE/config/day-86-paged-kv.json" > "$RUNNER_TEMP/paged-kv-evidence/simulate-sharegpt-swap.txt"
+          tail -n 2 "$RUNNER_TEMP/paged-kv-evidence/simulate-sharegpt-swap.txt"
+          grep -Fx "summary steps=1177 verified=96/96 admissions=96 swap_outs=75 swap_ins=75 recomputes=0 swapped_out_blocks=1296 recomputed_tokens=0 copies=0 peak_gpu_blocks=983 peak_cpu_blocks=461 slot_utilization=0.981512" "$RUNNER_TEMP/paged-kv-evidence/simulate-sharegpt-swap.txt"
+          ai-journey-paged-kv waste --config "$GITHUB_WORKSPACE/config/day-86-paged-kv.json" --output "$RUNNER_TEMP/paged-kv-evidence/paged-kv.json" > "$RUNNER_TEMP/paged-kv-evidence/waste.txt"
+          tail -n 2 "$RUNNER_TEMP/paged-kv-evidence/waste.txt"
+          grep -Fx "paged_kv_report=886ac51944aacc8de3eff5d6d2714556ee073b985643cc56cb231ac2841b1814 config=day-86-paged-kv examples=6 example_steps=79 runs=4 verified_sequences=1216/1216 preemptions=532 waste_rows=16 model=declared measured=false vllm=false paged_attention_kernel=false gpu=false cuda=false timed=false" "$RUNNER_TEMP/paged-kv-evidence/waste.txt"
+          ai-journey-paged-kv verify --report "$RUNNER_TEMP/paged-kv-evidence/paged-kv.json" --config "$GITHUB_WORKSPACE/config/day-86-paged-kv.json"
+      - name: Retain the simulations, the report, the test results and the package
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: paged-kv-contracts-evidence
+          path: |
+            ${{ runner.temp }}/paged-kv-evidence/
+            ${{ runner.temp }}/paged-kv-dist/
+          if-no-files-found: warn
+  metal-paged-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install Day 86 paged attention lab contract tools and CPU-only PyTorch
+        run: |
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install "numpy>=1.24,<2"
+          python -m pip install -e . --no-deps
+          python -m pip install ruff==0.6.9 pytest==9.0.2 build==1.2.2.post1
+      - name: Check the paged attention contracts without an Apple GPU
+        run: |
+          ruff check src/ai_journey/metal_paged_*.py tests/test_metal_paged_*.py
+          ruff format --check src/ai_journey/metal_paged_*.py tests/test_metal_paged_*.py
+          python -m compileall -q src/ai_journey/metal_paged_*.py tests/test_metal_paged_*.py
+          python -m pytest -q -rs tests/test_metal_paged_*.py
+      - name: Build and install isolated Day 86 paged attention lab wheel
+        run: |
+          python -m build --wheel --outdir "$RUNNER_TEMP/metal-paged-dist"
+          python -m pip install --no-deps --target "$RUNNER_TEMP/metal-paged-installed" "$RUNNER_TEMP"/metal-paged-dist/*.whl
+          mkdir -p "$RUNNER_TEMP/metal-paged-evidence"
+      - name: Check that the installed Apple GPU command stops where MPS is not available
+        working-directory: ${{ runner.temp }}
+        env:
+          PYTHONPATH: ${{ runner.temp }}/metal-paged-installed
+        run: |
+          export PATH="$RUNNER_TEMP/metal-paged-installed/bin:$PATH"
+          python -c 'import ai_journey, os; assert ai_journey.__file__.startswith(os.environ["RUNNER_TEMP"] + "/metal-paged-installed/")'
+          python -c 'import torch; assert not torch.backends.mps.is_available()'
+          python -c 'import os, sys; sys.path.insert(0, os.environ["GITHUB_WORKSPACE"] + "/tests"); from test_gpu_ceiling_recorded import RECORDED_REPORT_JSON; open(sys.argv[1], "w", encoding="ascii").write(RECORDED_REPORT_JSON + "\n")' "$RUNNER_TEMP/metal-paged-evidence/recorded-gpu-ceilings.json"
+          status=0
+          ai-journey-metal-paged run --config "$GITHUB_WORKSPACE/config/day-86-metal-paged.json" --ceilings "$RUNNER_TEMP/metal-paged-evidence/recorded-gpu-ceilings.json" --output "$RUNNER_TEMP/metal-paged-evidence/metal-paged.json" 2> "$RUNNER_TEMP/metal-paged-evidence/metal-paged-unavailable.txt" || status=$?
+          cat "$RUNNER_TEMP/metal-paged-evidence/metal-paged-unavailable.txt"
+          test "$status" -eq 3
+          grep -F "metal-paged run unavailable: Metal kernels run only on macOS (unsupported_operating_system)" "$RUNNER_TEMP/metal-paged-evidence/metal-paged-unavailable.txt"
+          test ! -e "$RUNNER_TEMP/metal-paged-evidence/metal-paged.json"
+      - name: Verify the recorded Apple GPU report with the installed command
+        working-directory: ${{ runner.temp }}
+        env:
+          PYTHONPATH: ${{ runner.temp }}/metal-paged-installed
+        run: |
+          export PATH="$RUNNER_TEMP/metal-paged-installed/bin:$PATH"
+          python -c 'import os, sys; sys.path.insert(0, os.environ["GITHUB_WORKSPACE"] + "/tests"); from test_metal_paged_recorded import RECORDED_REPORT_JSON; open(sys.argv[1], "w", encoding="ascii").write(RECORDED_REPORT_JSON + "\n")' "$RUNNER_TEMP/metal-paged-evidence/recorded-metal-paged.json"
+          python -c 'import json, os, sys; sys.path.insert(0, os.environ["GITHUB_WORKSPACE"] + "/tests"); from test_metal_paged_recorded import RECORDED_CONFIG; open(sys.argv[1], "w", encoding="ascii").write(json.dumps(RECORDED_CONFIG) + "\n")' "$RUNNER_TEMP/metal-paged-evidence/recorded-metal-paged-config.json"
+          ai-journey-metal-paged verify --report "$RUNNER_TEMP/metal-paged-evidence/recorded-metal-paged.json" --config "$RUNNER_TEMP/metal-paged-evidence/recorded-metal-paged-config.json"
+      - name: Retain the refused run, the recorded reports and the package
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: metal-paged-contracts-evidence
+          path: |
+            ${{ runner.temp }}/metal-paged-evidence/
+            ${{ runner.temp }}/metal-paged-dist/
+          if-no-files-found: warn
+  serve-load-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install Day 87 serving load test contract tools and CPU-only PyTorch
+        run: |
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install "numpy>=1.24,<2"
+          python -m pip install -e . --no-deps
+          python -m pip install ruff==0.6.9 pytest==9.0.2 build==1.2.2.post1
+      - name: Check the serving load test contracts on the CPU without MPS
+        run: |
+          ruff check src/ai_journey/serve_load_*.py tests/test_serve_load_*.py
+          ruff format --check src/ai_journey/serve_load_*.py tests/test_serve_load_*.py
+          python -m compileall -q src/ai_journey/serve_load_*.py tests/test_serve_load_*.py
+          python -c 'import torch; assert not torch.cuda.is_available(); assert not torch.backends.mps.is_available()'
+          mkdir -p "$RUNNER_TEMP/serve-load-evidence"
+          python -m pytest -q -rs --junitxml="$RUNNER_TEMP/serve-load-evidence/pytest.xml" tests/test_serve_load_*.py
+      - name: Build and install isolated Day 87 serving load test wheel
+        run: |
+          python -m build --wheel --outdir "$RUNNER_TEMP/serve-load-dist"
+          python -m pip install --no-deps --target "$RUNNER_TEMP/serve-load-installed" "$RUNNER_TEMP"/serve-load-dist/*.whl
+      - name: Run one tiny CPU load test for correctness only with the installed command
+        working-directory: ${{ runner.temp }}
+        env:
+          PYTHONPATH: ${{ runner.temp }}/serve-load-installed
+        run: |
+          export PATH="$RUNNER_TEMP/serve-load-installed/bin:$PATH"
+          python -c 'import ai_journey, os; assert ai_journey.__file__.startswith(os.environ["RUNNER_TEMP"] + "/serve-load-installed/")'
+          python -c 'import json, os, sys; sys.path.insert(0, os.environ["GITHUB_WORKSPACE"] + "/tests"); from test_serve_load_config import small_mapping; config = {**small_mapping(), "name": "day-87-serve-load-ci-correctness"}; open(sys.argv[1], "w", encoding="ascii").write(json.dumps(config) + "\n")' "$RUNNER_TEMP/serve-load-evidence/tiny-config.json"
+          ai-journey-serve-load run --config "$RUNNER_TEMP/serve-load-evidence/tiny-config.json" --output "$RUNNER_TEMP/serve-load-evidence/tiny-run.json" > "$RUNNER_TEMP/serve-load-evidence/tiny-run.txt"
+          tail -n 1 "$RUNNER_TEMP/serve-load-evidence/tiny-run.txt"
+          grep -E "^serve_load_measurement=[0-9a-f]{64} devices=cpu skipped=none timed_passes=9 checked_passes=12 mismatched_passes=0 scope=local_engine_this_host " "$RUNNER_TEMP/serve-load-evidence/tiny-run.txt"
+          ai-journey-serve-load verify --report "$RUNNER_TEMP/serve-load-evidence/tiny-run.json" --config "$RUNNER_TEMP/serve-load-evidence/tiny-config.json"
+      - name: Verify the recorded load-test report with the installed command
+        working-directory: ${{ runner.temp }}
+        env:
+          PYTHONPATH: ${{ runner.temp }}/serve-load-installed
+        run: |
+          export PATH="$RUNNER_TEMP/serve-load-installed/bin:$PATH"
+          python -c 'import os, sys; sys.path.insert(0, os.environ["GITHUB_WORKSPACE"] + "/tests"); from test_serve_load_recorded import RECORDED_REPORT_JSON; open(sys.argv[1], "w", encoding="ascii").write(RECORDED_REPORT_JSON + "\n")' "$RUNNER_TEMP/serve-load-evidence/recorded-serve-load.json"
+          python -c 'import json, os, sys; sys.path.insert(0, os.environ["GITHUB_WORKSPACE"] + "/tests"); from test_serve_load_recorded import recorded_config; open(sys.argv[1], "w", encoding="ascii").write(json.dumps(recorded_config().to_mapping()) + "\n")' "$RUNNER_TEMP/serve-load-evidence/recorded-serve-load-config.json"
+          ai-journey-serve-load verify --report "$RUNNER_TEMP/serve-load-evidence/recorded-serve-load.json" --config "$RUNNER_TEMP/serve-load-evidence/recorded-serve-load-config.json"
+      - name: Retain the correctness run, the recorded report, the test results and the package
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: serve-load-contracts-evidence
+          path: |
+            ${{ runner.temp }}/serve-load-evidence/
+            ${{ runner.temp }}/serve-load-dist/
+          if-no-files-found: warn
