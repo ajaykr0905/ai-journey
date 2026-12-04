@@ -23,16 +23,19 @@ from test_ddp_bucket_worker import tiny_check, tiny_config, tiny_sweep  # noqa: 
 
 
 def tiny_report(check=None, launches=None, **changes):
+    check = copy.deepcopy(tiny_check()) if check is None else check
+    # The check records torch.__version__, which is "2.15.0+cpu" on a CPU
+    # wheel, so the environment must name the same version as the check.
     arguments = {
         "load_before": [1.0, 2.0, 3.0],
         "load_after": [1.5, 2.0, 3.0],
-        "environment": host_environment("2.15.0"),
+        "environment": host_environment(check["torch_version"]),
         "measured": False,
         **changes,
     }
     return build_report(
         tiny_config(),
-        copy.deepcopy(tiny_check()) if check is None else check,
+        check,
         copy.deepcopy(tiny_sweep()) if launches is None else launches,
         **arguments,
     )
