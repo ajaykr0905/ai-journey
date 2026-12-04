@@ -101,6 +101,8 @@ ai-journey-triton-tc = "ai_journey.triton_tc_cli:main"
 ai-journey-metal-tc = "ai_journey.metal_tc_cli:main"
 ai-journey-collective = "ai_journey.collective_cli:main"
 ai-journey-gloo = "ai_journey.gloo_cli:main"
+ai-journey-ddp-bucket = "ai_journey.ddp_bucket_cli:main"
+ai-journey-fsdp = "ai_journey.fsdp_cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

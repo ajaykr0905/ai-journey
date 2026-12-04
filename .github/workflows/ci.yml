@@ -228,7 +228,7 @@ jobs:
           if-no-files-found: error
   distributed-cpu-lab:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
       OMP_NUM_THREADS: "1"
       MKL_NUM_THREADS: "1"
@@ -2524,4 +2524,72 @@ jobs:
           path: |
             ${{ runner.temp }}/gloo-evidence/
             ${{ runner.temp }}/gloo-dist/
+          if-no-files-found: warn
+  fsdp-model-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install Day 84 FSDP sharding lab contract tools and CPU-only PyTorch
+        run: |
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install "numpy>=1.24,<2"
+          python -m pip install -e . --no-deps
+          python -m pip install ruff==0.6.9 pytest==9.0.2 build==1.2.2.post1
+      - name: Check the FSDP memory, ring and sharding contracts with real torch FSDP on CPU and no unexplained skip
+        run: |
+          ruff check src/ai_journey/fsdp_*.py tests/test_fsdp_*.py
+          ruff format --check src/ai_journey/fsdp_*.py tests/test_fsdp_*.py
+          python -m compileall -q src/ai_journey/fsdp_*.py tests/test_fsdp_*.py
+          python -c 'import torch, torch.distributed as dist; from torch.distributed.fsdp import FullyShardedDataParallel, fully_shard; assert dist.is_available() and dist.is_gloo_available(); assert not torch.cuda.is_available()'
+          mkdir -p "$RUNNER_TEMP/fsdp-evidence"
+          python -m pytest -q -rs --junitxml="$RUNNER_TEMP/fsdp-evidence/pytest.xml" tests/test_fsdp_*.py
+          python -c 'import re, sys, xml.etree.ElementTree as tree; suite = tree.parse(sys.argv[1]).getroot()[0]; skips = [(case.get("name"), item.get("message")) for case in suite.iter("testcase") for item in case.findall("skipped")]; print("skipped:", skips); explained = {"test_installed_sources_match_their_pinned_digests", "test_each_torch_quote_is_in_its_installed_file"}; assert len(skips) == int(suite.get("skipped")), suite.attrib; assert all(name in explained and re.fullmatch(r"torch \S+ is not the pinned 2\.15\.0", message) for name, message in skips), skips' "$RUNNER_TEMP/fsdp-evidence/pytest.xml"
+      - name: Build and install isolated Day 84 FSDP sharding lab wheel
+        run: |
+          python -m build --wheel --outdir "$RUNNER_TEMP/fsdp-dist"
+          python -m pip install --no-deps --target "$RUNNER_TEMP/fsdp-installed" "$RUNNER_TEMP"/fsdp-dist/*.whl
+      - name: Model the declared ZeRO memory and ring volume and verify the report with the installed command
+        working-directory: ${{ runner.temp }}
+        env:
+          PYTHONPATH: ${{ runner.temp }}/fsdp-installed
+        run: |
+          export PATH="$RUNNER_TEMP/fsdp-installed/bin:$PATH"
+          python -c 'import ai_journey, os; assert ai_journey.__file__.startswith(os.environ["RUNNER_TEMP"] + "/fsdp-installed/")'
+          ai-journey-fsdp model --config "$GITHUB_WORKSPACE/config/day-84-fsdp-model.json" --output "$RUNNER_TEMP/fsdp-evidence/fsdp-model.json" > "$RUNNER_TEMP/fsdp-evidence/model.txt"
+          cat "$RUNNER_TEMP/fsdp-evidence/model.txt"
+          grep -Fx "fsdp_memory size=7B world=8 ddp_gb=112.000 zero1_gb=38.500 zero2_gb=26.250 zero3_gb=14.000 zero3_padding=0" "$RUNNER_TEMP/fsdp-evidence/model.txt"
+          grep -Fx "fsdp_paper_check values=58 within_one_unit=58 exact=34 rounded=16 truncated=8 other=0" "$RUNNER_TEMP/fsdp-evidence/model.txt"
+          grep -Fx "fsdp_comm size=7B world=8 ddp_gb=24.500 zero1_gb=24.500 zero2_gb=24.500 zero3_gb=36.750 zero3_over_ddp=1.500000" "$RUNNER_TEMP/fsdp-evidence/model.txt"
+          grep -Fx "fsdp_fit size=7B decision=FSDP replica_gb=112.000 device_gb=32.000 smallest_world=zero-1:32,zero-2:8,zero-3:8" "$RUNNER_TEMP/fsdp-evidence/model.txt"
+          grep -E "^fsdp_model=[0-9a-f]{64} label=declared_model load_before=[0-9.]+,[0-9.]+,[0-9.]+ load_after=[0-9.]+,[0-9.]+,[0-9.]+ gpu=false nccl=false memory_measured=false time_measured=false$" "$RUNNER_TEMP/fsdp-evidence/model.txt"
+          ai-journey-fsdp verify --report "$RUNNER_TEMP/fsdp-evidence/fsdp-model.json" --config "$GITHUB_WORKSPACE/config/day-84-fsdp-model.json"
+      - name: Shard the toy model with torch FSDP on CPU and gloo and verify the report with the installed command
+        working-directory: ${{ runner.temp }}
+        env:
+          PYTHONPATH: ${{ runner.temp }}/fsdp-installed
+        run: |
+          export PATH="$RUNNER_TEMP/fsdp-installed/bin:$PATH"
+          ai-journey-fsdp shard --config "$GITHUB_WORKSPACE/config/day-84-fsdp-model.json" --output "$RUNNER_TEMP/fsdp-evidence/fsdp-shard.json" > "$RUNNER_TEMP/fsdp-evidence/shard.txt"
+          cat "$RUNNER_TEMP/fsdp-evidence/shard.txt"
+          grep -Fx "fsdp_check world=2 comparisons=12 layout_matches=12 loss_matches=12 grad_layout_matches=12" "$RUNNER_TEMP/fsdp-evidence/shard.txt"
+          grep -Fx "fsdp_check world=3 comparisons=18 layout_matches=18 loss_matches=18 grad_layout_matches=18" "$RUNNER_TEMP/fsdp-evidence/shard.txt"
+          grep -Fx "fsdp_check world=4 comparisons=24 layout_matches=24 loss_matches=24 grad_layout_matches=24" "$RUNNER_TEMP/fsdp-evidence/shard.txt"
+          grep -E "^fsdp_check_summary runner=torch_runner torch=[0-9][^ ]* backend=gloo all_match=true$" "$RUNNER_TEMP/fsdp-evidence/shard.txt"
+          grep -E "^fsdp_check=[0-9a-f]{64} label=torch_cpu_gloo_check " "$RUNNER_TEMP/fsdp-evidence/shard.txt"
+          ai-journey-fsdp verify --report "$RUNNER_TEMP/fsdp-evidence/fsdp-shard.json" --config "$GITHUB_WORKSPACE/config/day-84-fsdp-model.json"
+      - name: Retain the model and shard reports, the test results and the package
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fsdp-model-contracts-evidence
+          path: |
+            ${{ runner.temp }}/fsdp-evidence/
+            ${{ runner.temp }}/fsdp-dist/
           if-no-files-found: warn

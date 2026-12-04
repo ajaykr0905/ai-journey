@@ -1,0 +1,423 @@
+{
+  "schema_version": 1,
+  "name": "day-84-fsdp-model",
+  "statement": "Every byte count, factor, rule and padding constant below is a declared input copied from the source that it names, read on 2026-11-28. A states text quotes its source without markup and writes the Greek letter as Psi. Three dots with a space on each side mark where a quote leaves out words of its source. No value is a measurement, and no GPU, CUDA or NCCL ran for this lab.",
+  "sources": {
+    "zero-paper": {
+      "title": "Rajbhandari, Rasley, Ruwase and He, ZeRO: Memory Optimizations Toward Training Trillion Parameter Models, arXiv:1910.02054, ar5iv HTML",
+      "url": "https://ar5iv.labs.arxiv.org/html/1910.02054",
+      "read_on": "2026-11-28"
+    },
+    "torch-overview": {
+      "title": "PyTorch Distributed Overview tutorial, Applying Parallelism To Scale Your Model",
+      "url": "https://docs.pytorch.org/tutorials/beginner/dist_overview.html",
+      "read_on": "2026-11-28"
+    },
+    "torch-rpc": {
+      "title": "PyTorch documentation, Distributed RPC Framework",
+      "url": "https://docs.pytorch.org/docs/stable/rpc.html",
+      "read_on": "2026-11-28"
+    },
+    "torch-ddp-note": {
+      "title": "PyTorch documentation, Distributed Data Parallel note, Internal Design",
+      "url": "https://docs.pytorch.org/docs/stable/notes/ddp.html",
+      "read_on": "2026-11-28"
+    },
+    "torch-flat-param": {
+      "title": "torch 2.15.0 source as installed on the lab host, FSDP1 FlatParameter",
+      "installed": {
+        "package": "torch",
+        "version": "2.15.0",
+        "path": "torch/distributed/fsdp/_flat_param.py",
+        "sha256": "8dc0c7dc9b90c4e089ee2490e18e624ab55716302946ca458cd787f4c7535519"
+      },
+      "read_on": "2026-11-28"
+    },
+    "torch-fsdp-api": {
+      "title": "torch 2.15.0 source as installed on the lab host, FSDP1 ShardingStrategy",
+      "installed": {
+        "package": "torch",
+        "version": "2.15.0",
+        "path": "torch/distributed/fsdp/api.py",
+        "sha256": "aa8cf52c1bec146e7023b11825d73f11eb10c277b7535393f3db22473a178247"
+      },
+      "read_on": "2026-11-28"
+    },
+    "torch-fsdp2-param": {
+      "title": "torch 2.15.0 source as installed on the lab host, FSDP2 FSDPParam",
+      "installed": {
+        "package": "torch",
+        "version": "2.15.0",
+        "path": "torch/distributed/fsdp/_fully_shard/_fsdp_param.py",
+        "sha256": "ba2c091403383dca06611329600c6b9f90e047c79f9d3610678722599bd333d8"
+      },
+      "read_on": "2026-11-28"
+    },
+    "torch-zero-optimizer": {
+      "title": "torch 2.15.0 source as installed on the lab host, ZeroRedundancyOptimizer",
+      "installed": {
+        "package": "torch",
+        "version": "2.15.0",
+        "path": "torch/distributed/optim/zero_redundancy_optimizer.py",
+        "sha256": "07d4712059ce2506d233335ce5fc87ebded6bcc3353361f518c430de8de24094"
+      },
+      "read_on": "2026-11-28"
+    },
+    "torch-ddp-source": {
+      "title": "torch 2.15.0 source as installed on the lab host, DistributedDataParallel",
+      "installed": {
+        "package": "torch",
+        "version": "2.15.0",
+        "path": "torch/nn/parallel/distributed.py",
+        "sha256": "ff36d22a7d8d76713c99b37393e6cb9876de01043a3d7255527e58a6bb89f30f"
+      },
+      "read_on": "2026-11-28"
+    }
+  },
+  "talks": [
+    {
+      "key": "pytorch-distributed-large-scale",
+      "title": "PyTorch Distributed: Towards Large Scale Training",
+      "status": "pending_learner"
+    },
+    {
+      "key": "too-big-to-train",
+      "title": "Too Big to Train: Large model training in PyTorch with Fully Sharded Data Parallel (SHARCNET HPC talk)",
+      "status": "pending_learner"
+    }
+  ],
+  "model_states": {
+    "parameters": {
+      "value": 2,
+      "status": "declared",
+      "source": "zero-paper",
+      "section": "3.1",
+      "states": "Mixed precision training of a model with Psi parameters using Adam requires enough memory to hold an fp16 copy of the parameters and the gradients, with memory requirements of 2Psi and 2Psi bytes respectively."
+    },
+    "gradients": {
+      "value": 2,
+      "status": "declared",
+      "source": "zero-paper",
+      "section": "3.1",
+      "states": "Mixed precision training of a model with Psi parameters using Adam requires enough memory to hold an fp16 copy of the parameters and the gradients, with memory requirements of 2Psi and 2Psi bytes respectively."
+    },
+    "optimizer_states": {
+      "value": 12,
+      "parts": {"fp32_parameters": 4, "momentum": 4, "variance": 4},
+      "status": "declared",
+      "source": "zero-paper",
+      "section": "3.1",
+      "states": "it needs to hold the optimizer states: an fp32 copy of the parameters, momentum and variance, with memory requirements of 4Psi, 4Psi, and 4Psi bytes, respectively. Let's use K to denote the memory multiplier of the optimizer states, i.e., the additional memory required to store them is KPsi bytes. Mixed-precision Adam has K=12."
+    },
+    "gigabyte_bytes": {
+      "value": 1000000000,
+      "status": "declared",
+      "source": "zero-paper",
+      "section": "3.1",
+      "states": "For a model such as GPT-2 with 1.5 Billion parameters, this leads to a memory requirement of at least 24 GB, which is significantly higher than the meager 3 GB of memory required to hold the fp16 parameters alone."
+    },
+    "scope": {
+      "value": "model_states_only",
+      "status": "declared",
+      "source": "zero-paper",
+      "section": "3",
+      "states": "Besides these model states, the rest of the memory is consumed by activations, temporary buffers and fragmented memory which we call residual states."
+    }
+  },
+  "strategies": [
+    {
+      "key": "ddp",
+      "zero_stage": 0,
+      "paper_name": "baseline DP",
+      "fsdp_strategy": "NO_SHARD",
+      "torch_api": "DistributedDataParallel, or FSDP1 with NO_SHARD",
+      "sharded": [],
+      "status": "declared",
+      "source": "torch-fsdp-api",
+      "section": "ShardingStrategy",
+      "states": "NO_SHARD: Parameters, gradients, and optimizer states are not sharded but instead replicated across ranks similar to PyTorch's DistributedDataParallel API."
+    },
+    {
+      "key": "zero-1",
+      "zero_stage": 1,
+      "paper_name": "Pos",
+      "fsdp_strategy": null,
+      "torch_api": "ZeroRedundancyOptimizer with DistributedDataParallel",
+      "sharded": ["optimizer_states"],
+      "status": "declared",
+      "source": "torch-zero-optimizer",
+      "section": "ZeroRedundancyOptimizer",
+      "states": "Wrap an arbitrary optim.Optimizer and shard its states across ranks in the group. ... ZeroRedundancyOptimizer can be used in conjunction with torch.nn.parallel.DistributedDataParallel to reduce per-rank peak memory consumption."
+    },
+    {
+      "key": "zero-2",
+      "zero_stage": 2,
+      "paper_name": "Pos+g",
+      "fsdp_strategy": "SHARD_GRAD_OP",
+      "torch_api": "FSDP1 with SHARD_GRAD_OP",
+      "sharded": ["gradients", "optimizer_states"],
+      "status": "declared",
+      "source": "torch-fsdp-api",
+      "section": "ShardingStrategy",
+      "states": "SHARD_GRAD_OP: Gradients and optimizer states are sharded during computation, and additionally, parameters are sharded outside computation. For the parameters, this strategy unshards before the forward, does not reshard them after the forward, and only reshards them after the backward computation."
+    },
+    {
+      "key": "zero-3",
+      "zero_stage": 3,
+      "paper_name": "Pos+g+p",
+      "fsdp_strategy": "FULL_SHARD",
+      "torch_api": "FSDP1 with FULL_SHARD, or FSDP2 fully_shard",
+      "sharded": ["parameters", "gradients", "optimizer_states"],
+      "status": "declared",
+      "source": "torch-fsdp-api",
+      "section": "ShardingStrategy",
+      "states": "FULL_SHARD: Parameters, gradients, and optimizer states are sharded. For the parameters, this strategy unshards (via all-gather) before the forward, reshards after the forward, unshards before the backward computation, and reshards after the backward computation."
+    }
+  ],
+  "model_sizes": [
+    {"label": "125M", "parameters": 125000000},
+    {"label": "1.3B", "parameters": 1300000000},
+    {"label": "7B", "parameters": 7000000000},
+    {"label": "70B", "parameters": 70000000000}
+  ],
+  "world_sizes": [8, 16, 32, 64, 128, 256, 512, 1024],
+  "paper_reference": {
+    "source": "zero-paper",
+    "figure_1": {
+      "parameters": 7500000000,
+      "world_size": 64,
+      "values": [
+        {
+          "strategy": "ddp",
+          "gigabytes": "120",
+          "section": "5.1",
+          "states": "As the concrete example depicted in Figure 1, a 7.5 B parameter model requires 31.4GB of memory using Pos with 64-way DP (Nd=64), while requiring 120 GB with standard DP."
+        },
+        {
+          "strategy": "zero-1",
+          "gigabytes": "31.4",
+          "section": "5.1",
+          "states": "As the concrete example depicted in Figure 1, a 7.5 B parameter model requires 31.4GB of memory using Pos with 64-way DP (Nd=64), while requiring 120 GB with standard DP."
+        },
+        {
+          "strategy": "zero-2",
+          "gigabytes": "16.6",
+          "section": "5.2",
+          "states": "As the example in Figure 1, a 7.5 B parameter model requires only 16.6 GB of memory using Pos+g with 64-way DP (Nd=64), while requiring 120 GB with standard DP."
+        },
+        {
+          "strategy": "zero-3",
+          "gigabytes": "1.9",
+          "section": "5.3",
+          "states": "As the example in Figure 1, a 7.5 B parameter model requires 1.9 GB of model-state memory using Pos+p+g with 64-way DP (Nd=64), while requiring 120 GB with standard DP."
+        }
+      ]
+    },
+    "table_1": {
+      "section": "Table 1",
+      "states": "Per-device memory consumption of different optimizations in ZeRO-DP as a function of DP degree.",
+      "models": [
+        {"label": "7.5B", "parameters": 7500000000},
+        {"label": "128B", "parameters": 128000000000},
+        {"label": "1T", "parameters": 1000000000000}
+      ],
+      "strategies": ["zero-1", "zero-2", "zero-3"],
+      "rows": [
+        {"world_size": 1, "gigabytes": [["120", "120", "120"], ["2048", "2048", "2048"], ["16000", "16000", "16000"]]},
+        {"world_size": 4, "gigabytes": [["52.5", "41.3", "30"], ["896", "704", "512"], ["7000", "5500", "4000"]]},
+        {"world_size": 16, "gigabytes": [["35.6", "21.6", "7.5"], ["608", "368", "128"], ["4750", "2875", "1000"]]},
+        {"world_size": 64, "gigabytes": [["31.4", "16.6", "1.88"], ["536", "284", "32"], ["4187", "2218", "250"]]},
+        {"world_size": 256, "gigabytes": [["30.4", "15.4", "0.47"], ["518", "263", "8"], ["4046", "2054", "62.5"]]},
+        {"world_size": 1024, "gigabytes": [["30.1", "15.1", "0.12"], ["513", "257", "2"], ["4011", "2013", "15.6"]]}
+      ]
+    }
+  },
+  "communication": {
+    "element_bytes": {
+      "value": 2,
+      "status": "declared",
+      "source": "zero-paper",
+      "section": "3.1",
+      "states": "During mixed-precision training, both the forward and backward propagation are performed using fp16 weights and activations."
+    },
+    "ring": {
+      "value": "reduce_scatter_plus_all_gather",
+      "status": "declared",
+      "source": "zero-paper",
+      "section": "7.1",
+      "states": "Both reduce-scatter and all-gather are implemented using a pipelined approach, that results in a total data movement of Psi elements (for a data with Psi elements) for each."
+    },
+    "paper_factors": [
+      {
+        "strategy": "ddp",
+        "value": 2,
+        "status": "declared",
+        "source": "zero-paper",
+        "section": "7.1",
+        "states": "Therefore, the standard DP incurs 2Psi data movement during each training step."
+      },
+      {
+        "strategy": "zero-1",
+        "value": 2,
+        "status": "declared",
+        "source": "zero-paper",
+        "section": "1",
+        "states": "Optimizer State Partitioning (Pos): 4x memory reduction, same communication volume as DP"
+      },
+      {
+        "strategy": "zero-2",
+        "value": 2,
+        "status": "declared",
+        "source": "zero-paper",
+        "section": "7.2.1",
+        "states": "So the total communication volume per training step is Psi+Psi=2Psi, exactly the same as the baseline DP."
+      },
+      {
+        "strategy": "zero-3",
+        "value": 3,
+        "status": "declared",
+        "source": "zero-paper",
+        "section": "7.2.2",
+        "states": "The total volume is therefore 3Psi which is 1.5x compared to the baseline."
+      }
+    ]
+  },
+  "sharding": {
+    "element_bytes": 4,
+    "value_denominator": 256,
+    "alignment_bytes": {
+      "value": 16,
+      "status": "declared",
+      "source": "torch-flat-param",
+      "section": "_get_aligned_numel and FlatParamHandle.__init__",
+      "states": "ALIGNMENT = 16  # bytes ... Only align addresses for use_orig_params=True (for now)"
+    },
+    "alignment_padding_value": {
+      "value": 42,
+      "status": "declared",
+      "source": "torch-flat-param",
+      "section": "module scope, _construct_padding_tensor, _init_flat_param_and_metadata",
+      "states": "_FLAT_PARAM_PADDING_VALUE = 42 ... Set the padding value as a magic number for debuggability ... Pad to be divisible by world size to avoid a copy for the post-backward reduce-scatter"
+    },
+    "shard_padding_value": {
+      "value": 0,
+      "status": "declared",
+      "source": "torch-flat-param",
+      "section": "_get_unpadded_shard and _get_shard",
+      "states": "torch.flatten(tensor).chunk(world_size) ... This rank gets an empty chunk fully padded with zeros since there are not enough chunks across ranks ... shard = F.pad(shard, [0, numel_to_pad])"
+    },
+    "per_parameter_padding_value": {
+      "value": 0,
+      "status": "declared",
+      "source": "torch-fsdp2-param",
+      "section": "_init_sharded_param",
+      "states": "chunks = _chunk_with_empty(param_data, shard_world_size, dim=shard_dim) ... padded_sharded_size = chunks[0].size()  # 0th always padded ... padded_sharded_param = param_data.new_zeros(padded_sharded_size)"
+    },
+    "layers": [
+      {"kind": "linear", "in_features": 5, "out_features": 3, "bias": true},
+      {"kind": "layer_norm", "size": 3},
+      {"kind": "linear", "in_features": 3, "out_features": 7, "bias": true}
+    ],
+    "input_rows": 2,
+    "cases": [
+      {"key": "fsdp1-full-shard", "api": "fsdp1", "strategy": "FULL_SHARD", "wrap": "root", "use_orig_params": false},
+      {"key": "fsdp1-shard-grad-op", "api": "fsdp1", "strategy": "SHARD_GRAD_OP", "wrap": "root", "use_orig_params": false},
+      {"key": "fsdp1-no-shard", "api": "fsdp1", "strategy": "NO_SHARD", "wrap": "root", "use_orig_params": false},
+      {"key": "fsdp1-per-layer", "api": "fsdp1", "strategy": "FULL_SHARD", "wrap": "per_layer", "use_orig_params": false},
+      {"key": "fsdp1-aligned", "api": "fsdp1", "strategy": "FULL_SHARD", "wrap": "root", "use_orig_params": true},
+      {"key": "fsdp2-per-parameter", "api": "fsdp2", "strategy": "FULL_SHARD", "wrap": "per_layer", "use_orig_params": null}
+    ],
+    "world_sizes": [2, 3, 4]
+  },
+  "fit": {
+    "device_memory": {
+      "value": 32000000000,
+      "label": "32GB V100",
+      "status": "declared",
+      "source": "zero-paper",
+      "section": "Table 1",
+      "states": "Bold-faced text are the combinations for which the model can fit into a cluster of 32GB V100 GPUs."
+    },
+    "rules": [
+      {
+        "approach": "DDP",
+        "status": "declared",
+        "source": "torch-overview",
+        "section": "Applying Parallelism To Scale Your Model",
+        "states": "Use DistributedDataParallel (DDP), if your model fits in a single GPU but you want to easily scale up training using multiple GPUs."
+      },
+      {
+        "approach": "FSDP",
+        "status": "declared",
+        "source": "torch-overview",
+        "section": "Applying Parallelism To Scale Your Model",
+        "states": "Use FullyShardedDataParallel (FSDP2) when your model cannot fit on one GPU."
+      },
+      {
+        "approach": "RPC",
+        "status": "declared",
+        "source": "torch-rpc",
+        "section": "Distributed RPC Framework",
+        "states": "The distributed RPC framework provides mechanisms for multi-machine model training through a set of primitives to allow for remote communication, and a higher-level API to automatically differentiate models split across several machines."
+      }
+    ],
+    "notes": [
+      {
+        "topic": "rpc_examples",
+        "status": "declared",
+        "source": "torch-rpc",
+        "section": "Basics",
+        "states": "This is especially helpful if the forward pass needs to span multiple machines when conducting, e.g., distributed model parallel training, parameter-server training, etc."
+      },
+      {
+        "topic": "rpc_status",
+        "status": "declared",
+        "source": "torch-rpc",
+        "section": "Distributed RPC Framework",
+        "states": "APIs in the RPC package are stable and in maintenance mode."
+      },
+      {
+        "topic": "gradient_bucketing",
+        "status": "declared",
+        "source": "torch-ddp-note",
+        "section": "Internal Design",
+        "states": "To improve communication efficiency, the Reducer organizes parameter gradients into buckets, and reduces one bucket at a time. ... Model parameters are allocated into buckets in (roughly) the reverse order of Model.parameters() from the given model."
+      },
+      {
+        "topic": "bucket_allreduce",
+        "status": "declared",
+        "source": "torch-ddp-note",
+        "section": "Internal Design",
+        "states": "When gradients in one bucket are all ready, the Reducer kicks off an asynchronous allreduce on that bucket to calculate mean of gradients across all processes."
+      },
+      {
+        "topic": "zero_optimizer_partition",
+        "status": "declared",
+        "source": "torch-zero-optimizer",
+        "section": "_partition_parameters",
+        "states": "Sort the parameters by size (largest first) ... Greedily add the parameter to rank with smallest size so far"
+      },
+      {
+        "topic": "zero_optimizer_sync",
+        "status": "declared",
+        "source": "torch-zero-optimizer",
+        "section": "ZeroRedundancyOptimizer",
+        "states": "After parameters are updated locally, each rank will broadcast its parameters to all other peers to keep all model replicas in the same state."
+      },
+      {
+        "topic": "ddp_initial_one_bucket",
+        "status": "declared",
+        "source": "torch-ddp-source",
+        "section": "compute_bucket_size_limits",
+        "states": "When static_graph or not finding unused params, disable initial bucketing by using maxsize (put all params in one bucket initially)"
+      },
+      {
+        "topic": "ddp_bucket_rebuild",
+        "status": "declared",
+        "source": "torch-ddp-source",
+        "section": "_ddp_init_helper",
+        "states": "Notice, here we only disable bucketing for the first iteration. After the first iteration, it's OK to rebuild buckets, because \"bucket rebuild\" bucketizes parameters based on its real execution order in backward graph."
+      }
+    ]
+  }
+}

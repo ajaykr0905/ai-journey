@@ -163,8 +163,9 @@ def test_the_gloo_job_follows_the_collective_job():
     )
 
     assert jobs.count(JOB) == 1
+    # The Day 83 gloo job was appended after the collective job. Later jobs
+    # follow it.
     assert jobs[jobs.index(JOB) - 1] == PREVIOUS
-    assert jobs[-1] == JOB
 
 
 def test_ci_gates_the_gloo_lab_with_cpu_only_torch_and_no_skip():
