@@ -226,6 +226,26 @@ def test_without_torch_verify_works_and_run_exits_3(tmp_path):
     assert not fresh.parent.exists()
 
 
+def test_run_exits_3_on_a_host_without_os_getloadavg(tmp_path):
+    # The run records the load around each pass, so it cannot run there.
+    config = write_config(tmp_path / "config.json")
+    output = tmp_path / "out" / "report.json"
+    code = (
+        "import os, sys; del os.getloadavg; "
+        "from ai_journey.spec_decode_cli import main; "
+        "raise SystemExit(main(sys.argv[1:]))"
+    )
+
+    stopped = run_isolated(
+        code, "run", "--config", str(config), "--output", str(output)
+    )
+
+    assert stopped.returncode == EXIT_UNAVAILABLE, stopped.stderr
+    assert "os.getloadavg" in stopped.stderr
+    assert "Traceback" not in stopped.stderr
+    assert not output.parent.exists()
+
+
 def test_verify_works_on_a_host_without_os_getloadavg(tmp_path):
     # Windows Python has no os.getloadavg, and verify never reads the load.
     _, config, output = synthetic_run(tmp_path)

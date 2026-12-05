@@ -57,8 +57,9 @@ The exit codes are:
   trace changes. So does a run whose reference lead is not above zero, a
   run past its budget and a run whose own report failed verification. In
   each case, `run` writes no report.
-- 3: this host cannot run torch, or the run requires MPS and MPS cannot run.
-  So `run` stopped before it wrote anything.
+- 3: this host cannot run torch or has no `os.getloadavg`, or the run
+  requires MPS and MPS cannot run. So `run` stopped before it wrote
+  anything.
 - 130: a SIGINT stopped the command. `run` wrote no report.
 
 `run` prints one line for each side and one line for each speedup. Its last

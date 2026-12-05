@@ -96,7 +96,8 @@ def test_the_guide_states_the_exit_codes_and_the_prefixes():
     for phrase in (
         "- 0: the command succeeded.",
         "- 1: the command read a report, but the report failed verification.",
-        "- 3: this host cannot run torch, or the run requires MPS and MPS cannot run.",
+        "- 3: this host cannot run torch or has no `os.getloadavg`, or the run "
+        "requires MPS and MPS cannot run.",
         "- 130: a SIGINT stopped the command.",
         "`spec_decode_measurement=`",
         "`spec_decode_synthetic_timing=`",

@@ -1,22 +1,24 @@
 """Run and verify the Day 88 speculative decoding lab on this host.
 
-``run`` checks that torch can run on the CPU here, refuses an output that
-it could not write, loads the config and picks the devices: the CPU, and
-MPS when the config declares it and torch reports it. ``--require-mps``
-makes MPS a runtime that the run needs. The run then decodes the seeded
-mix plain and with each drafter at each ``k``, checks every token against
-plain greedy decoding, verifies the sealed report and publishes it
-atomically. A runner injected through ``main`` yields a report printed and
-verified as synthetic timing. ``verify`` recomputes a report on the CPU,
-optionally against the config that it must come from, and never imports
-torch or calls ``os.getloadavg``.
+``run`` checks that torch can run on the CPU here and that the host has
+``os.getloadavg``, which records the load of every timed pass. It refuses
+an output that it could not write, loads the config and picks the devices:
+the CPU, and MPS when the config declares it and torch reports it.
+``--require-mps`` makes MPS a runtime that the run needs. The run then
+decodes the seeded mix plain and with each drafter at each ``k``, checks
+every token against plain greedy decoding, verifies the sealed report and
+publishes it atomically. A runner injected through ``main`` yields a
+report printed and verified as synthetic timing. ``verify`` recomputes a
+report on the CPU, optionally against the config that it must come from,
+and never imports torch or calls ``os.getloadavg``.
 
 Exit codes: 0 success; 1 a report was read but failed verification; 2
 usage errors, unreadable or invalid inputs, refused outputs, and runs that
 failed a token check, a trace check, the reference lead, the budget or the
-verification of their own report; 3 this host lacks torch, or MPS when the
-run requires it, so ``run`` stopped before it wrote anything; 130 a SIGINT
-stopped the command, and ``run`` wrote no report.
+verification of their own report; 3 this host lacks torch or
+``os.getloadavg``, or MPS when the run requires it, so ``run`` stopped
+before it wrote anything; 130 a SIGINT stopped the command, and ``run``
+wrote no report.
 """
 
 from __future__ import annotations
@@ -172,6 +174,12 @@ def main(
         reason = device_status("cpu", importer)
         if reason is not None:
             raise SpecDecodeUnavailableError(f"the CPU side cannot run: {reason}")
+        if not hasattr(os, "getloadavg"):
+            # The report helpers read os.getloadavg when they load, so an
+            # injected reader cannot replace it either.
+            raise SpecDecodeUnavailableError(
+                "this host has no os.getloadavg, so the run cannot record its load"
+            )
         _refuse_unusable_output(args.output, args.config)
         config = load_config(args.config)
         devices, skipped = select_devices(
