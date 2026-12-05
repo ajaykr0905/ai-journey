@@ -192,29 +192,32 @@ def test_a_model_row_uses_speculative_plan_with_the_measured_inputs():
     row = report["model"]["rows"][0]
     side = report["sides"][1]
     plain = report["sides"][0]
+    parts = report["speedups"][0]
     figures = side["acceptance"]["all"]
     plan = SpeculativePlan(2, figures["accepted_tokens"], figures["drafted_tokens"])
-    plain_steps = plain["acceptance"]["all"]["steps"] * 3
-    plain_ns = plain["totals"]["verify_ns"]
+    chosen = side["passes"][parts["median_repeat"]]["times"]
+    base = plain["passes"][parts["plain_median_repeat"]]["times"]
+    plain_ns = sum(draft + verify for _, draft, verify in base)
+    plain_steps = plain["acceptance"]["all"]["steps"]
     cost = Fraction(
-        side["totals"]["draft_ns"] * plain_steps,
-        figures["drafted_tokens"] * 3 * plain_ns,
+        sum(draft for _, draft, _ in chosen) * plain_steps,
+        figures["drafted_tokens"] * plain_ns,
+    )
+    step_cost = Fraction(
+        sum(draft + verify for _, draft, verify in chosen) * plain_steps,
+        figures["steps"] * plain_ns,
     )
 
     assert row["acceptance_rate"] == figures["acceptance_rate"] > 0
     assert row["iid_tokens_per_step"] == float(
         plan.expected_output_tokens_per_target_pass
     )
+    assert row["draft_cost_per_token"] == float(cost)
     assert row["textbook_speedup"] == float(
         plan.expected_output_tokens_per_target_pass / (1 + 2 * cost)
     )
-    assert row["measured_speedup"] == report["speedups"][0]["pooled_speedup"]
-    steps = figures["steps"] * 3
-    step_cost = Fraction(
-        (side["totals"]["draft_ns"] + side["totals"]["verify_ns"]) * plain_steps,
-        steps * plain_ns,
-    )
-    assert row["measured_step_cost"] == float(step_cost)
+    assert row["measured_step_cost"] == float(step_cost) == parts["step_cost"]
+    assert row["measured_speedup"] == parts["speedup"]
     reach = [
         SpeculativePlan(2, i, 1000).expected_output_tokens_per_target_pass >= step_cost
         for i in range(1, 1001)

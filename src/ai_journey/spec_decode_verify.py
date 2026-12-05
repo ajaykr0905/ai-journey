@@ -604,28 +604,48 @@ def _lookup_rows(config: SpecDecodeConfig, mix: list, outputs: list) -> list[dic
     return rows
 
 
-def _parts(plain: dict, side: dict, repeats: int) -> dict:
-    plain_steps = plain["acceptance"]["all"]["steps"] * repeats
-    plain_ns = plain["totals"]["draft_ns"] + plain["totals"]["verify_ns"]
-    steps = side["acceptance"]["all"]["steps"] * repeats
-    draft = Fraction(side["totals"]["draft_ns"] * plain_steps, steps * plain_ns)
-    verify = Fraction(side["totals"]["verify_ns"] * plain_steps, steps * plain_ns)
-    tokens = Fraction(plain_steps, steps)
+def _median(passes: list) -> dict:
+    """The pass at nearest rank 50 by decode time; a tie takes the earlier repeat."""
+
+    decode = [sum(t[1] + t[2] for t in item["times"]) for item in passes]
+    order = sorted(range(len(passes)), key=lambda index: (decode[index], index))
+    return passes[order[-(-len(order) // 2) - 1]]
+
+
+def _costs(plain: dict, side: dict) -> tuple[Fraction, Fraction, Fraction, int]:
+    """Draft and verify cost of a step, tokens per step, plain ns of one pass."""
+
+    base, chosen = _median(plain["passes"]), _median(side["passes"])
+    plain_ns = sum(t[1] + t[2] for t in base["times"])
+    plain_steps = plain["acceptance"]["all"]["steps"]
+    steps = side["acceptance"]["all"]["steps"]
+    draft = Fraction(sum(t[1] for t in chosen["times"]) * plain_steps)
+    verify = Fraction(sum(t[2] for t in chosen["times"]) * plain_steps)
+    return (
+        draft / (steps * plain_ns),
+        verify / (steps * plain_ns),
+        Fraction(plain_steps, steps),
+        plain_ns,
+    )
+
+
+def _parts(plain: dict, side: dict) -> dict:
+    draft, verify, tokens, plain_ns = _costs(plain, side)
+    plain_steps = plain["acceptance"]["all"]["steps"]
     return {
         "side": side["side"],
         "plain_side": plain["side"],
-        "speedup": _float(
-            plain["pass_decode"]["median_ns"], side["pass_decode"]["median_ns"]
-        ),
-        "e2e_speedup": _float(
-            plain["pass_e2e"]["median_ns"], side["pass_e2e"]["median_ns"]
-        ),
+        "plain_median_repeat": _median(plain["passes"])["repeat"],
+        "median_repeat": _median(side["passes"])["repeat"],
         "plain_step_ns": _float(plain_ns, plain_steps),
         "tokens_per_step": float(tokens),
         "draft_cost": float(draft),
         "verify_cost": float(verify),
         "step_cost": float(draft + verify),
-        "pooled_speedup": float(tokens / (draft + verify)),
+        "speedup": float(tokens / (draft + verify)),
+        "e2e_speedup": _float(
+            plain["pass_e2e"]["median_ns"], side["pass_e2e"]["median_ns"]
+        ),
     }
 
 
@@ -635,7 +655,7 @@ def _iid(k: int, p: Fraction) -> Fraction:
     return 1 + sum((p**i for i in range(1, k + 1)), start=Fraction(0))
 
 
-def _model_rows(sides: list[dict], parts: dict, repeats: int) -> list[dict]:
+def _model_rows(sides: list[dict], parts: dict) -> list[dict]:
     plain = {side["device"]: side for side in sides if side["drafter"] == "none"}
     rows = []
     for side in sides:
@@ -643,17 +663,10 @@ def _model_rows(sides: list[dict], parts: dict, repeats: int) -> list[dict]:
         drafted, accepted = figures["drafted_tokens"], figures["accepted_tokens"]
         if side["drafter"] != "draft-model" or drafted == 0:
             continue
-        base = plain[side["device"]]
         k = side["draft_tokens"]
-        plain_steps = base["acceptance"]["all"]["steps"] * repeats
-        plain_ns = base["totals"]["draft_ns"] + base["totals"]["verify_ns"]
-        steps = figures["steps"] * repeats
-        cost = Fraction(side["totals"]["draft_ns"] * plain_steps, drafted * repeats)
-        cost /= plain_ns
-        step_cost = Fraction(
-            (side["totals"]["draft_ns"] + side["totals"]["verify_ns"]) * plain_steps,
-            steps * plain_ns,
-        )
+        draft, verify, _, _ = _costs(plain[side["device"]], side)
+        cost = draft * figures["steps"] / drafted
+        step_cost = draft + verify
         expected = _iid(k, Fraction(accepted, drafted))
         reach = next(
             (
@@ -673,7 +686,7 @@ def _model_rows(sides: list[dict], parts: dict, repeats: int) -> list[dict]:
                 "draft_cost_per_token": float(cost),
                 "textbook_speedup": float(expected / (1 + k * cost)),
                 "measured_step_cost": parts[side["side"]]["step_cost"],
-                "measured_speedup": parts[side["side"]]["pooled_speedup"],
+                "measured_speedup": parts[side["side"]]["speedup"],
                 "break_even_acceptance": None if reach is None else reach / _GRID,
             }
         )
@@ -821,7 +834,7 @@ def verify_report(
     )
     plain = {side["device"]: side for side in sides if side["drafter"] == "none"}
     rebuilt_parts = [
-        _parts(plain[side["device"]], side, plan.repeats)
+        _parts(plain[side["device"]], side)
         for side in sides
         if side["drafter"] != "none"
     ]
@@ -839,7 +852,7 @@ def verify_report(
         and model["boundary"] == MODEL_BOUNDARY,
         "model fields do not match the schema",
     )
-    _same(model["rows"], _model_rows(sides, parts, plan.repeats), "model rows")
+    _same(model["rows"], _model_rows(sides, parts), "model rows")
     run = report["run"]
     limit = plan.max_runtime_seconds * _NS
     _require(

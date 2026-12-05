@@ -55,6 +55,7 @@ from .spec_decode_stats import (
     SPEEDUP_RULE,
     STATISTICS_RULE,
     acceptance,
+    median_parts,
     side_statistics,
     speedup_parts,
 )
@@ -111,7 +112,8 @@ MODEL_RULE = (
     "for each draft-model side: p = accepted / drafted tokens; "
     "iid_tokens_per_step = inference_speculative.SpeculativePlan(k, p)."
     "expected_output_tokens_per_target_pass, or 1 when p = 0; "
-    "draft_cost_per_token = draft_ns / drafted tokens / plain_step_ns; "
+    "draft_cost_per_token = draft_ns of the median pass / drafted tokens / "
+    "plain_step_ns of the median plain pass; "
     "textbook_speedup = iid_tokens_per_step / (1 + k * draft_cost_per_token), "
     "which assumes that a verify pass costs one plain step; "
     "break_even_acceptance = the smallest i / 1000 whose "
@@ -347,14 +349,14 @@ def _side_records(config: SpecDecodeConfig, result: BenchResult) -> list[dict]:
     return records
 
 
-def speedups(records: list[dict], repeats: int) -> list[dict[str, object]]:
+def speedups(records: list[dict]) -> list[dict[str, object]]:
     """The speedup parts of each speculative side over its plain side."""
 
     plain = {
         record["device"]: record for record in records if record["drafter"] == "none"
     }
     return [
-        speedup_parts(plain[record["device"]], record, repeats)
+        speedup_parts(plain[record["device"]], record)
         for record in records
         if record["drafter"] != "none"
     ]
@@ -378,11 +380,11 @@ def _plan_figures(
     )
 
 
-def model_rows(records: list[dict], parts: list[dict], repeats: int) -> list[dict]:
+def model_rows(records: list[dict], parts: list[dict]) -> list[dict]:
     """Set the SpeculativePlan model beside each measured draft-model side.
 
-    A side that drafted no token has no acceptance to model, so it has no
-    row.
+    The costs come from the median passes, as in the speedup parts. A side
+    that drafted no token has no acceptance to model, so it has no row.
     """
 
     plain = {
@@ -395,19 +397,12 @@ def model_rows(records: list[dict], parts: list[dict], repeats: int) -> list[dic
         drafted, accepted = figures["drafted_tokens"], figures["accepted_tokens"]
         if record["drafter"] != "draft-model" or drafted == 0:
             continue
-        reference = plain[record["device"]]
         k = record["draft_tokens"]
-        plain_steps = reference["acceptance"]["all"]["steps"] * repeats
-        plain_ns = reference["totals"]["draft_ns"] + reference["totals"]["verify_ns"]
-        steps = figures["steps"] * repeats
-        draft_cost = Fraction(
-            record["totals"]["draft_ns"] * plain_steps, drafted * repeats * plain_ns
-        )
-        step_cost = Fraction(
-            (record["totals"]["draft_ns"] + record["totals"]["verify_ns"])
-            * plain_steps,
-            steps * plain_ns,
-        )
+        exact = median_parts(plain[record["device"]], record)
+        # The draft cost of one draft token: the draft cost of a step times
+        # the steps, over the drafted tokens.
+        draft_cost = exact["draft_cost"] * figures["steps"] / drafted
+        step_cost = exact["draft_cost"] + exact["verify_cost"]
         expected, textbook = _plan_figures(k, accepted, drafted, draft_cost)
         grid = next(
             (
@@ -430,7 +425,7 @@ def model_rows(records: list[dict], parts: list[dict], repeats: int) -> list[dic
                 "draft_cost_per_token": float(draft_cost),
                 "textbook_speedup": float(textbook),
                 "measured_step_cost": by_side[record["side"]]["step_cost"],
-                "measured_speedup": by_side[record["side"]]["pooled_speedup"],
+                "measured_speedup": by_side[record["side"]]["speedup"],
                 "break_even_acceptance": None if grid is None else float(grid),
             }
         )
@@ -532,7 +527,7 @@ def build_report(
     if type(result.elapsed_ns) is not int or not 0 < result.elapsed_ns <= limit:
         raise SpecDecodeError("the run elapsed time must be within its budget")
     records = _side_records(config, result)
-    parts = speedups(records, config.load.repeats)
+    parts = speedups(records)
     return {
         "schema_version": REPORT_SCHEMA_VERSION,
         "kind": REPORT_KIND,
@@ -597,7 +592,7 @@ def build_report(
         "lookup_sources": lookup_sources(config, requests, reference),
         "model": {
             "boundary": MODEL_BOUNDARY,
-            "rows": model_rows(records, parts, config.load.repeats),
+            "rows": model_rows(records, parts),
         },
         "run": {"max_runtime_ns": limit, "elapsed_ns": result.elapsed_ns},
         "verification": verification_scope(),

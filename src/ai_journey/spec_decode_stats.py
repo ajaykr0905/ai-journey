@@ -20,11 +20,13 @@ step is a step with one or more drafts, the acceptance rate is accepted
 over drafted tokens, and the mean acceptance length is
 ``1 + accepted / verify steps``. vLLM also counts no step without drafts.
 
-The speedup parts explain a speedup with one exact identity. Over all
-timed passes, a plain step costs ``plain_step_ns``. A step of a side costs
+The speedup parts explain the median speedup with one exact identity.
+The median pass of a side is its nearest-rank median pass by decode time,
+so one slow pass cannot move it. In the median plain pass, a plain step
+costs ``plain_step_ns``. In the median pass of a side, a step costs
 ``draft_cost + verify_cost`` plain steps and returns ``tokens_per_step``
-tokens. Then ``pooled_speedup = tokens_per_step / step_cost``, which
-equals the plain decode time over the decode time of the side. Every
+tokens. Then ``speedup = tokens_per_step / step_cost``, which equals the
+median plain decode time over the median decode time of the side. Every
 float comes from an exact fraction, so a verifier with its own code gets
 the same bits. Nothing here imports torch.
 """
@@ -59,12 +61,14 @@ ACCEPTANCE_RULE = (
     "steps that accepted j drafts; lookup_hit_share = verify steps / steps"
 )
 SPEEDUP_RULE = (
-    "speedup = median decode_ns of the plain side / median decode_ns of the "
-    "side on the same device, and e2e_speedup the same with the pass sums of "
-    "e2e_ns; over all timed passes, plain_step_ns = plain decode_ns / plain "
-    "steps, draft_cost and verify_cost = draft_ns and verify_ns of the side / "
-    "(steps * plain_step_ns), step_cost = draft_cost + verify_cost and "
-    "pooled_speedup = tokens_per_step / step_cost"
+    "the median pass of a side is the pass at nearest rank 50 when its passes "
+    "are sorted by decode_ns, then by repeat; plain_step_ns = decode_ns of the "
+    "median plain pass / plain steps; draft_cost and verify_cost = draft_ns "
+    "and verify_ns of the median pass of the side / (steps * plain_step_ns); "
+    "step_cost = draft_cost + verify_cost; speedup = tokens_per_step / "
+    "step_cost, which equals the median plain decode_ns over the median "
+    "decode_ns of the side on the same device; e2e_speedup = the median pass "
+    "sum of e2e_ns of the plain side / that of the side"
 )
 
 
@@ -181,35 +185,65 @@ def side_statistics(
     }
 
 
-def speedup_parts(plain: dict, side: dict, passes: int) -> dict[str, object]:
-    """Explain the speedup of one speculative side over the plain side.
+def median_pass(passes: Sequence[Sequence[Sequence[int]]]) -> int:
+    """The index of the nearest-rank median pass by decode time.
 
-    ``plain`` and ``side`` are side records with their statistics and
-    acceptance; ``passes`` is the timed pass count of each.
+    Ties go to the earlier repeat, so the choice is a pure function of the
+    raw times.
     """
 
-    plain_steps = plain["acceptance"]["all"]["steps"] * passes
-    plain_ns = plain["totals"]["draft_ns"] + plain["totals"]["verify_ns"]
-    figures = side["acceptance"]["all"]
-    steps = figures["steps"] * passes
-    draft_ns, verify_ns = side["totals"]["draft_ns"], side["totals"]["verify_ns"]
+    _require(bool(passes), "a median pass needs at least one pass")
+    order = sorted(
+        range(len(passes)),
+        key=lambda index: (sum(d + v for _, d, v in passes[index]), index),
+    )
+    return order[(len(order) + 1) // 2 - 1]
+
+
+def median_parts(plain: dict, side: dict) -> dict[str, Fraction]:
+    """The exact parts of the median pass of ``side`` against plain decoding.
+
+    ``plain`` and ``side`` are side records with their raw passes and their
+    acceptance figures.
+    """
+
+    plain_passes = [item["times"] for item in plain["passes"]]
+    side_passes = [item["times"] for item in side["passes"]]
+    plain_times = plain_passes[median_pass(plain_passes)]
+    side_times = side_passes[median_pass(side_passes)]
+    plain_ns = sum(draft + verify for _, draft, verify in plain_times)
+    draft_ns = sum(draft for _, draft, _ in side_times)
+    verify_ns = sum(verify for _, _, verify in side_times)
+    plain_steps = plain["acceptance"]["all"]["steps"]
+    steps = side["acceptance"]["all"]["steps"]
     # A cost in plain steps: (ns / steps) / (plain_ns / plain_steps).
-    draft_cost = Fraction(draft_ns * plain_steps, steps * plain_ns)
-    verify_cost = Fraction(verify_ns * plain_steps, steps * plain_ns)
-    tokens_per_step = Fraction(plain_steps, steps)
+    return {
+        "plain_step_ns": Fraction(plain_ns, plain_steps),
+        "tokens_per_step": Fraction(plain_steps, steps),
+        "draft_cost": Fraction(draft_ns * plain_steps, steps * plain_ns),
+        "verify_cost": Fraction(verify_ns * plain_steps, steps * plain_ns),
+    }
+
+
+def speedup_parts(plain: dict, side: dict) -> dict[str, object]:
+    """Explain the median speedup of one speculative side over plain decoding."""
+
+    parts = median_parts(plain, side)
+    step_cost = parts["draft_cost"] + parts["verify_cost"]
+    plain_passes = [item["times"] for item in plain["passes"]]
+    side_passes = [item["times"] for item in side["passes"]]
     return {
         "side": side["side"],
         "plain_side": plain["side"],
-        "speedup": ratio(
-            plain["pass_decode"]["median_ns"], side["pass_decode"]["median_ns"]
-        ),
+        "plain_median_repeat": plain["passes"][median_pass(plain_passes)]["repeat"],
+        "median_repeat": side["passes"][median_pass(side_passes)]["repeat"],
+        "plain_step_ns": float(parts["plain_step_ns"]),
+        "tokens_per_step": float(parts["tokens_per_step"]),
+        "draft_cost": float(parts["draft_cost"]),
+        "verify_cost": float(parts["verify_cost"]),
+        "step_cost": float(step_cost),
+        "speedup": float(parts["tokens_per_step"] / step_cost),
         "e2e_speedup": ratio(
             plain["pass_e2e"]["median_ns"], side["pass_e2e"]["median_ns"]
         ),
-        "plain_step_ns": ratio(plain_ns, plain_steps),
-        "tokens_per_step": float(tokens_per_step),
-        "draft_cost": float(draft_cost),
-        "verify_cost": float(verify_cost),
-        "step_cost": float(draft_cost + verify_cost),
-        "pooled_speedup": float(tokens_per_step / (draft_cost + verify_cost)),
     }

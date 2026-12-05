@@ -8,6 +8,7 @@ from ai_journey.spec_decode_config import SpecDecodeError
 from ai_journey.spec_decode_mix import MixRequest
 from ai_journey.spec_decode_stats import (
     acceptance,
+    median_pass,
     ratio,
     request_times,
     side_statistics,
@@ -79,30 +80,60 @@ def test_a_trace_that_misses_an_output_token_fails():
         acceptance(REQUESTS, [((2,), (1,))], 2)
 
 
-def test_the_speedup_parts_multiply_back_to_the_pooled_speedup():
-    plain_passes = [[(100, 0, 400), (90, 0, 300)], [(100, 0, 420), (90, 0, 280)]]
-    side_passes = [[(100, 30, 250), (90, 20, 200)], [(100, 40, 260), (90, 10, 190)]]
-    plain = {
-        "side": "cpu-plain",
-        **side_statistics(REQUESTS, plain_passes),
-        "acceptance": acceptance(
-            REQUESTS, [((0,) * 4, (0,) * 4), ((0,) * 3, (0,) * 3)], 0
-        ),
-    }
-    side = {
-        "side": "cpu-ngram-k2",
-        **side_statistics(REQUESTS, side_passes),
-        "acceptance": acceptance(REQUESTS, [((2, 2), (1, 1)), ((2, 1), (0, 1))], 2),
+def record(name, passes, trace, k):
+    return {
+        "side": name,
+        **side_statistics(REQUESTS, passes),
+        "acceptance": acceptance(REQUESTS, trace, k),
+        "passes": [
+            {"repeat": repeat, "times": [list(t) for t in times]}
+            for repeat, times in enumerate(passes)
+        ],
     }
 
-    parts = speedup_parts(plain, side, 2)
 
-    plain_ns, side_ns = 1400, 1000
-    assert parts["pooled_speedup"] == float(Fraction(plain_ns, side_ns))
+PLAIN_TRACE = [((0,) * 4, (0,) * 4), ((0,) * 3, (0,) * 3)]
+SIDE_TRACE = [((2, 2), (1, 1)), ((2, 1), (0, 1))]
+
+
+def test_the_median_pass_is_the_nearest_rank_median_by_decode_time():
+    passes = [[(1, 0, 50)], [(1, 0, 10)], [(1, 0, 30)], [(1, 0, 30)]]
+
+    # Decode times 50, 10, 30, 30: rank 2 of 4 is the first 30, repeat 2.
+    assert median_pass(passes) == 2
+    assert median_pass(passes[:3]) == 2
+    assert median_pass([[(1, 0, 7)]]) == 0
+
+
+def test_the_speedup_parts_of_the_median_passes_multiply_back_to_the_speedup():
+    plain_passes = [
+        [(100, 0, 400), (90, 0, 300)],
+        [(100, 0, 420), (90, 0, 280)],
+        [(100, 0, 9000), (90, 0, 300)],
+    ]
+    side_passes = [
+        [(100, 30, 250), (90, 20, 200)],
+        [(100, 40, 260), (90, 10, 190)],
+        [(100, 35, 255), (90, 15, 195)],
+    ]
+    plain = record("cpu-plain", plain_passes, PLAIN_TRACE, 0)
+    side = record("cpu-ngram-k2", side_passes, SIDE_TRACE, 2)
+
+    parts = speedup_parts(plain, side)
+
+    # The slow third plain pass is not the median pass, so it moves nothing.
+    # Equal decode times sort by repeat, so rank 2 of 3 is repeat 1 twice.
+    assert parts["plain_median_repeat"] == 1
+    assert parts["median_repeat"] == 1
+    assert parts["plain_step_ns"] == 700 / 7
     assert parts["tokens_per_step"] == 7 / 4
-    assert parts["plain_step_ns"] == plain_ns / 14
-    assert parts["draft_cost"] == float(Fraction(100 * 14, 8 * plain_ns))
-    assert parts["verify_cost"] == float(Fraction(900 * 14, 8 * plain_ns))
-    assert parts["step_cost"] == float(Fraction(1000 * 14, 8 * plain_ns))
+    assert parts["draft_cost"] == float(Fraction(50 * 7, 4 * 700))
+    assert parts["verify_cost"] == float(Fraction(450 * 7, 4 * 700))
+    assert parts["step_cost"] == float(Fraction(500 * 7, 4 * 700))
     assert parts["speedup"] == ratio(700, 500)
-    assert parts["e2e_speedup"] == ratio(700 + 190, 500 + 190)
+    assert parts["speedup"] == ratio(
+        plain["pass_decode"]["median_ns"], side["pass_decode"]["median_ns"]
+    )
+    assert parts["e2e_speedup"] == ratio(
+        plain["pass_e2e"]["median_ns"], side["pass_e2e"]["median_ns"]
+    )
