@@ -66,6 +66,29 @@ line starts with `spec_decode_measurement=` and the SHA-256 of the report. A
 report from a stand-in runner or clock prints `spec_decode_synthetic_timing=`
 instead.
 
+### What the verifier rebuilds
+
+`verify` rebuilds each fact that the config, the reference outputs and the
+raw times fix. It uses code of its own, and it never runs a model. It
+compares each section with its rebuild as canonical JSON, so 1, 1.0 and true
+stay different values. It rebuilds the mix, the plain and n-gram traces, the
+acceptance figures, the lookup sources, every statistic, every speedup and
+every model row.
+
+The CPU that verifies cannot observe the run again. So `verify` tests these
+fields for form and bounds only:
+
+- the raw times of each pass
+- the reference outputs, which it also hashes
+- the accepted counts of each draft-model trace
+- the model digests, the reference lead and the token comparison of each
+  pass
+- the environment, the load averages and the elapsed times
+
+The report names the same fields in `verification.cannot_recompute`. A
+matching digest shows that the report agrees with itself. It cannot prove
+that a time came from a real clock.
+
 ## The algorithm, step by step
 
 The decode loop is `ai_journey.spec_decode_engine`. It reuses the Day 87

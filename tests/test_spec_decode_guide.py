@@ -18,7 +18,7 @@ from ai_journey import spec_decode_cli
 from ai_journey.spec_decode_config import load_config, parameter_count
 from ai_journey.spec_decode_mix import build_mix
 from ai_journey.spec_decode_ngram import VLLM_COMMIT, ngram_match
-from ai_journey.spec_decode_report import MEASUREMENT_BOUNDARY
+from ai_journey.spec_decode_report import CANNOT_RECOMPUTE, MEASUREMENT_BOUNDARY
 from test_spec_decode_recorded import RECORDED_REPORT_JSON, recorded_config
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -428,3 +428,19 @@ def test_verify_needs_neither_torch_nor_os_getloadavg(tmp_path):
         "`verify` never imports torch and never calls `os.getloadavg`, so it runs "
         "on a host without torch."
     ) in flat(guide())
+
+
+def words(text, count):
+    return [word.strip(",.:") for word in text.split()[:count]]
+
+
+def test_the_guide_names_each_field_that_the_verifier_cannot_recompute():
+    text = guide()
+    start = text.index("### What the verifier rebuilds")
+    section = text[start : text.index("\n## ", start)]
+    bullets = [line[2:] for line in section.splitlines() if line.startswith("- ")]
+
+    assert len(bullets) == len(CANNOT_RECOMPUTE)
+    for bullet, item in zip(bullets, CANNOT_RECOMPUTE):
+        assert words(bullet, 3) == words(item, 3)
+    assert "`verification.cannot_recompute`" in section
