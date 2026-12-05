@@ -73,6 +73,7 @@ class BlockSide:
         self.manager = KVCacheManager(cache_tokens // block_size, block_size)
         self._prompts: dict[str, Prompt] = {}
         self._life: dict[str, int] = {}
+        self.hits: dict[str, int] = {}
         self._resident = 0
         self.peak_cached = 0
 
@@ -107,6 +108,7 @@ class BlockSide:
 
     def admit(self, spec: RequestSpec) -> None:
         done = self.manager.admit(spec.request_id, self._prompt(spec))
+        self.hits[spec.request_id] = done.hit_tokens
         self._life[spec.request_id] = _blocks(spec.total_tokens, self.block_size)
         # An evicted block was a full cached free block; a hit adds no tokens.
         self._resident += done.computed_tokens - len(done.evicted) * self.block_size
@@ -165,6 +167,7 @@ class RadixSide:
         self.insert_rule = insert_rule
         self.manager = RadixCacheManager(cache_tokens, insert_rule)
         self._left: dict[str, int] = {}
+        self.hits: dict[str, int] = {}
 
     @property
     def label(self) -> str:
@@ -185,7 +188,8 @@ class RadixSide:
         return self._left[request_id]
 
     def admit(self, spec: RequestSpec) -> None:
-        self.manager.admit(spec.request_id, spec.prompt)
+        done = self.manager.admit(spec.request_id, spec.prompt)
+        self.hits[spec.request_id] = done.hit_tokens
         self._left[spec.request_id] = len(spec.output)
 
     def decode(self, request_id: str, token: int) -> None:
