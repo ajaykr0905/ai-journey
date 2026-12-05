@@ -26,6 +26,7 @@ from ai_journey.radix_serve_report import (
 )
 from ai_journey.radix_serve_workload import build_workloads
 from ai_journey.serve_load_bench import side_order
+from ai_journey.serve_load_engine import build_model
 from test_radix_serve_config import pinned_mapping, small_config
 from test_radix_serve_workload import answer
 
@@ -79,7 +80,7 @@ def synthetic_result(config, devices=("cpu",)):
         reference_outputs=tuple(workload.outputs for workload in workloads),
         reference_margins=tuple(0.25 for _ in workloads),
         model_sha256="0" * 64,
-        parameter_count=4242,
+        parameter_count=build_model(config.model).parameter_count,
         kv_bytes_per_token=per_token,
         slot_kv_bytes=tuple(
             side.batch_size * config.slot_tokens * per_token for side in sides
