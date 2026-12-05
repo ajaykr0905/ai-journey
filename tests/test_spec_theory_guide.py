@@ -337,6 +337,33 @@ def test_the_claims_in_the_text_match_the_report(built):
         assert round(Fraction(flops, context * plan["kv_bytes_per_token"])) == shown
     assert "At 256 tokens, that is 421 FLOP for each byte" in text
     assert "At 2048 tokens, it is 56 FLOP for each byte" in text
+    assert plan["context_tokens"] == 32768
+    assert "`ctx + k + 1` tokens fit the 32768-token context of the Day 61" in text
+    assert "| Target context | 32768 tokens | Day 61 plan |" in guide()
+    # One verdict rule for each choice and the plan point. At 2048 tokens,
+    # plain decoding fits more sequences than k = 1 does.
+    draft = report["cost"]["inputs"]["draft"]
+    budget = plan["kv_budget_bytes"]
+    plain = budget // (2049 * plan["kv_bytes_per_token"])
+    guess = (budget - draft["weight_bytes"]) // (
+        2050 * (plan["kv_bytes_per_token"] + draft["kv_bytes_per_token"])
+    )
+    assert (plain, guess) == (239, 185)
+    for words in (
+        "- `speculate`: the best `k` that fits pays.",
+        "- `decode`: a `k` fits, but no `k` that fits pays.",
+        "- `does-not-fit`: no `k` fits.",
+        "The Day 61 plan point uses the same rule for its `k = 4`.",
+        "plain decoding fits up to batch 239, but `k = 1` fits only up to batch 185",
+        'The column "First batch where it stops" counts only the verdict `decode`.',
+    ):
+        assert words in text
+    assert "In each `does-not-fit` row of these tables, the batch does not fit" in text
+    for row in report["cost"]["rows"]:
+        verdicts = [row["plan_point"]["verdict"]]
+        verdicts += [choice["verdict"] for choice in row["choices"]]
+        if "does-not-fit" in verdicts:
+            assert set(verdicts) == {"does-not-fit"} and not row["baseline_fits"]
     low = [row for row in report["cost"]["rows"] if row["context_tokens"] == 2048]
     assert (
         min(

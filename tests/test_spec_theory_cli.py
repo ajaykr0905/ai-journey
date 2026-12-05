@@ -21,8 +21,10 @@ CONFIG = ROOT / "config/day-88-spec-theory.json"
 LOADS = lambda: (1.0, 2.5, 3.25)  # noqa: E731
 REFERENCED = ("day-61-inference-plan.json", "day-82-triton-tc.json")
 # The seal of the report of the pinned config. The report has no host or time
-# field, so each host gives the same seal.
-PINNED_SHA256 = "bc3d7cda093671ade4bc6d1e4769bfb5bdf5d332f9495602c985e8f0e27d835e"
+# field, so each host gives the same seal. The cost rule names the context of
+# the Day 61 plan and the verdict rule, the cost inputs hold the context, and
+# three formula quotes hold the whole sentence of the paper.
+PINNED_SHA256 = "33107336763433169a254141b2bfe883f4739538961c2eb1e6cc7e2069e49f43"
 # A None entry in sys.modules makes every import of that name fail.
 BLOCKED = ("torch", "matplotlib", "triton")
 WITHOUT = """

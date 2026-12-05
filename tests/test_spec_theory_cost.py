@@ -24,6 +24,7 @@ from ai_journey.spec_theory_cost import (
     load_inputs,
     read_references,
     step_time,
+    summary_mapping,
     target_shape,
 )
 
@@ -180,6 +181,94 @@ def test_a_batch_that_does_not_fit_has_no_choice():
     assert 256 * 2049 * 131072 > INPUTS.plan.device_budget.kv_bytes
     assert all(choice.verdict == "does-not-fit" for choice in item.choices)
     assert all(choice.draft_tokens == 0 for choice in item.choices)
+
+
+def test_a_k_counts_only_when_its_tokens_fit_the_day_61_context():
+    # The Day 61 admission rule and the Day 87 model refuse a sequence that is
+    # longer than the 32768-token context of the plan.
+    limit = INPUTS.plan.context_tokens
+    assert limit == 32768
+
+    near = dataclasses.replace(
+        CONFIG.cost, context_tokens=(limit - 3, limit - 1), batch_sizes=(1,)
+    )
+    rows = cost_rows(build_inputs(near, REFERENCES))
+    assert [(item.device, item.context_tokens) for item in rows] == [
+        (device, context)
+        for device in ("a100-sxm4-80gb", "h100-sxm5-80gb")
+        for context in (limit - 3, limit - 1)
+    ]
+    for room, edge in (rows[:2], rows[2:]):
+        # At limit - 3 tokens, k = 2 fills the context: k = 4 is out.
+        assert room.baseline_fits is True
+        assert room.choice(Fraction(4, 5)).draft_tokens == 2
+        assert room.choice(Fraction(4, 5)).verdict == "speculate"
+        assert (room.plan.fits, room.plan.verdict) == (False, "does-not-fit")
+        # At limit - 1 tokens, the decode step fills the context: no k fits.
+        assert edge.baseline_fits is True
+        for choice in edge.choices:
+            assert (choice.draft_tokens, choice.fits, choice.verdict) == (
+                0,
+                False,
+                "does-not-fit",
+            )
+        assert (edge.plan.fits, edge.plan.verdict) == (False, "does-not-fit")
+
+    beyond = dataclasses.replace(CONFIG.cost, context_tokens=(limit,))
+    with pytest.raises(SpecTheoryError, match="32768-token context"):
+        build_inputs(beyond, REFERENCES)
+    assert inputs_mapping(INPUTS)["model_plan"]["context_tokens"] == limit
+
+
+def test_a_batch_with_no_room_for_a_guess_gets_does_not_fit_and_no_gain_stop():
+    # At 2048 tokens, plain decoding fits up to batch 239. The draft weights
+    # and the KV of both models let k = 1 fit only up to batch 185. A batch
+    # between them gets one verdict for each choice and for the plan point,
+    # and the summary does not count it as a stop of the gain.
+    budget = INPUTS.plan.device_budget.kv_bytes
+    assert 239 * 2049 * 131072 <= budget < 240 * 2049 * 131072
+    room = budget - 2 * 10**9
+    assert 185 * 2050 * (131072 + 32768) <= room < 186 * 2050 * (131072 + 32768)
+    spec = dataclasses.replace(
+        CONFIG.cost, context_tokens=(2048,), batch_sizes=(185, 186, 239, 240)
+    )
+    rows = cost_rows(build_inputs(spec, REFERENCES))
+
+    assert len(rows) == 8
+    for item in rows:
+        assert item.baseline_fits is (item.batch_size <= 239)
+        if item.batch_size == 185:
+            assert all(choice.verdict == "speculate" for choice in item.choices)
+            continue
+        for choice in item.choices:
+            assert (choice.draft_tokens, choice.fits, choice.verdict) == (
+                0,
+                False,
+                "does-not-fit",
+            )
+        assert (item.plan.fits, item.plan.verdict) == (False, "does-not-fit")
+    for entry in summary_mapping(rows, spec):
+        assert entry["largest_paying_batch"] == 185
+        assert entry["first_batch_where_it_stops"] is None
+        assert entry["first_batch_that_does_not_fit"] == 240
+
+
+def test_a_draft_slower_than_the_target_never_pays_and_does_not_stop_the_build():
+    # Theorem 3.8 holds for any c > 0. A draft with more weights than the
+    # target has c > 1 at a small batch, so no k pays there.
+    slow = dataclasses.replace(
+        CONFIG.cost, draft=DraftModel("slow-draft", 8 * 10**9, 16, 32, 8, 64)
+    )
+    rows = cost_rows(build_inputs(slow, REFERENCES))
+
+    slower = [item for item in rows if item.cost_ratio > 1]
+    assert slower and all(item.baseline_fits for item in slower)
+    for item in slower:
+        assert all(choice.verdict == "decode" for choice in item.choices)
+        assert item.plan.gain < 1 and item.plan.verdict == "decode"
+        assert item.plan.theorem_gain == walltime_gain(
+            4, Fraction(4, 5), item.cost_ratio
+        )
 
 
 def copy_configs(tmp_path):

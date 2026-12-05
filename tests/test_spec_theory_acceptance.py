@@ -53,6 +53,17 @@ def test_theorem_3_8_and_the_day_61_bound_agree_exactly():
     assert walltime_gain(1, Fraction(3, 4), Fraction(1, 10)) == Fraction(35, 22)
 
 
+def test_theorem_3_8_holds_for_a_draft_slower_than_the_target():
+    # Definition 3.7 puts no upper limit on c. With c > 1 no k pays, and the
+    # Day 61 bound still agrees with the closed form.
+    slow = Fraction(3, 2)
+
+    assert walltime_gain(1, Fraction(4, 5), slow) == Fraction(18, 25)
+    assert walltime_gain(4, Fraction(4, 5), slow) == Fraction(2101, 625) / 7
+    best = best_draft_tokens(Fraction(4, 5), slow)
+    assert (best.draft_tokens, best.gain, best.pays) == (0, 1, False)
+
+
 def test_a_drifting_day_61_sum_is_caught(monkeypatch):
     monkeypatch.setattr(
         SpeculativePlan,

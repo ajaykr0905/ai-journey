@@ -100,11 +100,15 @@ def tokens_per_step(k: int, alpha: Fraction) -> Fraction:
 
 
 def walltime_gain(k: int, alpha: Fraction, cost: Fraction) -> Fraction:
-    """S(k, alpha, c) from the Day 61 plan, checked against Theorem 3.8."""
+    """S(k, alpha, c) from the Day 61 plan, checked against Theorem 3.8.
+
+    Definition 3.7 puts no upper limit on c: a draft can be slower than the
+    target, and then c > 1 and no k pays.
+    """
 
     _draft_tokens(k, 0)
     alpha = _rate(alpha)
-    require(type(cost) is Fraction and 0 < cost <= 1, "c must be a Fraction in (0, 1]")
+    require(type(cost) is Fraction and cost > 0, "c must be a positive Fraction")
     closed = closed_form_tokens(k, alpha) / (k * cost + 1)
     if k == 0:
         return closed

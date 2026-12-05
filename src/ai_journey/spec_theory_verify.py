@@ -513,6 +513,8 @@ def _expected_cost(raw: Mapping, references: Mapping) -> dict[str, object]:
     )
     room = budget - small["n"] * width
     both = target["kv"] + small["kv"]
+    # A sequence never holds more tokens than the context of the plan.
+    limit = plan["context_tokens"]
     planned = plan["speculative"]
     plan_k = planned["draft_tokens"]
     plan_alpha = Fraction(
@@ -544,7 +546,9 @@ def _expected_cost(raw: Mapping, references: Mapping) -> dict[str, object]:
                 decode = _step(target, ctx, size, size, peak, bandwidth)
                 draft = _step(small, ctx, size, size, peak, bandwidth)
                 cost = draft[2] / decode[2]
-                baseline = size * (ctx + 1) * target["kv"] <= budget
+                baseline = (
+                    ctx + 1 <= limit and size * (ctx + 1) * target["kv"] <= budget
+                )
                 choices = []
                 for alpha in alphas:
                     if not baseline:
@@ -566,7 +570,7 @@ def _expected_cost(raw: Mapping, references: Mapping) -> dict[str, object]:
                     k = 0
                     while 1 / ((1 - alpha) * ((k + 1) * cost + 1)) > best_gain:
                         k += 1
-                        if size * (ctx + k + 1) * both > room:
+                        if ctx + k + 1 > limit or size * (ctx + k + 1) * both > room:
                             break
                         verify = _step(
                             target, ctx, size, size * (k + 1), peak, bandwidth
@@ -576,9 +580,10 @@ def _expected_cost(raw: Mapping, references: Mapping) -> dict[str, object]:
                             best_gain = gain
                             best = (k, gain, verify, _gain(k, alpha, cost))
                     if best is None:
-                        fits = size * (ctx + 2) * both <= room
+                        fits = ctx + 2 <= limit and size * (ctx + 2) * both <= room
+                        verdict = "decode" if fits else "does-not-fit"
                         choices.append(
-                            _choice(alpha, 0, 1, None, None, fits, "decode", decode[2])
+                            _choice(alpha, 0, 1, None, None, fits, verdict, decode[2])
                         )
                     else:
                         k, gain, verify, theorem = best
@@ -598,7 +603,10 @@ def _expected_cost(raw: Mapping, references: Mapping) -> dict[str, object]:
                 gain = _tokens(plan_k, plan_alpha) / (
                     plan_k * cost + verify[2] / decode[2]
                 )
-                fits = size * (ctx + plan_k + 1) * both <= room
+                fits = (
+                    ctx + plan_k + 1 <= limit
+                    and size * (ctx + plan_k + 1) * both <= room
+                )
                 if not (baseline and fits):
                     verdict = "does-not-fit"
                 else:
@@ -675,6 +683,7 @@ def _expected_cost(raw: Mapping, references: Mapping) -> dict[str, object]:
                 "kv_heads": plan["kv_heads"],
                 "head_dim": plan["head_dim"],
                 "bytes_per_element": width,
+                "context_tokens": limit,
                 "weight_bytes": target["n"] * width,
                 "kv_bytes_per_token": target["kv"],
                 "kv_budget_bytes": budget,

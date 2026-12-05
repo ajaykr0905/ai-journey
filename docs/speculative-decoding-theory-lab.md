@@ -446,6 +446,7 @@ source page.
 | Target parameters | 7e9, 2 bytes each | Day 61 plan |
 | Target shape | 32 layers, 32 query heads, 8 KV heads, head size 128 | Day 61 plan |
 | Target KV for each token | 131072 bytes | Day 61 plan |
+| Target context | 32768 tokens | Day 61 plan |
 | KV budget | 60 GiB of 80 GiB | Day 61 plan |
 | Speculative plan | k = 4, alpha = 4/5 | Day 61 plan |
 | A100 dense bf16 peak | 312 TFLOP/s | Day 82, a100-product |
@@ -490,10 +491,25 @@ A test checks this equality in every batch-1 row. A test also checks that the
 decode step at batch 16 and context 2048 equals the Day 87 decode step of the
 same cell. `v >= 1` always, so the search bound for the best `k` still holds.
 
-A `k` counts only when the KV of the target and of the draft fit. The model
+A `k` counts only when `ctx + k + 1` tokens fit the 32768-token context of the
+Day 61 plan. The KV of the target and of the draft must also fit. The model
 charges `D (ctx + k + 1)` tokens of both KV sizes against the Day 61 KV budget
-less the draft weights. A batch that does not fit without speculation gets
-the verdict `does-not-fit`.
+less the draft weights. The load stops when a grid context leaves no room
+for the new token of a decode step. The Day 87 model stops in the same way.
+
+For each `alpha`, the choice of `k` gets one verdict:
+
+- `speculate`: the best `k` that fits pays.
+- `decode`: a `k` fits, but no `k` that fits pays.
+- `does-not-fit`: no `k` fits.
+
+The Day 61 plan point uses the same rule for its `k = 4`. A batch that does
+not fit without speculation leaves no room for any `k`, so it gets
+`does-not-fit`. A batch can also fit without speculation but leave no room
+for one guess. At 2048 tokens, plain decoding fits up to batch 239, but
+`k = 1` fits only up to batch 185. Thus a batch from 186 to 239 also gets
+`does-not-fit`. This stop comes from the KV room, so it does not count as a
+stop of the gain.
 
 ### The cost tables
 
@@ -553,10 +569,14 @@ NVIDIA H100 SXM at a context of 2048 tokens:
 | 512 | 45.206 | memory | 10.854 | 0.240 | 0, 1.000 | 0, 1.000 | none | 1.715 | does-not-fit |
 | 1024 | 86.232 | memory | 21.110 | 0.245 | 0, 1.000 | 0, 1.000 | none | 1.698 | does-not-fit |
 
-In a row that does not fit, the plan column shows the arithmetic only. No
-memory holds that batch, with or without speculation.
+In each `does-not-fit` row of these tables, the batch does not fit even
+without speculation. The plan column then shows the arithmetic only.
 
 ### Where speculation stops paying
+
+The column "First batch where it stops" counts only the verdict `decode`.
+The column "First batch that does not fit" gives the first batch that does
+not fit even without speculation.
 
 | GPU | Context | alpha | Largest batch that pays | First batch where it stops | First compute-bound decode batch | First batch that does not fit |
 |---|---|---|---|---|---|---|

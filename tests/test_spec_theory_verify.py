@@ -289,6 +289,50 @@ def test_a_report_that_differs_only_from_a_rebuild_is_refused(sealed, monkeypatc
         verify_report(copy.deepcopy(sealed))
 
 
+def verified_cost(context_tokens, draft_parameters, batch_sizes=(1,)):
+    raw = copy.deepcopy(CONFIG.to_mapping())
+    raw["simulation"]["steps"] = 100
+    raw["cost"]["context_tokens"] = context_tokens
+    raw["cost"]["batch_sizes"] = list(batch_sizes)
+    raw["cost"]["draft"]["parameter_count"] = draft_parameters
+    config = parse_config(raw)
+    report = seal_report(build_report(config, REFERENCES))
+    assert verify_report(report) == config
+    return report["cost"]
+
+
+def test_the_verifier_applies_the_day_61_context_and_a_slow_draft_alone():
+    # Near the 32768-token context of the plan, both codes must stop the
+    # search at the same k, so the verifier accepts the report.
+    cost = verified_cost([256, 32765], 10**9)
+    short, near = cost["rows"][:2]
+    assert short["choices"][1]["best_draft_tokens"] == 5
+    assert near["choices"][1]["best_draft_tokens"] == 2
+    assert near["plan_point"]["verdict"] == "does-not-fit"
+    assert cost["inputs"]["model_plan"]["context_tokens"] == 32768
+
+    # A draft with more weights than the target has c > 1 at batch 1.
+    (slow, _) = verified_cost([256], 8 * 10**9)["rows"]
+    ratio = slow["draft_cost_ratio"]
+    assert ratio["numerator"] > ratio["denominator"]
+    assert [item["verdict"] for item in slow["choices"]] == ["decode", "decode"]
+    assert slow["plan_point"]["verdict"] == "decode"
+
+
+def test_the_verifier_gives_does_not_fit_where_no_k_fits_alone():
+    # At 2048 tokens, batch 239 fits plain decoding but no k. Both codes give
+    # each choice and the plan point does-not-fit, so no gain stop appears.
+    cost = verified_cost([2048], 10**9, (185, 239))
+    room, edge = cost["rows"][:2]
+    assert [item["verdict"] for item in room["choices"]] == ["speculate"] * 2
+    assert edge["baseline_fits"] is True
+    assert [item["verdict"] for item in edge["choices"]] == ["does-not-fit"] * 2
+    assert edge["plan_point"]["verdict"] == "does-not-fit"
+    assert [item["first_batch_where_it_stops"] for item in cost["summary"]] == [
+        None
+    ] * 4
+
+
 def test_the_verifier_catches_draws_from_another_stream(monkeypatch):
     # Another stream label still passes every bound of the build, but the
     # draws are not the documented ones, so the verifier names the first one.

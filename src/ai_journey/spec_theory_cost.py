@@ -22,21 +22,31 @@ context ``ctx`` takes the Day 87 decode-step time, from the Day 61 helpers:
     t = max(F / C, M / B).
 
 For a batch of D sequences, a decode step has rows = seqs = D. A verify step
-checks k + 1 tokens of each sequence, so rows = D (k + 1). It reads the weights and the KV cache once
-(Section 3.4), so M stays the same. With t_d for the decode step, t_q for
-one draft step and t_v for the verify step:
+checks k + 1 tokens of each sequence, so rows = D (k + 1). It reads the
+weights and the KV cache once (Section 3.4), so M stays the same. With t_d
+for the decode step, t_q for one draft step and t_v for the verify step:
 
     c = t_q / t_d,   v = t_v / t_d,   gain = E(k, alpha) / (k c + v).
 
 Theorem 3.8 is the case v = 1: the assumption of Section 3.3 that a target
 run on k + 1 tokens takes the time of a run on one token. While the verify
 step stays memory-bound, v stays near 1. Once the verify step turns
-compute-bound, v grows toward k + 1, and the gain falls.
+compute-bound, v grows toward k + 1, and the gain falls. A draft that is
+slower than the target gives c > 1, and then no k pays.
 
 v >= 1 always, so gain(k) < 1 / ((1 - alpha)(k c + 1)), and the best-k search
 of ``spec_theory_acceptance`` stops in the same way. A k counts only when
-the target and draft KV of D sequences of ctx + k + 1 tokens fit the Day 61
-KV budget less the draft weights.
+a sequence of ctx + k + 1 tokens fits the context of the Day 61 plan. The
+Day 61 admission rule and the Day 87 model use the same limit. The target
+and draft KV of D such sequences must also fit the Day 61 KV budget less the
+draft weights. A grid context ctx must leave room for the new token of a
+decode step, so ``build_inputs`` refuses a ctx + 1 above the plan context.
+
+Each choice of one alpha gets one verdict: ``speculate`` when the best k that
+fits pays, ``decode`` when a k fits but no k that fits pays, and
+``does-not-fit`` when no k fits. The Day 61 plan point uses the same rule for
+its one k. Thus a stop for KV room or context never counts as a stop of the
+gain, and ``baseline_fits`` tells whether plain decoding still fits.
 """
 
 from __future__ import annotations
@@ -79,8 +89,12 @@ RULE = (
     "seqs = D; draft step: the draft shape with rows = seqs = D; c = t_draft / "
     "t_decode; v = "
     "t_verify / t_decode; gain = E(k, alpha) / (k c + v), and Theorem 3.8 is "
-    "v = 1; a k counts only when D (ctx + k + 1) (b_target + b_draft) KV bytes "
-    "fit the Day 61 KV budget less the draft weight bytes"
+    "v = 1; a k counts only when ctx + k + 1 tokens fit the context of the "
+    "Day 61 plan and D (ctx + k + 1) (b_target + b_draft) KV bytes fit the "
+    "Day 61 KV budget less the draft weight bytes; each grid ctx needs ctx + 1 "
+    "tokens in that context; verdict for each alpha and for the Day 61 plan k: "
+    "speculate when the best k that fits has gain > 1, decode when a k fits but "
+    "none pays, does-not-fit when no k fits"
 )
 OMITTED = (
     "kernel launch overhead, which a small draft model pays at every step",
@@ -157,6 +171,13 @@ def build_inputs(spec: CostSpec, references: Mapping) -> CostInputs:
     except (TritonTcError, TypeError) as error:
         raise SpecTheoryError(f"invalid device config: {error}") from error
     require(plan.bytes_per_element == 2, "the model plan must store 2-byte values")
+    longest = spec.context_tokens[-1]
+    require(
+        longest + 1 <= plan.context_tokens,
+        f"a decode step at a context of {longest} tokens holds {longest + 1} "
+        f"tokens, more than the {plan.context_tokens}-token context of the "
+        "model plan",
+    )
     try:
         DeviceMemoryBudget(
             plan.total_device_bytes,
@@ -347,8 +368,12 @@ class CostRow:
         }
 
 
-def _fits(tokens: int, sequences: int, per_token: int, capacity: int) -> bool:
-    return sequences * tokens * per_token <= capacity
+def _fits(
+    tokens: int, sequences: int, per_token: int, capacity: int, context_limit: int
+) -> bool:
+    """Sequences of ``tokens`` tokens fit the plan context and the KV bytes."""
+
+    return tokens <= context_limit and sequences * tokens * per_token <= capacity
 
 
 def _evaluate(
@@ -374,6 +399,7 @@ def cost_rows(inputs: CostInputs) -> tuple[CostRow, ...]:
     capacity = plan.device_budget.kv_bytes
     spec_capacity = capacity - small.weight_bytes
     per_token = target.kv_bytes_per_token + small.kv_bytes_per_token
+    context_limit = plan.context_tokens
     planned = plan.speculative
     rows = []
     for device in inputs.devices.devices:
@@ -388,7 +414,13 @@ def cost_rows(inputs: CostInputs) -> tuple[CostRow, ...]:
                 draft = step_time(
                     small, context=context, sequences=size, tokens=1, **limits
                 )
-                baseline = _fits(context + 1, size, target.kv_bytes_per_token, capacity)
+                baseline = _fits(
+                    context + 1,
+                    size,
+                    target.kv_bytes_per_token,
+                    capacity,
+                    context_limit,
+                )
                 choices = []
                 for alpha in spec.alphas:
                     choices.append(
@@ -403,6 +435,7 @@ def cost_rows(inputs: CostInputs) -> tuple[CostRow, ...]:
                             size,
                             per_token,
                             spec_capacity,
+                            context_limit,
                         )
                     )
                 k = planned.draft_tokens
@@ -411,7 +444,9 @@ def cost_rows(inputs: CostInputs) -> tuple[CostRow, ...]:
                     target, context=context, sequences=size, tokens=k + 1, **limits
                 )
                 gain, theorem = _evaluate(k, rate, decode, draft, verify)
-                fits = _fits(context + k + 1, size, per_token, spec_capacity)
+                fits = _fits(
+                    context + k + 1, size, per_token, spec_capacity, context_limit
+                )
                 verdict = (
                     "does-not-fit"
                     if not (baseline and fits)
@@ -446,6 +481,7 @@ def _choose(
     size: int,
     per_token: int,
     capacity: int,
+    context_limit: int,
 ) -> Choice:
     """Search k = 1, 2, ... for the best gain among the k that fit."""
 
@@ -461,7 +497,7 @@ def _choose(
             break
         k += 1
         require(k <= MAX_SEARCH, "the best k search passed its cap")
-        if not _fits(context + k + 1, size, per_token, capacity):
+        if not _fits(context + k + 1, size, per_token, capacity, context_limit):
             break
         verify = step_time(
             target, context=context, sequences=size, tokens=k + 1, **limits
@@ -472,8 +508,10 @@ def _choose(
             best = Choice(alpha, k, gain, verify, theorem, True, "speculate")
     if best is not None:
         return best
-    fits = _fits(context + 2, size, per_token, capacity)
-    return Choice(alpha, 0, Fraction(1), None, None, fits, "decode")
+    # k = 1 needs the least room, so no k fits when k = 1 does not fit.
+    fits = _fits(context + 2, size, per_token, capacity, context_limit)
+    verdict = "decode" if fits else "does-not-fit"
+    return Choice(alpha, 0, Fraction(1), None, None, fits, verdict)
 
 
 def device_mapping(device: Device, math_path: str) -> dict[str, object]:
@@ -506,6 +544,7 @@ def inputs_mapping(inputs: CostInputs) -> dict[str, object]:
             "kv_heads": plan.kv_heads,
             "head_dim": plan.head_dim,
             "bytes_per_element": plan.bytes_per_element,
+            "context_tokens": plan.context_tokens,
             "weight_bytes": target.weight_bytes,
             "kv_bytes_per_token": target.kv_bytes_per_token,
             "kv_budget_bytes": plan.device_budget.kv_bytes,
