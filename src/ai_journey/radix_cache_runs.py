@@ -235,7 +235,11 @@ def make_side(cache: str, cache_tokens: int) -> Side:
 
 @dataclass(frozen=True)
 class RunRecord:
-    """The counts of one workload on one side in one order, and its KV digest."""
+    """The counts of one workload on one side in one order, and its KV digest.
+
+    ``waits`` gives the wait of each request in steps. The mapping of a run
+    keeps only their largest and their total.
+    """
 
     workload: str
     cache: str
@@ -249,6 +253,7 @@ class RunRecord:
     max_wait_steps: int
     total_wait_steps: int
     kv_sha256: str
+    waits: Mapping[str, int]
 
     @property
     def hit_rate(self) -> Fraction:
@@ -343,6 +348,7 @@ def run_requests(
         max_wait_steps=max(waits.values()),
         total_wait_steps=sum(waits.values()),
         kv_sha256=content_digest([digests[spec.request_id] for spec in requests]),
+        waits=MappingProxyType(waits),
     )
 
 
