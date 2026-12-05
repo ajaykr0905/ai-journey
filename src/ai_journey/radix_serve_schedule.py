@@ -281,8 +281,11 @@ def plan_pass(
     while not loop.done:
         loop.begin()
         loop.end(workload.outputs, lambda slot, start, stop: stop - start)
+    inserted = evicted = 0
     if tree is not None:
         tree.check()
+        inserted, evicted = tree.inserted_tokens, tree.evicted_tokens
+        tree.clear()
     return PassPlan(
         workload=workload.name,
         mode=mode,
@@ -291,6 +294,6 @@ def plan_pass(
         hit_tokens=tuple(loop.hits),
         tick_prefill_tokens=tuple(loop.prefill_tokens),
         tick_cached_tokens=tuple(loop.cached_tokens),
-        inserted_tokens=0 if tree is None else tree.inserted_tokens,
-        evicted_tokens=0 if tree is None else tree.evicted_tokens,
+        inserted_tokens=inserted,
+        evicted_tokens=evicted,
     )

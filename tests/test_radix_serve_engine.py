@@ -6,12 +6,15 @@ MPS tests run only where torch reports an Apple GPU through MPS, and they
 need the shared timing lock.
 """
 
+import gc
+
 import pytest
 import torch
 
 from ai_journey.radix_serve_config import MODES, RadixServeError
 from ai_journey.radix_serve_engine import RadixSlotEngine, TensorPayloads, run_pass
 from ai_journey.radix_serve_schedule import plan_pass
+from ai_journey.radix_serve_tree import RadixTree
 from ai_journey.radix_serve_workload import build_workloads
 from ai_journey.serve_load_engine import (
     SlotEngine,
@@ -177,3 +180,19 @@ def test_the_mps_engine_returns_the_cpu_reference_tokens(small, mode):
         check_pass(run, workload, mode, 2, config.cache.capacity_tokens)
         assert len(run.device_bytes) == len(run.tick_ns) + 1
         assert all(type(value) is int and value > 0 for value in run.device_bytes)
+
+
+def test_a_pass_frees_its_tree_without_the_cyclic_collector(small):
+    config, model, workloads = small
+    engine = RadixSlotEngine(model, slots=2, slot_tokens=config.slot_tokens)
+    gc.collect()
+    gc.disable()
+    try:
+        run = run_pass(engine, workloads[0], "reuse-fcfs", config.cache.capacity_tokens)
+        alive = [item for item in gc.get_objects() if type(item) is RadixTree]
+        edges = [item for item in gc.get_objects() if type(item).__name__ == "_Node"]
+    finally:
+        gc.enable()
+
+    assert run.outputs == workloads[0].outputs
+    assert alive == [] and edges == []

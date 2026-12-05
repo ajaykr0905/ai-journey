@@ -21,7 +21,8 @@ The rules are exact, so the verifier can replay them with its own code:
   the least recently used leaf, and the tree removes exactly the excess.
 
 A cut or a split makes new payloads, so no payload holds the memory of
-evicted tokens. Nothing here imports torch.
+evicted tokens, and ``clear`` frees every payload at once. Nothing here
+imports torch.
 """
 
 from __future__ import annotations
@@ -250,6 +251,23 @@ class RadixTree:
                 self.cached_tokens -= excess
                 self.evicted_tokens += excess
                 self._push_leaf(node)
+
+    def clear(self) -> None:
+        """Drop every edge, so that no parent link keeps a payload alive.
+
+        Each edge points to its parent and its children, a cycle that only
+        the cyclic garbage collector could free. A pass clears its tree when
+        it ends, so its KV tensors free at once.
+        """
+
+        for node in self.nodes():
+            node.children = {}
+            node.parent = None
+            node.payload = None
+            node.live = False
+        self.root.children = {}
+        self._leaves = []
+        self.cached_tokens = 0
 
     def nodes(self) -> list[_Node]:
         """Every edge of the tree below the root, parents before children."""

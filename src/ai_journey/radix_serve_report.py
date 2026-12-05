@@ -88,7 +88,8 @@ PASS_RULE = (
     "prefill and the tree inserts, then copies the new tokens to host memory "
     "with Tensor.tolist(), which waits for the device; the clock reads "
     "time.perf_counter_ns() at the start of each pass and after each tick; "
-    "each pass starts with an empty tree"
+    "each pass starts with an empty tree, runs with gc.disable() as timeit "
+    "does, and frees its tree when it ends"
 )
 REFERENCE_RULE = (
     "serve_load_engine.reference_outputs: transformer_cache.generate_cached("

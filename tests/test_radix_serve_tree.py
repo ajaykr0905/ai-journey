@@ -220,3 +220,20 @@ def test_the_storage_bytes_follow_the_payloads():
 
     assert tree.storage_bytes() == tree.cached_tokens == 5
     assert RadixTree(8, LengthPayloads()).storage_bytes() == 0
+
+
+def test_clear_drops_every_edge_and_its_payload():
+    tree = RadixTree(16, TuplePayloads())
+    tree.insert((1, 2, 3), tokens_of((1, 2, 3)))
+    tree.insert((1, 2, 7, 7), tokens_of((1, 2, 7, 7)))
+    edges = tree.nodes()
+    assert len(edges) == 3
+
+    tree.clear()
+
+    assert tree.nodes() == [] and tree.cached_tokens == 0
+    for node in edges:
+        assert node.parent is None and node.payload is None
+        assert node.children == {} and not node.live
+    tree.check()
+    assert tree.match((1, 2, 3)).length == 0

@@ -213,8 +213,8 @@ def run_pass(
 
     With ``memory=True`` the pass also reads, after each tick, the bytes of
     every tree tensor and, on MPS, the bytes that the MPS allocator holds.
-    These reads lie outside the tick they follow, but inside the next one,
-    so only a pass that nobody times reads memory.
+    The clock restarts after these reads, but only a pass that nobody times
+    reads memory. The pass clears its tree when it ends.
     """
 
     if not isinstance(engine, RadixSlotEngine) or not isinstance(
@@ -275,15 +275,18 @@ def run_pass(
                 if reading is not None:
                     device_bytes.append(reading)
                 previous = clock()
+    evicted = 0
     if tree is not None:
         tree.check()
+        evicted = tree.evicted_tokens
+        tree.clear()
     return PassRun(
         tick_ns=tuple(durations),
         outputs=tuple(tuple(output) for output in outputs),
         admitted=tuple(tick.admitted for tick in loop.ticks),
         hit_tokens=tuple(loop.hits),
         tick_cached_tokens=tuple(loop.cached_tokens),
-        evicted_tokens=0 if tree is None else tree.evicted_tokens,
+        evicted_tokens=evicted,
         tree_bytes=tuple(tree_bytes),
         device_bytes=tuple(device_bytes),
     )

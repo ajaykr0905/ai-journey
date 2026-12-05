@@ -9,12 +9,15 @@ prompts. The smallest reference lead of each workload must be above zero,
 or the run stops before its first pass.
 
 Each side runs ``warmup`` untimed passes first, and the first of them also
-reads the memory of the tree after each tick. The timed passes then rotate
-over all sides, with the Day 87 rule ``serve_load_bench.side_order``. After
-the clock stops, each pass, warmup or timed, must return every output equal
-to the reference token for token, and its admissions, hits and tree counts
-must equal the plan of ``radix_serve_schedule.plan_pass``. Otherwise the run
-stops without a report. The run reads the load averages before and after
+reads the memory of the tree after each tick. Every pass runs with the
+cyclic garbage collector off, as ``timeit`` times, so a collection never
+falls inside a tick, and each pass frees its tree when it ends. The timed
+passes then rotate over all sides, with the Day 87 rule
+``serve_load_bench.side_order``. After the clock stops, each pass, warmup
+or timed, must return every output equal to the reference token for token,
+and its admissions, hits and tree counts must equal the plan of
+``radix_serve_schedule.plan_pass``. Otherwise the run stops without a
+report. The run reads the load averages before and after
 each timed pass, and it checks its budget between passes only. The weights
 must keep their digest to the end of the run on every device.
 
@@ -25,6 +28,7 @@ without torch or ``os.getloadavg``.
 
 from __future__ import annotations
 
+import gc
 import os
 import time
 from collections.abc import Callable
@@ -55,9 +59,10 @@ LOAD_RULE = (
     "read before and after the run and before and after each timed pass"
 )
 MEMORY_RULE = (
-    "the first warmup pass of each side reads, after each tick, the storage "
-    "bytes of every tree tensor (Tensor.untyped_storage().nbytes()) and, on "
-    "MPS, torch.mps.current_allocated_memory(), once before its first tick too"
+    "the first warmup pass of each side runs after gc.collect() and reads, "
+    "after each tick, the storage bytes of every tree tensor "
+    "(Tensor.untyped_storage().nbytes()) and, on MPS, "
+    "torch.mps.current_allocated_memory(), once before its first tick too"
 )
 
 
@@ -288,14 +293,20 @@ def run_bench(
             nonlocal checked, sequences
             side = sides[index]
             workload = by_name[side.workload]
-            run = engine.run_pass(
-                engines[(side.device, side.batch_size)],
-                workload,
-                side.mode,
-                capacity,
-                clock=clock,
-                memory=memory,
-            )
+            if memory:
+                gc.collect()
+            gc.disable()
+            try:
+                run = engine.run_pass(
+                    engines[(side.device, side.batch_size)],
+                    workload,
+                    side.mode,
+                    capacity,
+                    clock=clock,
+                    memory=memory,
+                )
+            finally:
+                gc.enable()
             if run.outputs != workload.outputs:
                 wrong = _first_mismatch(run.outputs, workload.outputs)
                 raise RadixServeError(

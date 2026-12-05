@@ -1,6 +1,7 @@
 """The bench warms each side up, rotates the timed passes and checks every token."""
 
 import dataclasses
+import gc
 from types import SimpleNamespace
 
 import pytest
@@ -177,3 +178,18 @@ def test_an_mps_run_reads_the_allocator_on_its_memory_pass():
         else:
             assert reading.device_bytes is None
     assert result.mismatched_sequences == 0
+
+
+def test_every_pass_runs_with_the_cyclic_collector_off(monkeypatch):
+    real = radix_serve_engine.run_pass
+    seen = []
+
+    def watched(*args, **kwargs):
+        seen.append(gc.isenabled())
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(radix_serve_engine, "run_pass", watched)
+    run_bench(small_config(), load_average=lambda: LOAD)
+
+    assert len(seen) == 24 * 4 and not any(seen)
+    assert gc.isenabled()
