@@ -29,7 +29,12 @@ from dataclasses import dataclass
 
 from .prefix_cache_workload import CacheGrid, RequestSpec, cold_kv_sha256
 from .radix_cache_runs import RunRecord, make_side, run_requests
-from .radix_cache_tree import INSERT_RULES, require, require_count
+from .radix_cache_tree import (
+    INSERT_RULES,
+    RadixCacheCheckError,
+    require,
+    require_count,
+)
 
 CASE_BLOCK_SIZE = 4
 
@@ -78,11 +83,11 @@ def compare_runs(grid: CacheGrid) -> tuple[RunRecord, ...]:
                     order="fcfs",
                     max_running=grid.max_running,
                 )
-                require(
-                    record.kv_sha256 == cold,
-                    f"{workload.name} on {cache} at {cache_tokens} tokens read KV "
-                    "that a run with no cache would not",
-                )
+                if record.kv_sha256 != cold:
+                    raise RadixCacheCheckError(
+                        f"{workload.name} on {cache} at {cache_tokens} tokens read "
+                        "KV that a run with no cache would not"
+                    )
                 runs.append(record)
     return tuple(runs)
 
@@ -180,7 +185,8 @@ def run_case(case: DifferenceCase) -> dict[str, object]:
             order="fcfs",
             max_running=case.max_running,
         )
-        require(record.kv_sha256 == cold, f"case {case.name} on {cache} broke KV")
+        if record.kv_sha256 != cold:
+            raise RadixCacheCheckError(f"case {case.name} on {cache} broke KV")
         sides.append(
             {
                 "cache": cache,

@@ -57,6 +57,10 @@ class RadixCacheError(PrefixCacheError):
     """Raised when a radix cache input or operation breaks the cache contract."""
 
 
+class RadixCacheCheckError(RadixCacheError):
+    """Raised when a simulated run reads KV that a run with no cache would not."""
+
+
 def require(condition: bool, message: str) -> None:
     if not condition:
         raise RadixCacheError(message)
