@@ -21,8 +21,8 @@ context ``ctx`` takes the Day 87 decode-step time, from the Day 61 helpers:
     F = 2 N rows + 4 L rows H d ctx,   M = N w + seqs ctx b,
     t = max(F / C, M / B).
 
-A decode step has rows = seqs = B. A verify step checks k + 1 tokens of each
-sequence, so rows = B (k + 1). It reads the weights and the KV cache once
+For a batch of D sequences, a decode step has rows = seqs = D. A verify step
+checks k + 1 tokens of each sequence, so rows = D (k + 1). It reads the weights and the KV cache once
 (Section 3.4), so M stays the same. With t_d for the decode step, t_q for
 one draft step and t_v for the verify step:
 
@@ -31,11 +31,11 @@ one draft step and t_v for the verify step:
 Theorem 3.8 is the case v = 1: the assumption of Section 3.3 that a target
 run on k + 1 tokens takes the time of a run on one token. While the verify
 step stays memory-bound, v stays near 1. Once the verify step turns
-compute-bound, v grows toward k + 1, and the gain falls below 1.
+compute-bound, v grows toward k + 1, and the gain falls.
 
 v >= 1 always, so gain(k) < 1 / ((1 - alpha)(k c + 1)), and the best-k search
 of ``spec_theory_acceptance`` stops in the same way. A k counts only when
-the target and draft KV of B sequences of ctx + k + 1 tokens fit the Day 61
+the target and draft KV of D sequences of ctx + k + 1 tokens fit the Day 61
 KV budget less the draft weights.
 """
 
@@ -75,10 +75,11 @@ RULE = (
     "t = max(F / C, M / B) with F = 2 N rows + 4 L rows H d ctx and "
     "M = N w + seqs ctx b, from inference_work.estimate_decode_step_work and "
     "estimate_decode_memory_traffic, as the Day 87 decode step; decode: rows = "
-    "seqs = B; verify of k + 1 tokens: rows = B (k + 1), seqs = B; draft step: "
-    "the draft shape with rows = seqs = B; c = t_draft / t_decode; v = "
+    "seqs = D for a batch of D; verify of k + 1 tokens: rows = D (k + 1), "
+    "seqs = D; draft step: the draft shape with rows = seqs = D; c = t_draft / "
+    "t_decode; v = "
     "t_verify / t_decode; gain = E(k, alpha) / (k c + v), and Theorem 3.8 is "
-    "v = 1; a k counts only when B (ctx + k + 1) (b_target + b_draft) KV bytes "
+    "v = 1; a k counts only when D (ctx + k + 1) (b_target + b_draft) KV bytes "
     "fit the Day 61 KV budget less the draft weight bytes"
 )
 OMITTED = (
