@@ -47,8 +47,8 @@ from .spec_decode_bench import (
     sides_of,
 )
 from .spec_decode_config import SpecDecodeConfig, SpecDecodeError, parameter_count
-from .spec_decode_mix import KINDS, MIX_RULE, build_mix, mix_sha256
-from .spec_decode_ngram import NGRAM_RULE
+from .spec_decode_mix import KINDS, MIX_RULE, MixRequest, build_mix, mix_sha256
+from .spec_decode_ngram import NGRAM_RULE, ngram_match
 from .spec_decode_stats import (
     ACCEPTANCE_RULE,
     METRIC_RULE,
@@ -79,7 +79,9 @@ ENGINE_RULE = (
 )
 STEP_RULE = (
     "a step drafts d = min(k, r - 1) tokens or fewer, r the tokens the request "
-    "still needs; one extend pass of the target runs the last accepted token "
+    "still needs; the n-gram drafter uses max_model_len = slot_tokens and the "
+    "prompt_lookup_min and prompt_lookup_max of the config; "
+    "one extend pass of the target runs the last accepted token "
     "and the d drafts; the longest prefix of drafts equal to the target argmax "
     "is accepted, then the target token after it; Tensor.tolist() copies the "
     "drafts and the target tokens to host memory, which waits for the device; "
@@ -115,6 +117,12 @@ MODEL_RULE = (
     "break_even_acceptance = the smallest i / 1000 whose "
     "iid_tokens_per_step reaches the measured step_cost, or null"
 )
+LOOKUP_RULE = (
+    "for each k, the n-gram drafter runs again over the reference outputs; a "
+    "verify step drafts from the prompt when its first draft token lies in the "
+    "prompt, else from the output; each request kind and source counts its "
+    "verify steps, drafted tokens and accepted tokens"
+)
 MODEL_BOUNDARY = (
     "An analytical model with measured inputs. It assumes k drafts in every "
     "step and an independent acceptance at the measured rate. No clock or "
@@ -139,9 +147,10 @@ MEASUREMENT_BOUNDARY = {
         "These are wall-clock times of the speculative decode loop of this "
         "repository, in one Python process on the host that made this report, "
         "at the recorded load averages. The target and the draft model are "
-        "seeded, untrained decoders, so their tokens are not text, and the "
-        "draft model agrees with the target about as often as chance. No vLLM, "
-        "HTTP server, tokenizer, CUDA, NVIDIA GPU or cloud instance ran."
+        "seeded, untrained decoders, so their tokens are not text. The draft "
+        "model learned nothing from the target, so a draft passes only by "
+        "chance. No vLLM, HTTP server, tokenizer, CUDA, NVIDIA GPU or cloud "
+        "instance ran."
     ),
 }
 SYNTHETIC_BOUNDARY = {
@@ -160,8 +169,8 @@ RECOMPUTED = (
     "the request mix and its digest, from the SHA-256 draw rule",
     "both parameter counts, with a closed form of the verifier's own",
     "the sides, the rotation positions of the timed passes and every pass count",
-    "each plain and n-gram trace, from the reference outputs and a direct "
-    "n-gram search of the verifier's own",
+    "each plain and n-gram trace and each lookup source count, from the "
+    "reference outputs and a direct n-gram search of the verifier's own",
     "each draft length of a draft-model trace, from its accepted counts",
     "the acceptance figures of each side, from its trace",
     "each TTFT, TPOT and end-to-end latency, each nearest-rank statistic and "
@@ -215,10 +224,57 @@ def method() -> dict[str, str]:
         "metrics": METRIC_RULE,
         "statistics": STATISTICS_RULE,
         "acceptance": ACCEPTANCE_RULE,
+        "lookup": LOOKUP_RULE,
         "speedup": SPEEDUP_RULE,
         "model": MODEL_RULE,
         "load": LOAD_RULE,
     }
+
+
+def lookup_sources(
+    config: SpecDecodeConfig,
+    requests: tuple[MixRequest, ...],
+    outputs: tuple[tuple[int, ...], ...],
+) -> list[dict[str, object]]:
+    """Count the n-gram drafts that start in the prompt and in the output.
+
+    A draft passes only when the target repeats what followed the match. So
+    the split shows which part of the context gave the accepted drafts.
+    """
+
+    window = config.ngram
+    rows = []
+    for k in config.load.draft_tokens:
+        counts = {
+            kind: {
+                source: {"verify_steps": 0, "drafted_tokens": 0, "accepted_tokens": 0}
+                for source in ("prompt", "output")
+            }
+            for kind in KINDS
+        }
+        for request, output in zip(requests, outputs, strict=True):
+            emitted = 1
+            while emitted < request.output_tokens:
+                width = min(k, request.output_tokens - emitted - 1)
+                start, drafts = ngram_match(
+                    [*request.prompt, *output[:emitted]],
+                    min_n=window.prompt_lookup_min,
+                    max_n=window.prompt_lookup_max,
+                    k=width,
+                    max_model_len=config.slot_tokens,
+                )
+                count = 0
+                while count < len(drafts) and drafts[count] == output[emitted + count]:
+                    count += 1
+                if drafts:
+                    source = "prompt" if start < len(request.prompt) else "output"
+                    cell = counts[request.kind][source]
+                    cell["verify_steps"] += 1
+                    cell["drafted_tokens"] += len(drafts)
+                    cell["accepted_tokens"] += count
+                emitted += count + 1
+        rows.append({"draft_tokens": k, **counts})
+    return rows
 
 
 def report_bytes_bound(config: SpecDecodeConfig) -> int:
@@ -538,6 +594,7 @@ def build_report(
         },
         "sides": records,
         "speedups": parts,
+        "lookup_sources": lookup_sources(config, requests, reference),
         "model": {
             "boundary": MODEL_BOUNDARY,
             "rows": model_rows(records, parts, config.load.repeats),

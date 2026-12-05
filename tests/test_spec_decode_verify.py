@@ -248,3 +248,12 @@ def test_a_consistent_report_of_other_times_still_verifies():
     report = measure_report(config, runner=slower)
 
     assert verify_report(report, config=config)["measured"] is False
+
+
+def test_a_resealed_lookup_source_edit_fails(synthetic):
+    def change(report):
+        cell = report["lookup_sources"][0]["repetitive"]["output"]
+        cell["accepted_tokens"] += 1
+
+    with pytest.raises(SpecDecodeVerificationError, match="lookup_sources"):
+        verify_report(reseal(synthetic, change))

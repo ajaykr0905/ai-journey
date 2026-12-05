@@ -12,7 +12,12 @@ import random
 import pytest
 
 from ai_journey.spec_decode_config import SpecDecodeError
-from ai_journey.spec_decode_ngram import NGRAM_RULE, VLLM_COMMIT, propose_ngram
+from ai_journey.spec_decode_ngram import (
+    NGRAM_RULE,
+    VLLM_COMMIT,
+    ngram_match,
+    propose_ngram,
+)
 
 
 def propose(tokens, min_n, max_n, k, max_model_len=1024):
@@ -104,3 +109,13 @@ def test_a_window_outside_its_bounds_fails():
         propose([1, 2], 3, 2, 2)
     with pytest.raises(SpecDecodeError):
         propose([1, 2], 1, 2, -1)
+
+
+def test_the_match_names_the_context_index_of_the_first_draft():
+    tokens = [1, 2, 3, 4, 1, 2, 3]
+
+    assert ngram_match(tokens, min_n=2, max_n=2, k=3, max_model_len=64) == (
+        3,
+        (4, 1, 2),
+    )
+    assert ngram_match([1, 2, 3], min_n=1, max_n=2, k=3, max_model_len=64) == (-1, ())

@@ -284,3 +284,26 @@ def test_a_real_cpu_run_is_labeled_a_measurement():
     assert report["evidence_boundary"] == MEASUREMENT_BOUNDARY
     assert report["environment"]["torch_version"] == str(torch.__version__)
     assert report["checks"]["mismatched_passes"] == 0
+
+
+def test_the_lookup_sources_split_each_ngram_side_by_kind_and_source():
+    report = synthetic_report()
+    sides = {side["draft_tokens"]: side for side in report["sides"][3:]}
+
+    assert [row["draft_tokens"] for row in report["lookup_sources"]] == [2, 4]
+    for row in report["lookup_sources"]:
+        figures = sides[row["draft_tokens"]]["acceptance"]
+        for kind in ("repetitive", "distinct"):
+            cells = row[kind].values()
+            assert (
+                sum(cell["verify_steps"] for cell in cells)
+                == (figures[kind]["verify_steps"])
+            )
+            assert (
+                sum(cell["drafted_tokens"] for cell in cells)
+                == (figures[kind]["drafted_tokens"])
+            )
+            assert (
+                sum(cell["accepted_tokens"] for cell in cells)
+                == (figures[kind]["accepted_tokens"])
+            )

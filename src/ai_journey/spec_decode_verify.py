@@ -82,6 +82,7 @@ _REPORT_FIELDS = {
     "checks",
     "sides",
     "speedups",
+    "lookup_sources",
     "model",
     "run",
     "verification",
@@ -198,20 +199,25 @@ def _parameters(spec) -> int:
     return embeddings + spec.layer_count * block + 2 * width
 
 
-def _ngram(context: list[int], low: int, high: int, k: int, limit: int) -> list[int]:
-    """The longest earlier suffix match: try each length, then each start."""
+def _ngram(
+    context: list[int], low: int, high: int, k: int, limit: int
+) -> tuple[int, list[int]]:
+    """The longest earlier suffix match: try each length, then each start.
+
+    Return the context index of the first draft token, or -1, and the drafts.
+    """
 
     total = len(context)
     k = min(k, limit - total)
     if total < low or k <= 0:
-        return []
+        return -1, []
     for size in range(min(high, total - 1), low - 1, -1):
         suffix = context[total - size :]
         for start in range(total - size):
             if context[start : start + size] == suffix:
                 follow = start + size
-                return context[follow : follow + min(k, total - follow)]
-    return []
+                return follow, context[follow : follow + min(k, total - follow)]
+    return -1, []
 
 
 def _rank(values: list[int], percentile: int) -> int:
@@ -398,7 +404,7 @@ def _expected_trace(
         if drafter == "none":
             drafts: list[int] = []
         elif drafter == "ngram":
-            drafts = _ngram(
+            _, drafts = _ngram(
                 prompt + output[:emitted],
                 window.prompt_lookup_min,
                 window.prompt_lookup_max,
@@ -562,6 +568,40 @@ def _side(
     }
     _same(side, rebuilt, f"side {name}")
     return sum(totals.values())
+
+
+def _lookup_rows(config: SpecDecodeConfig, mix: list, outputs: list) -> list[dict]:
+    window = config.ngram
+    rows = []
+    for k in config.load.draft_tokens:
+        counts = {
+            kind: {
+                source: {"verify_steps": 0, "drafted_tokens": 0, "accepted_tokens": 0}
+                for source in ("prompt", "output")
+            }
+            for kind in _KINDS
+        }
+        for (kind, prompt, length), output in zip(mix, outputs):
+            emitted = 1
+            while emitted < length:
+                follow, drafts = _ngram(
+                    prompt + output[:emitted],
+                    window.prompt_lookup_min,
+                    window.prompt_lookup_max,
+                    min(k, length - emitted - 1),
+                    config.slot_tokens,
+                )
+                count = 0
+                while count < len(drafts) and drafts[count] == output[emitted + count]:
+                    count += 1
+                if drafts:
+                    cell = counts[kind]["prompt" if follow < len(prompt) else "output"]
+                    cell["verify_steps"] += 1
+                    cell["drafted_tokens"] += len(drafts)
+                    cell["accepted_tokens"] += count
+                emitted += count + 1
+        rows.append({"draft_tokens": k, **counts})
+    return rows
 
 
 def _parts(plain: dict, side: dict, repeats: int) -> dict:
@@ -786,6 +826,11 @@ def verify_report(
         if side["drafter"] != "none"
     ]
     _same(report["speedups"], rebuilt_parts, "speedups")
+    _same(
+        report["lookup_sources"],
+        _lookup_rows(parsed, mix, outputs),
+        "lookup_sources",
+    )
     parts = {row["side"]: row for row in rebuilt_parts}
     model = report["model"]
     _require(

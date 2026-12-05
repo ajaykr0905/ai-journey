@@ -51,14 +51,33 @@ def propose_ngram(
 ) -> tuple[int, ...]:
     """Return the draft tokens that follow the longest earlier suffix match."""
 
+    return ngram_match(
+        tokens, min_n=min_n, max_n=max_n, k=k, max_model_len=max_model_len
+    )[1]
+
+
+def ngram_match(
+    tokens: Sequence[int],
+    *,
+    min_n: int,
+    max_n: int,
+    k: int,
+    max_model_len: int,
+) -> tuple[int, tuple[int, ...]]:
+    """Return the context index of the first draft token, and the drafts.
+
+    The index is -1 when there is no draft. A report uses it to tell a draft
+    from the prompt from a draft from the generated output.
+    """
+
     if not 1 <= min_n <= max_n or k < 0 or max_model_len < 1:
         raise SpecDecodeError("propose_ngram needs 1 <= min_n <= max_n and k >= 0")
     total = len(tokens)
     if total < min_n:
-        return ()
+        return -1, ()
     k = min(k, max_model_len - total)
     if k <= 0:
-        return ()
+        return -1, ()
     reverse = tokens[::-1]
     # lps[i] is the longest proper prefix of reverse[: i + 1] that is also
     # its suffix, kept for the first max_n positions only.
@@ -85,7 +104,7 @@ def propose_ngram(
         else:
             index += 1
     if longest < min_n:
-        return ()
+        return -1, ()
     start = total - 1 - position + longest
     k = min(k, total - start)
-    return tuple(tokens[start : start + k])
+    return start, tuple(tokens[start : start + k])
