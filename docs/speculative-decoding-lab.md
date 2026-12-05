@@ -281,10 +281,15 @@ verify step, as vLLM does.
 | `cpu-ngram-k4` | 592 | 315 | 1093 | 129 | 0.1180 | 1.4095 | 1.2179 |
 | `cpu-ngram-k8` | 590 | 313 | 1830 | 131 | 0.0716 | 1.4185 | 1.2220 |
 
-The n-gram drafter proposes nothing when the last token is new. So only 315
-of the 592 n-gram steps at k = 4 are verify steps. The acceptance rate of
-the n-gram drafter falls as `k` grows. The tokens after the first failed
-draft count as drafted tokens too, but they can never pass.
+A step has no draft in two cases. In the first case, the last token is new,
+so the n-gram drafter finds no match. In the second case, the request needs
+only one more token, so `d` is 0. In the pinned run at k = 4, 265 steps had
+a new last token, and 12 steps had one token left. So only 315 of the 592
+n-gram steps at k = 4 are verify steps.
+
+The acceptance rate of the n-gram drafter falls as `k` grows. The tokens
+after the first failed draft count as drafted tokens too, but they can never
+pass.
 
 The next table counts where each n-gram draft starts: in the prompt or in
 the output.
@@ -394,22 +399,44 @@ The table shows three facts:
    1,392 drafts at k = 2 passed. Each step still pays for its drafts and
    its verify pass. So the draft model is the slowest side at each `k` on
    both devices.
-2. On the CPU, a verify pass costs much more than a plain step. With 2
-   drafts, a step of `cpu-draft-model-k2` spends 2.3256 plain steps in its
-   verify phase. So the n-gram drafter, at about 1.2 tokens per step, runs
-   at 0.6766 to 0.7063 of the plain speed.
-3. On MPS, the same verify phase costs 1.3547 plain steps. A step of
-   `mps-ngram-k2` costs only 1.1929 plain steps, because 276 of its 603
-   steps have no draft. Its 1.1957 tokens per step pay for that cost, so
-   its speedup is 1.0023.
+2. On the CPU, a verify pass costs much more than a plain step.
+   `cpu-draft-model-k2` drafts 2 tokens in 688 of its 720 steps, and its
+   verify phase costs 2.3256 plain steps for each step on average. So the
+   n-gram drafter, at about 1.2 tokens per step, runs at 0.6766 to 0.7063
+   of the plain speed.
+3. On MPS, the same verify phase costs 1.3547 plain steps on average. A
+   step of `mps-ngram-k2` costs only 1.1929 plain steps, because 276 of its
+   603 steps have no draft. Its 1.1957 tokens per step pay for that cost,
+   so its speedup is 1.0023. That is break-even, not a gain.
+
+The speedup of `mps-ngram-k2` is inside the spread of the timed passes. From
+p25 to p75, the decode time of a pass was 871.213 to 881.581 ms for
+`mps-plain` and 868.596 to 880.471 ms for `mps-ngram-k2`. The two ranges
+overlap, and the medians of 873.009 and 870.984 ms differ by 0.23%. Also,
+the TPOT median of `mps-ngram-k2` is 1.251 ms, above the 1.185 ms of
+`mps-plain`.
+
+A later run of the pinned config started on 2026-12-05 at 18:13 IST under
+the timing lock. It ran the same lab code as the pinned run. The
+`uptime` command printed load averages of 2.15, 1.98 and 2.30 before it,
+and 2.73, 2.29 and 2.36 after it. Its report has the SHA-256
+`4f52235f63f97d8f7ba02e99404195b240b1d32e2e7a64f599dec0a3cca7ba39` and
+stays outside the repository. Its tokens and traces equal those of the
+pinned run.
+
+The later run had a CPU plain TPOT median of 0.443 ms, against 0.324 ms in
+the pinned run. Its speedup of `mps-ngram-k2` was 0.9812, and each other
+speedup was lower than in the pinned run too. So no side is clearly faster
+than plain decoding on this host.
 
 At k = 8 on MPS, the n-gram step cost grows to 1.4406 plain steps, but the
 tokens per step grow only to 1.2220. So the speedup falls to 0.8483.
 
 On both devices, a pass of many tokens costs less per token than plain
-decoding. A verify step of `mps-draft-model-k8` runs up to 9 tokens in one
-pass for 1.7716 plain steps. On the CPU, the same step costs 2.5443 plain
-steps. The gain needs drafts that pass, and here too few drafts pass.
+decoding. The verify pass of `mps-draft-model-k8` runs 8.2 tokens on
+average, for 1.7716 plain steps on average. On the CPU, the same verify
+phase costs 2.5443 plain steps. The gain needs drafts that pass, and here
+too few drafts pass.
 
 The vLLM page on speculative decoding says that it reduces inter-token
 latency "under medium-to-low QPS (queries per second), memory-bound

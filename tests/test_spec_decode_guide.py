@@ -342,19 +342,110 @@ def test_the_speedup_facts_quote_the_speedup_table():
     )
 
     assert f"runs at {cpu_ngram[0]} to {cpu_ngram[-1]} of the plain speed" in text
-    assert f"spends {rows['cpu-draft-model-k2'][3]} plain steps in its" in text
+    assert f"its verify phase costs {rows['cpu-draft-model-k2'][3]} plain" in text
     assert f"the same verify phase costs {rows['mps-draft-model-k2'][3]}" in text
     assert f"costs only {rows['mps-ngram-k2'][4]} plain steps" in text
     assert f"its speedup is {rows['mps-ngram-k2'][5]}." in text
     assert f"grows to {rows['mps-ngram-k8'][4]} plain steps" in text
     assert f"the speedup falls to {rows['mps-ngram-k8'][5]}." in text
     assert f"for {rows['mps-draft-model-k8'][3]} plain steps" in text
-    assert f"the same step costs {rows['cpu-draft-model-k8'][3]} plain" in text
+    assert f"the same verify phase costs {rows['cpu-draft-model-k8'][3]} plain" in text
     for k in CONFIG.load.draft_tokens:
         for device in ("cpu", "mps"):
             assert number(rows[f"{device}-draft-model-k{k}"][5]) < number(
                 rows[f"{device}-ngram-k{k}"][5]
             )
+
+
+def test_each_verify_cost_is_a_mean_over_every_step_of_the_side():
+    text = flat(guide())
+    accepted = {row[0]: row for row in acceptance_rows()}
+    rows = {row[0]: row for row in table(guide(), "| Side | Tokens per step")}
+    two, eight = accepted["cpu-draft-model-k2"], accepted["cpu-draft-model-k8"]
+    # At k = 2 a verify step drafts 1 or 2 tokens, so the steps with 2 drafts
+    # are the drafted tokens minus the verify steps. Not every step has them.
+    full = number(two[3]) - number(two[2])
+    tokens = (number(eight[3]) + number(eight[1])) / number(eight[1])
+
+    assert full < number(two[1])
+    assert (
+        f"`cpu-draft-model-k2` drafts 2 tokens in {full} of its {two[1]} steps, "
+        f"and its verify phase costs {rows['cpu-draft-model-k2'][3]} plain steps "
+        "for each step on average"
+    ) in text
+    assert (
+        f"The verify pass of `mps-draft-model-k8` runs {float(tokens):.1f} tokens "
+        f"on average, for {rows['mps-draft-model-k8'][3]} plain steps on average."
+    ) in text
+
+
+def test_a_step_without_a_draft_has_a_new_last_token_or_one_token_left():
+    text = flat(guide())
+    four = {row[0]: row for row in acceptance_rows()}["cpu-ngram-k4"]
+    found = re.search(
+        r"In the pinned run at k = 4, (\d+) steps had a new last token, and "
+        r"(\d+) steps had one token left\.",
+        text,
+    )
+    report = json.loads(RECORDED_REPORT_JSON)
+    config = recorded_config()
+    side = next(item for item in report["sides"] if item["side"] == "cpu-ngram-k4")
+    causes = {"new": 0, "left": 0}
+    for request, output, trace in zip(
+        build_mix(config), report["reference"]["outputs"], side["trace"]
+    ):
+        emitted = 1
+        for drafted, taken in zip(trace["drafted"], trace["accepted"]):
+            context = [*request.prompt, *output[:emitted]]
+            if drafted == 0 and request.output_tokens - emitted == 1:
+                causes["left"] += 1
+            elif drafted == 0:
+                # With prompt_lookup_min = 1, no match means a new last token.
+                assert context[-1] not in context[:-1]
+                causes["new"] += 1
+            emitted += taken + 1
+
+    assert config.ngram.prompt_lookup_min == CONFIG.ngram.prompt_lookup_min == 1
+    assert causes["new"] > 0 and causes["left"] > 0
+    assert found
+    new, left = (int(value) for value in found.groups())
+    assert new + left + int(four[2]) == int(four[1])
+    assert "In the second case, the request needs only one more token" in text
+
+
+def test_the_best_speedup_is_break_even_inside_the_spread_of_the_passes():
+    text = flat(guide())
+    rows = {row[0]: row for row in table(guide(), "| Side | Tokens per step")}
+    start = guide().index("MPS on the Apple GPU. Load averages")
+    tpot = {row[0]: row[4] for row in table(guide()[start:], "| Side | TTFT median")}
+    found = re.search(
+        r"the decode time of a pass was ([\d.]+) to ([\d.]+) ms for `mps-plain` "
+        r"and ([\d.]+) to ([\d.]+) ms for `mps-ngram-k2`\. The two ranges "
+        r"overlap, and the medians of ([\d.]+) and ([\d.]+) ms differ by "
+        r"([\d.]+)%\.",
+        text,
+    )
+    second = re.search(r"Its speedup of `mps-ngram-k2` was ([\d.]+)", text)
+
+    assert found and second
+    low, high, side_low, side_high, middle, side_middle, gap = (
+        number(value) for value in found.groups()
+    )
+    speedup = number(rows["mps-ngram-k2"][5])
+    assert low <= middle <= high and side_low <= side_middle <= side_high
+    assert low / side_high < 1 < high / side_low
+    assert abs(middle / side_middle - speedup) < Fraction(1, 10**4)
+    assert gap == (speedup - 1) * 100
+    assert number(tpot["mps-ngram-k2"]) > number(tpot["mps-plain"])
+    assert (
+        f"the TPOT median of `mps-ngram-k2` is {tpot['mps-ngram-k2']} ms, above "
+        f"the {tpot['mps-plain']} ms of `mps-plain`"
+    ) in text
+    assert number(second.group(1)) < 1
+    assert all(
+        number(row[5]) < 1 for side, row in rows.items() if side != "mps-ngram-k2"
+    )
+    assert "So no side is clearly faster than plain decoding on this host." in text
 
 
 def test_the_guide_cites_the_vllm_files_at_one_commit():
