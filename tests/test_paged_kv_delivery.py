@@ -224,9 +224,10 @@ def test_the_day_86_row_keeps_the_paged_kv_work_pending():
 
     for part in (
         "An exact paged KV block manager that replays figures 6 to 9 of the "
-        "PagedAttention paper",
-        "FCFS runs with swap and recompute preemption on a declared OPT-13B pool",
-        "a declared KV waste model of contiguous chunks and blocks present.",
+        "PagedAttention paper present.",
+        "FCFS runs with swap and recompute preemption on a declared OPT-13B pool "
+        "present.",
+        "A declared KV waste model of contiguous chunks and blocks present.",
         "No vLLM, CUDA or NVIDIA GPU result present.",
     ):
         assert part in code, part

@@ -243,7 +243,10 @@ def test_the_day_87_row_keeps_the_real_vllm_load_test_pending():
 
     for part in (
         "A closed-loop load test of the batched KV-cache decode loop of this "
-        "repository on the CPU and the Apple GPU at batch sizes 1, 4 and 16",
+        "repository present.",
+        "The test runs on the CPU and the Apple GPU at batch sizes 1, 4 and 16.",
+        "TTFT, TPOT, output tokens per second and the cost arithmetic of two "
+        "declared prices present.",
         "Sealed reports, independent verifiers, installed commands, and CI gates "
         "present.",
     ):
