@@ -375,7 +375,7 @@ The case `uniform-draft` has `p = (1/2, 1/4, 1/8, 1/8)` and a uniform draft
 Follow the table step by step:
 
 1. The draft proposes each token with probability 1/4.
-2. For tokens 0 and 1, `q <= p`, so the rule keeps them always. For tokens 2
+2. For tokens 0 and 1, `q <= p`, so the rule always keeps them. For tokens 2
    and 3, the rule keeps them with probability `(1/8) / (1/4) = 1/2`.
 3. The kept masses add to `1/4 + 1/4 + 1/8 + 1/8 = 3/4`. This is
    `sum(min(p, q))`, the acceptance rate.
@@ -574,9 +574,14 @@ The tables show these results:
 - At a small batch, the target pass is memory-bound, so `v = 1`. The gain is
   then Theorem 3.8 with `c` near 0.14, and the best `k` is 5 at
   `alpha = 0.8`.
-- At a short context, the weights dominate the bytes. A larger batch adds
-  work but few bytes, so the target pass turns compute-bound first. Then `v`
-  grows, the best `k` falls to 1, and the gain falls.
+- Each added sequence brings `2 N + 4 L H d ctx` FLOPs and `ctx b` bytes of KV
+  reads to a decode step. At 256 tokens, that is 421 FLOP for each byte, above
+  the ridge point of both GPUs. At 2048 tokens, it is 56 FLOP for each byte,
+  below both ridge points.
+- At 256 tokens, a larger batch thus adds more work than bytes. The target pass
+  checks `k + 1` tokens of each sequence, so it turns compute-bound before the
+  decode step does. Then `v` grows, the best `k` falls to 1, and the gain
+  falls.
 - On the A100 at 256 tokens, speculation pays up to batch 128. At batch 256,
   the decode step itself turns compute-bound, and no `k` pays. The verdict is
   `decode`.
@@ -586,9 +591,9 @@ The tables show these results:
 - A fixed `k` loses first. On the A100 at batch 128 and 256 tokens, the Day 61
   plan with `k = 4` gives 0.861, a loss. A draft of `k = 1` still gives
   1.232 there.
-- At 2048 tokens, the KV cache dominates the bytes, and attention reads them
-  for every sequence. The decode step stays memory-bound at every batch size
-  in the grid. Thus speculation pays at every batch that fits, and the KV
+- At 2048 tokens, the bytes grow faster than the work, so the decode step
+  stays memory-bound at every batch size in the grid. The best `k` falls only
+  to 3 at batch 128. Thus speculation pays at every batch that fits, and the KV
   budget stops the batch at 256 first.
 - While the decode step stays memory-bound, a larger batch raises `c`. At
   2048 tokens, `c` grows from 0.145 at batch 1 to 0.245 at batch 1024. The

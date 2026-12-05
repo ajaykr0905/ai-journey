@@ -328,6 +328,24 @@ def test_the_claims_in_the_text_match_the_report(built):
     spec = config.simulation
     assert (spec.seed, spec.steps, spec.z_bound) == (88, 2000, 5)
     assert "the seed 88, 2000 steps for each cell and the bound `z = 5`" in text
+    plan = report["cost"]["inputs"]["model_plan"]
+    shape = (plan["layers"], plan["query_heads"], plan["head_dim"])
+    for context, shown in ((256, 421), (2048, 56)):
+        flops = (
+            2 * plan["parameter_count"] + 4 * shape[0] * shape[1] * shape[2] * context
+        )
+        assert round(Fraction(flops, context * plan["kv_bytes_per_token"])) == shown
+    assert "At 256 tokens, that is 421 FLOP for each byte" in text
+    assert "At 2048 tokens, it is 56 FLOP for each byte" in text
+    low = [row for row in report["cost"]["rows"] if row["context_tokens"] == 2048]
+    assert (
+        min(
+            row["choices"][1]["best_draft_tokens"]
+            for row in low
+            if row["baseline_fits"]
+        )
+        == 3
+    )
     for words in (
         "the Day 61 plan with `k = 4` gives 0.861, a loss",
         "A draft of `k = 1` still gives 1.232 there.",
