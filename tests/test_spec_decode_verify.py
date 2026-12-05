@@ -130,7 +130,7 @@ def edit_skip(report):
 
 
 def edit_environment(report):
-    report["environment"]["platform_system"] = "/Users/someone"
+    report["environment"]["platform_system"] = "two words"
 
 
 def edit_extra(report):
