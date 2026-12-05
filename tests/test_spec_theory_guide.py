@@ -381,6 +381,74 @@ def test_the_claims_in_the_text_match_the_report(built):
         assert words in text
 
 
+def test_the_ridge_point_claims_hold_for_each_gpu_and_context(built):
+    _, report = built
+    text = flat(guide())
+    plan = report["cost"]["inputs"]["model_plan"]
+    ridges = [
+        value(item["ridge_flops_per_byte"])
+        for item in report["cost"]["inputs"]["devices"]
+    ]
+    shape = plan["layers"] * plan["query_heads"] * plan["head_dim"]
+    work = {
+        context: 2 * plan["parameter_count"] + 4 * shape * context
+        for context in (256, 2048)
+    }
+    reads = {context: context * plan["kv_bytes_per_token"] for context in work}
+
+    # Each added sequence brings far more FLOPs than KV bytes at both contexts.
+    # Only its FLOPs for each byte against the ridge point set the bound.
+    for context in work:
+        assert work[context] > 50 * reads[context]
+    assert all(Fraction(work[256], reads[256]) > ridge for ridge in ridges)
+    assert all(Fraction(work[2048], reads[2048]) < ridge for ridge in ridges)
+    assert "the bytes grow faster than the work" not in text
+    assert "less work for each byte than either ridge point" in text
+    assert "more work for each byte than either ridge point" in text
+
+    # At 2048 tokens and alpha 0.8, the smallest best k differs by GPU.
+    smallest = {}
+    for row in report["cost"]["rows"]:
+        if row["context_tokens"] == 2048 and row["baseline_fits"]:
+            k = row["choices"][1]["best_draft_tokens"]
+            smallest[row["device"]] = min(k, smallest.get(row["device"], k))
+    assert smallest == {"a100-sxm4-80gb": 3, "h100-sxm5-80gb": 4}
+    at_128 = {
+        row["device"]: row["choices"][1]["best_draft_tokens"]
+        for row in report["cost"]["rows"]
+        if (row["context_tokens"], row["batch_size"]) == (2048, 128)
+    }
+    assert at_128 == smallest
+    assert "the best `k` falls only to 3 on the A100 and to 4 on the H100" in text
+    # In the grid, every 2048-token batch that fits pays. The KV room for one
+    # guess ends between the grid points, so the claim names the grid.
+    fitting = [
+        row
+        for row in report["cost"]["rows"]
+        if row["context_tokens"] == 2048 and row["baseline_fits"]
+    ]
+    assert {row["batch_size"] for row in fitting} == {1, 4, 16, 64, 128}
+    assert all(
+        choice["verdict"] == "speculate" for row in fitting for choice in row["choices"]
+    )
+    assert "In the grid, speculation pays at every batch that fits" in text
+    assert "the room for one guess ends after batch 185" in text
+
+    # The H100 pays at a larger batch only at 256 tokens.
+    largest = {
+        (item["device"][:4], item["context_tokens"]): item["largest_paying_batch"]
+        for item in report["cost"]["summary"]
+        if item["alpha"]["decimal"] == "0.800000"
+    }
+    assert largest == {
+        ("a100", 256): 128,
+        ("a100", 2048): 128,
+        ("h100", 256): 512,
+        ("h100", 2048): 128,
+    }
+    assert "Thus at 256 tokens, speculation pays at larger batches on the H100" in text
+
+
 def test_the_guide_keeps_its_boundary_and_names_the_pending_work():
     text = guide()
     plain = flat(text)

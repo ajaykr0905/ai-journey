@@ -598,23 +598,25 @@ The tables show these results:
   reads to a decode step. At 256 tokens, that is 421 FLOP for each byte, above
   the ridge point of both GPUs. At 2048 tokens, it is 56 FLOP for each byte,
   below both ridge points.
-- At 256 tokens, a larger batch thus adds more work than bytes. The target pass
-  checks `k + 1` tokens of each sequence, so it turns compute-bound before the
-  decode step does. Then `v` grows, the best `k` falls to 1, and the gain
-  falls.
+- At 256 tokens, each added sequence thus brings more work for each byte than
+  either ridge point. The target pass checks `k + 1` tokens of each sequence, so
+  it turns compute-bound before the decode step does. Then `v` grows, the best
+  `k` falls to 1, and the gain falls.
 - On the A100 at 256 tokens, speculation pays up to batch 128. At batch 256,
   the decode step itself turns compute-bound, and no `k` pays. The verdict is
   `decode`.
 - The H100 has more compute for each byte of bandwidth. Its ridge point is
-  295 FLOP/byte, against 153 for the A100. Thus speculation pays at larger
-  batches on the H100: up to batch 512 at `alpha = 0.8`.
+  295 FLOP/byte, against 153 for the A100. Thus at 256 tokens, speculation
+  pays at larger batches on the H100: up to batch 512 at `alpha = 0.8`.
 - A fixed `k` loses first. On the A100 at batch 128 and 256 tokens, the Day 61
   plan with `k = 4` gives 0.861, a loss. A draft of `k = 1` still gives
   1.232 there.
-- At 2048 tokens, the bytes grow faster than the work, so the decode step
-  stays memory-bound at every batch size in the grid. The best `k` falls only
-  to 3 at batch 128. Thus speculation pays at every batch that fits, and the KV
-  budget stops the batch at 256 first.
+- At 2048 tokens, each added sequence brings less work for each byte than
+  either ridge point. Thus the decode step stays memory-bound at every batch
+  size in the grid. At `alpha = 0.8` and batch 128, the best `k` falls only to
+  3 on the A100 and to 4 on the H100. In the grid, speculation pays at every
+  batch that fits, and the KV budget stops the batch at 256 first. Between
+  the grid points 128 and 256, the room for one guess ends after batch 185.
 - While the decode step stays memory-bound, a larger batch raises `c`. At
   2048 tokens, `c` grows from 0.145 at batch 1 to 0.245 at batch 1024. The
   draft reads its own KV cache, so `c` moves toward 32768 / 131072 = 0.25.
