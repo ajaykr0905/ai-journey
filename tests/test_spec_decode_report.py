@@ -137,8 +137,8 @@ def fake_result(config, devices=("cpu",), skipped=()):
     )
 
 
-def fake_runner(config, **_):
-    return fake_result(config)
+def fake_runner(config, *, devices=("cpu",), skipped=(), **_):
+    return fake_result(config, devices, skipped)
 
 
 def synthetic_report(config=None):
