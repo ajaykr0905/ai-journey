@@ -2094,6 +2094,320 @@ and explain why it is not 2x. See the [bucketing
 guide](docs/ddp-gradient-bucketing-lab.md) and the [FSDP sharding
 guide](docs/fsdp-sharding-lab.md).
 
+## Page the KV cache and time paged attention on the Apple GPU
+
+The Day 86 labs have two parts. The first part replays the paged KV block
+manager of the PagedAttention paper on the CPU. It runs requests
+first-come-first-serve (FCFS) with preemption on a declared OPT-13B pool. It
+also models the KV waste of contiguous chunks and of blocks from declared
+inputs. The second part times a paged and a contiguous float32 decode
+attention kernel on the Apple GPU of a Mac, beside
+`torch.nn.functional.scaled_dot_product_attention`. Two commands do this
+work:
+
+- `ai-journey-paged-kv` replays figures 6 to 9 of the paper, runs one length
+  set, prints the waste model and verifies a sealed report. It needs no
+  NumPy, no torch and no GPU.
+- `ai-journey-metal-paged` checks the paged kernel P1 at block sizes 8, 16
+  and 32 and the contiguous kernel C1 against a float64 reference. It times
+  them and the PyTorch call on the Apple GPU, and it measures the KV memory
+  of each side. Only its `run` command needs torch.
+
+These commands replay Figure 6, run one length set, and build and recompute
+the sealed report:
+
+```bash
+ai-journey-paged-kv simulate --example figure-6
+ai-journey-paged-kv simulate --set sharegpt-synthetic \
+  --requests 96 --mode swap --config config/day-86-paged-kv.json
+ai-journey-paged-kv waste \
+  --config config/day-86-paged-kv.json --output /tmp/day-86-paged-kv.json
+ai-journey-paged-kv verify \
+  --report /tmp/day-86-paged-kv.json --config config/day-86-paged-kv.json
+```
+
+One OPT-13B token takes 2 x 40 layers x 40 heads x 128 x 2 bytes = 819,200
+bytes of KV cache. The declared KV budget of 12 GiB holds 15,728 token
+slots. The model gives this batch and these shares of the budget, in
+percent, for the mean lengths of Figure 11. This table is a model of
+declared inputs, not a measurement:
+
+| Length set | Scheme | Batch | Used | Reserved | Internal | External | Free |
+|---|---|---|---|---|---|---|---|
+| sharegpt-mean | contiguous-2048 | 7 | 14.69 | 7.52 | 68.94 | 8.85 | 0.00 |
+| sharegpt-mean | paged-16 | 30 | 62.94 | 1.42 | 0.02 | 0.00 | 35.61 |
+| alpaca-mean | contiguous-2048 | 7 | 2.14 | 1.29 | 87.72 | 8.85 | 0.00 |
+| alpaca-mean | paged-16 | 196 | 59.81 | 8.64 | 0.82 | 0.00 | 30.72 |
+| alpaca-mean | paged-32 | 163 | 49.74 | 11.68 | 4.34 | 0.11 | 34.13 |
+
+Contiguous chunks fit 7 requests in every set, because the budget holds 7
+chunks of 2048 slots. With blocks of 16, the same budget fits 30 ShareGPT or
+196 Alpaca mean requests. Only the batch of 7 matches a value of the paper by
+the same arithmetic: Orca (Max) 7.00 in Figure 13. The other values of the
+paper are averages over time in real traces, so the lab does not claim that
+they agree.
+
+The FCFS runs use 983 GPU blocks and 983 CPU blocks of 16 slots. All
+requests arrive at step 0:
+
+| Length set | Requests | Mode | Steps | Preemptions | Blocks moved to the CPU | Tokens recomputed | Peak CPU blocks | Filled share of allocated slots |
+|---|---|---|---|---|---|---|---|---|
+| sharegpt-synthetic | 96 | swap | 1177 | 75 | 1296 | 0 | 461 | 98.15% |
+| sharegpt-synthetic | 96 | recompute | 1177 | 75 | 0 | 20207 | 0 | 98.15% |
+| alpaca-synthetic | 512 | swap | 195 | 191 | 514 | 0 | 359 | 88.31% |
+| alpaca-synthetic | 512 | recompute | 195 | 191 | 0 | 6870 | 0 | 88.31% |
+
+A read through the block tables gives the exact tokens of all 1,216
+sequences of the four runs.
+
+These commands run the Metal lab on a Mac and recompute its report on any
+host. The guide gives the command that writes the gpu-ceilings report:
+
+```bash
+ai-journey-metal-paged run \
+  --config config/day-86-metal-paged.json \
+  --ceilings /tmp/day-74-gpu-ceilings.json \
+  --output /tmp/day-86-metal-paged.json
+ai-journey-metal-paged verify \
+  --report /tmp/day-86-metal-paged.json \
+  --config config/day-86-metal-paged.json \
+  --ceilings /tmp/day-74-gpu-ceilings.json
+```
+
+This run used the pinned config on 2026-12-01 at 17:35 IST. The Day 86
+report recorded load averages of 14.76, 20.62 and 19.46 before the run. It
+recorded 13.70, 20.20 and 19.33 after the run. Other jobs on the host caused
+this load. The bandwidth ceiling is 105.37 GB/s, from a Day 74 run on this
+host. Each value is the median time of one call in microseconds, with the
+IQR in parentheses. "Calls" is the calls of one sample:
+
+| Point (B x L, D) | Calls | P1 at 8 | P1 at 16 | P1 at 32 | C1 | PyTorch |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 x 2048, d 64 | 8 | 161 (73) | 168 (59) | 139 (47) | 151 (54) | 92 (44) |
+| 1 x 8192, d 64 | 2 | 655 (145) | 634 (301) | 656 (415) | 540 (216) | 481 (148) |
+| 8 x 2048, d 64 | 1 | 977 (480) | 828 (182) | 776 (147) | 1160 (909) | 916 (421) |
+| 8 x 8192, d 64 | 1 | 3307 (614) | 3361 (548) | 3324 (807) | 3108 (605) | 3287 (933) |
+| 32 x 2048, d 64 | 1 | 2595 (284) | 2812 (289) | 2783 (248) | 2719 (423) | 2808 (327) |
+| 32 x 512, d 128 | 1 | 1564 (419) | 1662 (525) | 1572 (417) | 1327 (430) | 1504 (758) |
+
+P1 at 32 tokens and C1 differ only by the block table. The verdict was
+`no_clear_difference` at all 14 points, so the block table took no time that
+the 1.1 rule can show. The predictions held at 33 of 51 step results.
+
+The memory mix holds 32 sequences with 29379 tokens. Each value is in MiB,
+except the token share:
+
+| Side | KV | Live growth | Driver growth | Token slots | Token share |
+| --- | --- | --- | --- | --- | --- |
+| P1 at 8 | 115.19 | 116.14 | 1032.0 | 29488 | 0.996 |
+| P1 at 16 | 115.81 | 116.13 | 1032.0 | 29648 | 0.991 |
+| P1 at 32 | 117.00 | 118.13 | 1032.0 | 29952 | 0.981 |
+| C1 | 250.88 | 252.13 | 1032.0 | 64224 | 0.457 |
+| PyTorch | 250.88 | 252.12 | 1032.0 | 64224 | 0.457 |
+
+By construction, the pools need 0.459, 0.462 and 0.466 of the contiguous KV
+bytes at 8, 16 and 32 tokens. The driver counter grew by 1032 MiB for each
+side, so it cannot tell the sides apart.
+
+The paged KV commands exit 0 on success and 1 when a report fails
+verification or a run reads back a wrong sequence. They exit 2 for usage
+errors, unreadable or invalid inputs, or a refused output. No paged KV
+command needs vLLM, a GPU or a network, so they never exit 3. The paged
+attention commands exit 0 on success and 1 when a report fails
+verification. They exit 2 for the same input errors and for a run that
+failed a check. They exit 3 when the host cannot run Metal kernels through
+PyTorch.
+
+Evidence boundary: the paged KV lab times nothing, and its tables are a
+model. The config declares each value of the paper as an input, with its
+source. The block manager stores token ids, not key and value vectors. The
+paged attention numbers are wall-clock timings and allocator readings of one
+Apple GPU on one shared host, at the stated load averages. They are
+host-specific Apple GPU (Metal) measurements, not portable figures. The labs
+used no vLLM, no CUDA and no NVIDIA GPU.
+
+CI job `paged-kv-contracts` runs the paged KV tests with NumPy and without
+torch, and it fails on a skipped test. It replays Figure 8, runs one length
+set, builds the report of the pinned config, requires its digest and
+verifies it. CI job `metal-paged-contracts` runs the paged attention tests
+on Linux with CPU-only torch. It requires the installed `run` command to exit
+3 and write no report, and it verifies the recorded report. No run of either
+job happened yet.
+
+Ajay must still read the PagedAttention paper alongside the talk. Ajay must
+still watch the SOSP 2023 talk and the PyTorch talk by Woosuk Kwon. Ajay must
+still install vLLM and serve a 1B model locally. See the
+[paged KV guide](docs/paged-kv-cache-lab.md) and the
+[paged attention guide](docs/metal-paged-attention-lab.md).
+
+## Simulate prefix caching and load-test the local decode loop
+
+The Day 87 labs have two parts. The first part replays automatic prefix
+caching on the CPU, as the vLLM design page states it. Each full block has a
+chained key, and free blocks wait in an LRU queue. The lab runs three seeded
+workloads on this cache, and it models disaggregated prefill and decode from
+declared A100, H100, NVLink and InfiniBand inputs. The second part
+load-tests the batched KV-cache decode loop of this repository in one
+process, on the CPU and on the Apple GPU. It records the TTFT, the time per
+output token (TPOT) and the output tokens per second at batch sizes 1, 4 and
+16. Then it divides two declared prices by those rates. Two commands do this
+work:
+
+- `ai-journey-prefix-cache` replays the example of the design page, runs the
+  workloads, prints the disaggregation model and verifies a sealed report. It
+  needs no torch and no GPU.
+- `ai-journey-serve-load` runs the load test and verifies its report. Only
+  its `run` command needs torch.
+
+These commands replay the example, run the workloads, and build and
+recompute the sealed report:
+
+```bash
+ai-journey-prefix-cache simulate
+ai-journey-prefix-cache workload \
+  --config config/day-87-prefix-cache.json
+ai-journey-prefix-cache disaggregate \
+  --config config/day-87-prefix-cache.json \
+  --output /tmp/day-87-prefix-cache.json
+ai-journey-prefix-cache verify \
+  --report /tmp/day-87-prefix-cache.json \
+  --config config/day-87-prefix-cache.json
+```
+
+The replay of the design page example uses blocks of 4 tokens and 10
+blocks. It matches the 5 facts that the page states. A cache size counts KV
+slots in tokens. The hit rate is hit tokens over prompt tokens. This part of
+the grid uses blocks of 16 tokens:
+
+| Workload | Block size | Cache tokens | Hit rate | Saved prefill tokens | Peak used blocks | Peak used tokens | Peak logical blocks | Evictions | Admission waits |
+|---|---|---|---|---|---|---|---|---|---|
+| shared-system-prompt | 16 | 4096 | 0.823 | 32336 | 143 | 2288 | 444 | 334 | 0 |
+| multi-turn-chat | 16 | 4096 | 0.261 | 8528 | 250 | 4000 | 250 | 1604 | 1108 |
+| multi-turn-chat | 16 | 8192 | 0.830 | 27136 | 485 | 7760 | 485 | 192 | 132 |
+| multi-turn-chat | 16 | 32768 | 0.857 | 28016 | 515 | 8240 | 515 | 0 | 0 |
+| few-shot | 16 | 4096 | 0.689 | 22384 | 238 | 3808 | 362 | 442 | 49 |
+| few-shot | 16 | 8192 | 0.797 | 25888 | 273 | 4368 | 364 | 2 | 0 |
+
+Every run reads the same KV stand-ins as a run with no cache. For multi-turn
+chat, a hit needs the history of the previous turn to stay in the cache. At
+4096 tokens, the cache evicts that history, and the hit rate falls to 0.261.
+
+The disaggregation model compares two layouts of one decode GPU that serves
+16 streams. The model uses the Day 61 lab plan of a 7B-class decoder. Each
+time is in milliseconds and comes from the declared peaks, so the table is a
+model, not a measurement. This part of the A100 table uses NVLink 3 in the
+node and HDR InfiniBand between nodes:
+
+| Prompt | Output | Prefill ms | Decode step ms | Colocated step ms | Interference removed ms | NVLink KV move ms | NVLink | InfiniBand KV move ms | InfiniBand share | InfiniBand | Prefill GPUs |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1024 | 32 | 47.711 | 7.936 | 24.601 | 533.297 | 0.448 | disaggregate | 5.371 | 0.338 | disaggregate | 3.01 |
+| 1024 | 2048 | 47.711 | 8.973 | 8.973 | 0.000 | 0.448 | colocate | 5.371 | 0.005 | colocate | 0.04 |
+| 4096 | 256 | 211.987 | 11.211 | 14.081 | 734.760 | 1.790 | disaggregate | 21.478 | 0.120 | disaggregate | 1.18 |
+| 16384 | 32 | 1186.261 | 23.734 | 594.289 | 18257.781 | 7.159 | disaggregate | 85.902 | 1.810 | link-bound | 24.99 |
+
+Over the 18 cells of both GPUs, NVLink gives 9 `disaggregate` and 9
+`colocate` verdicts. InfiniBand gives 7 `disaggregate`, 2 `link-bound` and 9
+`colocate` verdicts. A long output gives few new prompts per step, so their
+prefill work fits in the idle compute of the memory-bound decode steps. The
+disaggregated layout also uses more GPUs: up to 25 prefill GPUs for each A100
+decode GPU.
+
+These commands run the load test on this host and recompute its report on
+any host with NumPy:
+
+```bash
+ai-journey-serve-load run --config config/day-87-serve-load.json --output /tmp/day-87-serve-load.json --require-mps
+ai-journey-serve-load verify --report /tmp/day-87-serve-load.json --config config/day-87-serve-load.json
+```
+
+The served model is a seeded, untrained decoder of 3,454,464 parameters. The
+load is 64 seeded requests in a closed loop. The pinned run started on
+2026-12-04 at 02:50 IST, under the shared timing lock. The `uptime` command
+printed load averages of 4.74, 4.77 and 4.39 before the run, and 4.54, 4.72
+and 4.40 after it. Other jobs made that load. The run checked 48 passes with
+no mismatch. All times in the next two tables are in milliseconds.
+
+CPU, one thread. Load averages 5.18, 4.85 and 4.43 before the first timed
+pass, and 4.59, 4.73 and 4.40 after the last timed pass.
+
+| Batch size | TTFT median | TTFT p90 | TTFT IQR | TPOT median | TPOT p90 | TPOT IQR | Latency median | Latency p90 | Latency IQR |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | 1.285 | 1.679 | 0.574 | 0.338 | 0.420 | 0.036 | 12.297 | 17.334 | 6.934 |
+| 4 | 2.078 | 2.551 | 0.597 | 0.889 | 0.996 | 0.092 | 29.194 | 41.909 | 17.379 |
+| 16 | 2.929 | 20.553 | 2.166 | 1.719 | 1.953 | 0.279 | 57.232 | 89.166 | 34.850 |
+
+MPS on the Apple GPU. Load averages 5.18, 4.85 and 4.43 before the first
+timed pass, and 4.54, 4.72 and 4.40 after the last timed pass.
+
+| Batch size | TTFT median | TTFT p90 | TTFT IQR | TPOT median | TPOT p90 | TPOT IQR | Latency median | Latency p90 | Latency IQR |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | 6.603 | 8.200 | 1.246 | 1.438 | 2.047 | 0.221 | 54.007 | 79.788 | 31.258 |
+| 4 | 8.159 | 11.335 | 1.796 | 2.624 | 3.814 | 0.830 | 91.430 | 138.889 | 52.832 |
+| 16 | 10.496 | 14.840 | 3.180 | 5.214 | 7.702 | 2.886 | 164.053 | 297.355 | 118.493 |
+
+The throughput of each side comes from the median wall time of its 7 timed
+passes:
+
+| Side | Output tokens per tick | Wall median (ms) | Wall IQR (ms) | Output tokens/s | Slower and faster quarter |
+|---|---|---|---|---|---|
+| `cpu-batch-1` | 1.00 | 755.239 | 136.791 | 2616.4 | 2293.2 to 2726.0 |
+| `cpu-batch-4` | 3.84 | 472.843 | 23.248 | 4179.0 | 4070.6 to 4275.4 |
+| `cpu-batch-16` | 13.09 | 263.422 | 11.205 | 7501.3 | 7355.6 to 7675.8 |
+| `mps-batch-1` | 1.00 | 3376.954 | 99.688 | 585.1 | 574.0 to 591.1 |
+| `mps-batch-4` | 3.84 | 1454.513 | 175.753 | 1358.5 | 1231.2 to 1382.6 |
+| `mps-batch-16` | 13.09 | 779.205 | 138.776 | 2535.9 | 2365.8 to 2837.2 |
+
+The CPU beat MPS at each batch size in this run, by 4.47 times at batch size
+1 and 2.96 times at batch size 16. With a model of this size, these numbers
+show the step costs of this loop, not the peak rate of either device.
+
+The config declares two hourly prices from the Azure Retail Prices API,
+read on 2026-12-04. They are 3.673 USD for `Standard_NC24ads_A100_v4` and
+0.562 USD for `Standard_D16ps_v6`, both in `eastus`. This host is not either
+instance. So each row applies a declared price to the throughput of this
+host. It shows the arithmetic, not the cost of a token on that instance:
+
+| Side | Output tokens per hour | USD per million output tokens at 3.673 USD/h | USD per million output tokens at 0.562 USD/h |
+|---|---|---|---|
+| `cpu-batch-1` | 9,419,011 | 0.3900 | 0.0597 |
+| `cpu-batch-4` | 15,044,318 | 0.2441 | 0.0374 |
+| `cpu-batch-16` | 27,004,574 | 0.1360 | 0.0208 |
+| `mps-batch-1` | 2,106,514 | 1.7436 | 0.2668 |
+| `mps-batch-4` | 4,890,711 | 0.7510 | 0.1149 |
+| `mps-batch-16` | 9,129,310 | 0.4023 | 0.0616 |
+
+The prefix cache commands exit 0 on success and 1 when a run or a report
+fails its check. They exit 2 for usage errors, unreadable or invalid inputs,
+or a refused output. No prefix cache command needs vLLM, a GPU or a network,
+so they never exit 3. The load-test commands exit 0 on success and 1 when a
+report fails verification. They exit 2 for the same input errors. They also
+exit 2 for a run that failed a token check, the reference lead, the budget or
+the verification of its own report. They exit 3 when the host lacks torch, or
+MPS when the run requires it, and 130 after a SIGINT.
+
+Evidence boundary: the prefix cache lab times nothing. Its tokens are
+synthetic, and its KV content is a SHA-256 stand-in, not tensors. The
+disaggregation tables are a model of declared inputs. No GPU, NVLink link or
+InfiniBand link ran. The load-test numbers come from one Python process on
+one shared host, at the stated load averages. They are host-specific CPU and
+Apple GPU (MPS) measurements, not portable figures. No HTTP server,
+tokenizer, vLLM, CUDA, NVIDIA GPU or cloud instance took part.
+
+CI job `prefix-cache-cpu` runs the Day 87 prefix cache tests with the tests
+of the earlier prefix lab, on Linux with CPU-only torch. CI job
+`serve-load-contracts` runs the load-test tests on Linux with CPU-only
+torch. It runs one tiny CPU load test for correctness only, and it verifies
+the recorded report. No run of either job with the Day 87 files happened
+yet.
+
+Ajay must still watch "Disaggregated Prefill and KV Cache Storage in vLLM"
+and "Advanced Techniques for Maximizing vLLM Performance". Ajay must still
+start a real vLLM server on a GPU instance. Ajay must still load-test it at 3
+batch sizes for TTFT, tokens/sec and cost per million tokens. Ajay must still
+compare a real prefix cache hit rate with this simulator. See the
+[prefix cache guide](docs/prefix-cache-disaggregation-lab.md) and the
+[load-test guide](docs/serve-load-test-lab.md).
+
 ## Project 1 release status
 
 The flagship is a decoder-only transformer training and serving lab with
