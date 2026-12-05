@@ -52,6 +52,10 @@ MAX_SEARCH = 4096
 MAX_PATTERN_TOKENS = MAX_DRAFT_TOKENS
 
 
+class SpecTheoryCheckError(SpecTheoryError):
+    """Raised when two codes of one formula, or a proof or a draw, disagree."""
+
+
 def _rate(alpha: object, name: str = "alpha") -> Fraction:
     require(
         type(alpha) is Fraction and 0 < alpha < 1,
@@ -91,7 +95,7 @@ def tokens_per_step(k: int, alpha: Fraction) -> Fraction:
         else _plan(k, alpha).expected_output_tokens_per_target_pass
     )
     if value != closed_form_tokens(k, alpha):
-        raise SpecTheoryError(f"the Day 61 sum differs from Equation (1) at k={k}")
+        raise SpecTheoryCheckError(f"the Day 61 sum differs from Equation (1) at k={k}")
     return value
 
 
@@ -108,7 +112,9 @@ def walltime_gain(k: int, alpha: Fraction, cost: Fraction) -> Fraction:
         draft_cost_numerator=cost.numerator, draft_cost_denominator=cost.denominator
     )
     if value != closed:
-        raise SpecTheoryError(f"the Day 61 bound differs from Theorem 3.8 at k={k}")
+        raise SpecTheoryCheckError(
+            f"the Day 61 bound differs from Theorem 3.8 at k={k}"
+        )
     return value
 
 

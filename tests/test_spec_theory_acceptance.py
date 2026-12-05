@@ -8,6 +8,7 @@ import pytest
 from ai_journey import spec_theory_acceptance
 from ai_journey.inference_speculative import SpeculativePlan
 from ai_journey.spec_theory_acceptance import (
+    SpecTheoryCheckError,
     acceptance_patterns,
     best_draft_tokens,
     break_even_alpha,
@@ -59,7 +60,7 @@ def test_a_drifting_day_61_sum_is_caught(monkeypatch):
         property(lambda plan: Fraction(1)),
     )
 
-    with pytest.raises(SpecTheoryError, match="Equation"):
+    with pytest.raises(SpecTheoryCheckError, match="Equation"):
         tokens_per_step(2, Fraction(1, 2))
 
 
