@@ -1,7 +1,10 @@
 """Tests of the Day 88 spec_theory_cli commands and their exit codes."""
 
 import json
+import os
 import shutil
+import subprocess
+import sys
 from fractions import Fraction
 from pathlib import Path
 
@@ -17,6 +20,19 @@ ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "config/day-88-spec-theory.json"
 LOADS = lambda: (1.0, 2.5, 3.25)  # noqa: E731
 REFERENCED = ("day-61-inference-plan.json", "day-82-triton-tc.json")
+# The seal of the report of the pinned config. The report has no host or time
+# field, so each host gives the same seal.
+PINNED_SHA256 = "bc3d7cda093671ade4bc6d1e4769bfb5bdf5d332f9495602c985e8f0e27d835e"
+# A None entry in sys.modules makes every import of that name fail.
+BLOCKED = ("torch", "matplotlib", "triton")
+WITHOUT = """
+import importlib
+import sys
+for name in sys.argv[1].split(","):
+    sys.modules[name] = None
+module, attribute = sys.argv[2].split(":")
+sys.exit(getattr(importlib.import_module(module), attribute)(sys.argv[3:]))
+"""
 
 
 def run(capsys, *argv):
@@ -216,3 +232,36 @@ def test_invalid_inputs_exit_2(tmp_path, capsys):
     assert stopped.value.code == 2
     with pytest.raises(SystemExit):
         main(["simulate", "--config", str(CONFIG)])
+
+
+def without_torch(*argv):
+    return subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            WITHOUT,
+            ",".join(BLOCKED),
+            f"{spec_theory_cli.__name__}:main",
+            *argv,
+        ],
+        capture_output=True,
+        text=True,
+        timeout=300,
+        check=False,
+        env={**os.environ, "PYTHONPATH": str(ROOT / "src")},
+    )
+
+
+def test_the_commands_run_without_torch_and_give_the_pinned_seal(tmp_path):
+    report = tmp_path / "out" / "report.json"
+    report.parent.mkdir()
+
+    built = without_torch("prove", "--config", str(CONFIG), "--output", str(report))
+    verified = without_torch("verify", "--report", str(report), "--config", str(CONFIG))
+
+    assert built.returncode == EXIT_OK, built.stderr
+    assert built.stdout.splitlines()[-1].startswith(
+        f"spec_theory_report={PINNED_SHA256} config=day-88-spec-theory "
+    )
+    assert verified.returncode == EXIT_OK, verified.stderr
+    assert verified.stdout.startswith(f"verified_spec_theory={PINNED_SHA256} ")
