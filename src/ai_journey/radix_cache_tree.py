@@ -249,9 +249,13 @@ class RadixTree:
                 break
             edge = child.tokens
             limit = min(len(edge), len(tokens) - index)
-            common = 1
-            while common < limit and edge[common] == tokens[index + common]:
-                common += 1
+            # One slice compare covers a whole edge; a token walk finds a split.
+            if tokens[index : index + limit] == edge[:limit]:
+                common = limit
+            else:
+                common = 1
+                while edge[common] == tokens[index + common]:
+                    common += 1
             steps.append((child, common))
             index += common
             if common < len(edge):
