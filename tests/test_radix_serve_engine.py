@@ -74,6 +74,49 @@ def test_reuse_saves_prefill_tokens_and_still_matches(small):
     assert sum(run.hit_tokens) >= 12 * (len(shared.requests) - 2)
 
 
+def test_the_model_embeds_only_the_uncached_suffix_of_each_prompt(small, monkeypatch):
+    """Count the tokens that reach the model in each prefill of a pass.
+
+    A prefill embeds one padded grid of the admitted prompts. Its width is the
+    longest uncached suffix, so no cached prefix token runs through the model.
+    """
+
+    config, model, workloads = small
+    capacity = config.cache.capacity_tokens
+    engine = RadixSlotEngine(model, slots=2, slot_tokens=config.slot_tokens)
+    grids, suffixes = [], []
+    prefill_from = engine.prefill_from
+
+    def counted(slots, prompts, starts):
+        suffixes.append([len(prompt) - start for prompt, start in zip(prompts, starts)])
+        return prefill_from(slots, prompts, starts)
+
+    def record(module, inputs, output):
+        # A decode step embeds one token for each slot, a 1-D tensor.
+        if inputs[0].dim() == 2:
+            grids.append(tuple(inputs[0].shape))
+
+    monkeypatch.setattr(engine, "prefill_from", counted)
+    handle = model.token_embedding.register_forward_hook(record)
+    try:
+        for workload in workloads:
+            for mode in MODES:
+                grids.clear()
+                suffixes.clear()
+                run = run_pass(engine, workload, mode, capacity)
+                plan = plan_pass(workload, 2, mode, capacity).to_mapping()
+                computed = sum(sum(sizes) for sizes in suffixes)
+
+                assert run.outputs == workload.outputs
+                assert grids == [(len(sizes), max(sizes)) for sizes in suffixes]
+                assert computed == plan["computed_prefill_tokens"]
+                assert computed + plan["hit_tokens"] == workload.prompt_tokens
+                if mode != "no-reuse" and workload.name != "control":
+                    assert computed < workload.prompt_tokens
+    finally:
+        handle.remove()
+
+
 def test_a_full_prefill_gives_the_first_tokens_of_the_day_87_engine(small):
     config, model, workloads = small
     prompts = [request.prompt for request in workloads[3].requests[:3]]
