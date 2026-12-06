@@ -2115,7 +2115,9 @@
     "tests/test_spec_theory_report.py",
     "tests/test_spec_theory_sampling.py",
     "tests/test_spec_theory_simulation.py",
-    "tests/test_spec_theory_verify.py"
+    "tests/test_spec_theory_verify.py",
+    "tests/test_spec_decode_delivery.py",
+    "tests/test_spec_theory_delivery.py"
   ],
   "required_directories": [
     "days",

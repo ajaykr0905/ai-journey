@@ -2408,6 +2408,201 @@ compare a real prefix cache hit rate with this simulator. See the
 [prefix cache guide](docs/prefix-cache-disaggregation-lab.md) and the
 [load-test guide](docs/serve-load-test-lab.md).
 
+## Measure speculative decoding on the local decode loop and model its gain
+
+The Day 88 labs have two parts. The first part measures greedy speculative
+decoding on the KV-cache decode loop of this repository. It runs in one
+process, on the CPU and on the Apple GPU. A seeded, untrained target decoder of
+3,454,464 parameters decodes plain and with two drafters. One drafter is a
+seeded, untrained draft decoder of 123,840 parameters. The other drafter is
+prompt lookup over n-grams, the `ngram` method of vLLM.
+
+The second part computes the formulas of Leviathan, Kalman and Matias 2023 in
+exact fractions. It proves speculative sampling exact on small vocabularies,
+and it models the gain on declared A100 and H100 inputs. Two commands do this
+work:
+
+- `ai-journey-spec-decode` runs the measured lab and verifies its report.
+  Only its `run` command needs torch.
+- `ai-journey-spec-theory` prints the formula tables, the proofs and the
+  cost model. It also builds and verifies a sealed report. It needs no torch
+  and no GPU.
+
+The two guides show the same commands in the form
+`python -m ai_journey.<module>`. These commands run the measured lab on
+this host and recompute its report on any host with NumPy:
+
+```bash
+ai-journey-spec-decode run --config config/day-88-spec-decode.json --output /tmp/day-88-spec-decode.json --require-mps
+ai-journey-spec-decode verify --report /tmp/day-88-spec-decode.json --config config/day-88-spec-decode.json
+```
+
+The run times plain decoding and each drafter at k = 2, 4 and 8, on the CPU
+and on the Apple GPU through MPS. Each output must equal the greedy output
+of the target, token for token. The mix holds 16 requests. Request `i` is
+repetitive when `i` is even, and distinct when `i` is odd.
+
+The pinned run started on 2026-12-05 at 17:39 IST under the shared timing
+lock. The `uptime` command printed load averages of 2.82, 3.14 and 3.06
+before the run, and 2.80, 3.12 and 3.06 after it. Other jobs made that load.
+The run compared the tokens of 112 passes with plain greedy decoding, with
+no mismatch.
+
+The traces of the MPS sides equal those of the CPU sides, so one table holds
+both devices. A verify step is a step with one or more drafts. The mean
+acceptance length counts the accepted drafts and the target token of each
+verify step, as vLLM does.
+
+| Side | Steps | Verify steps | Drafted | Accepted | Acceptance rate | Mean acceptance length | Tokens per step |
+|---|---|---|---|---|---|---|---|
+| `cpu-draft-model-k2` | 720 | 704 | 1392 | 1 | 0.0007 | 1.0014 | 1.0014 |
+| `cpu-draft-model-k4` | 720 | 704 | 2720 | 1 | 0.0004 | 1.0014 | 1.0014 |
+| `cpu-draft-model-k8` | 720 | 704 | 5184 | 1 | 0.0002 | 1.0014 | 1.0014 |
+| `cpu-ngram-k2` | 603 | 327 | 623 | 118 | 0.1894 | 1.3609 | 1.1957 |
+| `cpu-ngram-k4` | 592 | 315 | 1093 | 129 | 0.1180 | 1.4095 | 1.2179 |
+| `cpu-ngram-k8` | 590 | 313 | 1830 | 131 | 0.0716 | 1.4185 | 1.2220 |
+
+In the pinned run, the draft model accepted 1 of 1,392 drafts at k = 2.
+Every accepted n-gram draft came from a repeat in the output of the target.
+These acceptance rates say nothing about a trained draft model or about real
+text.
+
+The speedup of a side is the median decode time of plain decoding over the
+median decode time of the side, on the same device. The parts come from the
+median pass of each side. The draft cost and the verify cost of a step are
+in plain steps. Each value comes from the pinned run, at the load averages
+above:
+
+| Side | Tokens per step | Draft cost | Verify cost | Step cost | Speedup | End-to-end speedup |
+|---|---|---|---|---|---|---|
+| `cpu-draft-model-k2` | 1.0014 | 0.4491 | 2.3256 | 2.7747 | 0.3609 | 0.3782 |
+| `cpu-draft-model-k4` | 1.0014 | 0.8279 | 2.3690 | 3.1969 | 0.3132 | 0.3297 |
+| `cpu-draft-model-k8` | 1.0014 | 1.5347 | 2.5443 | 4.0790 | 0.2455 | 0.2600 |
+| `cpu-ngram-k2` | 1.1957 | 0.0112 | 1.7002 | 1.7114 | 0.6987 | 0.7166 |
+| `cpu-ngram-k4` | 1.2179 | 0.0113 | 1.7132 | 1.7244 | 0.7063 | 0.7241 |
+| `cpu-ngram-k8` | 1.2220 | 0.0116 | 1.7946 | 1.8062 | 0.6766 | 0.6950 |
+| `mps-draft-model-k2` | 1.0014 | 0.6945 | 1.3547 | 2.0492 | 0.4887 | 0.4978 |
+| `mps-draft-model-k4` | 1.0014 | 1.0117 | 1.5087 | 2.5204 | 0.3973 | 0.4102 |
+| `mps-draft-model-k8` | 1.0014 | 1.6382 | 1.7716 | 3.4099 | 0.2937 | 0.3065 |
+| `mps-ngram-k2` | 1.1957 | 0.0036 | 1.1893 | 1.1929 | 1.0023 | 1.0043 |
+| `mps-ngram-k4` | 1.2179 | 0.0036 | 1.2500 | 1.2536 | 0.9715 | 0.9765 |
+| `mps-ngram-k8` | 1.2220 | 0.0037 | 1.4369 | 1.4406 | 0.8483 | 0.8620 |
+
+The draft model is the slowest side at each `k` on both devices. On the
+CPU, a verify pass costs much more than a plain step. On MPS, the speedup of
+`mps-ngram-k2` is 1.0023. That is break-even, not a gain.
+
+A later run of the pinned config started on 2026-12-05 at 18:13 IST under
+the timing lock. The `uptime` command printed load averages of 2.15, 1.98
+and 2.30 before it, and 2.73, 2.29 and 2.36 after it. Its speedup of
+`mps-ngram-k2` was 0.9812, and each other speedup was lower than in the
+pinned run too. So no side is clearly faster than plain decoding on this
+host.
+
+These commands print the formula tables, the proofs and the cost model, and
+they build and recompute the sealed report:
+
+```bash
+ai-journey-spec-theory tables --config config/day-88-spec-theory.json
+ai-journey-spec-theory prove --config config/day-88-spec-theory.json
+ai-journey-spec-theory cost \
+  --config config/day-88-spec-theory.json \
+  --output /tmp/day-88-spec-theory.json
+ai-journey-spec-theory verify \
+  --report /tmp/day-88-spec-theory.json \
+  --config config/day-88-spec-theory.json
+```
+
+One speculative step gives `E(k, alpha) = (1 - alpha^(k + 1)) / (1 - alpha)`
+tokens, from Equation (1) of the paper. With a draft cost ratio `c`, the
+gain is `S(k, alpha, c) = E(k, alpha) / (k c + 1)`, from Theorem 3.8. The
+best `k` and its gain `S`, written as "k / S", for each `alpha` and draft
+cost ratio `c`:
+
+| alpha | c = 0.05 | c = 0.10 | c = 0.20 | c = 0.30 | c = 0.40 | c = 0.50 |
+|---|---|---|---|---|---|---|
+| 0.50 | 3 / 1.630 | 2 / 1.458 | 1 / 1.250 | 1 / 1.154 | 1 / 1.071 | 0 / 1.000 |
+| 0.55 | 4 / 1.759 | 3 / 1.553 | 2 / 1.323 | 1 / 1.192 | 1 / 1.107 | 1 / 1.033 |
+| 0.60 | 4 / 1.921 | 3 / 1.674 | 2 / 1.400 | 1 / 1.231 | 1 / 1.143 | 1 / 1.067 |
+| 0.65 | 5 / 2.113 | 3 / 1.805 | 2 / 1.480 | 2 / 1.295 | 1 / 1.179 | 1 / 1.100 |
+| 0.70 | 6 / 2.353 | 4 / 1.981 | 3 / 1.583 | 2 / 1.369 | 2 / 1.217 | 1 / 1.133 |
+| 0.75 | 7 / 2.666 | 5 / 2.192 | 3 / 1.709 | 2 / 1.445 | 2 / 1.285 | 1 / 1.167 |
+| 0.80 | 8 / 3.092 | 6 / 2.470 | 4 / 1.868 | 3 / 1.554 | 2 / 1.356 | 2 / 1.220 |
+| 0.85 | 10 / 3.701 | 7 / 2.853 | 5 / 2.076 | 4 / 1.686 | 3 / 1.448 | 2 / 1.286 |
+| 0.90 | 13 / 4.674 | 10 / 3.431 | 7 / 2.373 | 5 / 1.874 | 4 / 1.575 | 3 / 1.376 |
+
+Speculation pays in 53 of the 54 cells. The gain falls fast as `c` grows.
+All 12 numbers of Table 1 of the paper reproduce at their two printed
+decimals. The printed `alpha` and `c` give 9 of the 12 printed EXP values of
+Table 4. In the other 3 rows, the range of the rounding reaches the printed
+EXP.
+
+All 27 cells of the seeded draws pass at `k = 2`, 4 and 8. The config
+declares 8 sampling cases. In each case, the output equals `p` exactly, and
+the acceptance equals `sum(min(p, q))`.
+
+The cost model uses the Day 61 lab plan of a 7B-class target decoder and
+the declared A100 and H100 inputs of Day 82. The cost tables are a model.
+They are not a measurement. The column "First batch where it stops" counts
+only the verdict `decode`. The column "First batch that does not fit" gives
+the first batch that does not fit even without speculation.
+
+| GPU | Context | alpha | Largest batch that pays | First batch where it stops | First compute-bound decode batch | First batch that does not fit |
+|---|---|---|---|---|---|---|
+| a100-sxm4-80gb | 256 | 0.6 | 128 | 256 | 256 | none |
+| a100-sxm4-80gb | 256 | 0.8 | 128 | 256 | 256 | none |
+| a100-sxm4-80gb | 2048 | 0.6 | 128 | none | none | 256 |
+| a100-sxm4-80gb | 2048 | 0.8 | 128 | none | none | 256 |
+| h100-sxm5-80gb | 256 | 0.6 | 256 | 512 | 1024 | none |
+| h100-sxm5-80gb | 256 | 0.8 | 512 | 1024 | 1024 | none |
+| h100-sxm5-80gb | 2048 | 0.6 | 128 | none | none | 256 |
+| h100-sxm5-80gb | 2048 | 0.8 | 128 | none | none | 256 |
+
+On the A100 at 256 tokens, speculation pays up to batch 128. On the H100 at
+256 tokens, it pays up to batch 512 at `alpha = 0.8`. At 2048 tokens,
+speculation pays at every batch of the grid that fits, and the KV budget
+stops the batch at 256 first. Between the grid points 128 and 256, the room
+for one guess ends after batch 185.
+
+The speculative decoding commands exit 0 on success and 1 when a report
+fails verification. They exit 2 for usage errors, unreadable or invalid
+inputs, or a refused output. A run also exits 2 when its tokens differ from
+plain greedy decoding or a trace changes. So does a run that fails the
+reference lead, the budget or the verification of its own report. They exit
+3 when the host lacks torch or `os.getloadavg`, or MPS when the run requires
+it, and 130 after a SIGINT.
+
+The theory commands exit 0 on success. They exit 1 when a pattern, a paper
+row, a draw, a proof or a report fails. They exit 2 for usage errors,
+invalid inputs or a refused output. No theory command needs vLLM, a GPU or
+a network, so they never exit 3.
+
+Evidence boundary: the measured lab ran small, seeded, untrained models in
+one Python process on one shared host, at the stated load averages. Its
+numbers are host-specific CPU and Apple GPU (MPS) measurements, not
+portable figures. It ran no vLLM, no GPU server, no CUDA and no NVIDIA GPU.
+The theory lab timed nothing. Its cost tables come from declared A100 and
+H100 inputs and the stated formulas. No target model, draft model or GPU ran
+for them.
+
+CI job `spec-decode-contracts` runs the speculative decoding tests on Linux
+with CPU-only torch. Its installed run of the documented command requires
+MPS, so it must exit 3 there. Then one tiny CPU run tests correctness only.
+The installed `verify` must accept that report and the recorded report.
+
+CI job `spec-theory-contracts` runs the theory tests with NumPy and without
+torch. It runs the installed `tables`, `prove` and `cost` commands, and it
+requires the seal of the report of the pinned config. Then the installed
+`verify` must accept that report. No run of either job with the Day 88 files
+happened yet.
+
+Ajay must still watch GPU MODE Lecture 22, "Hacker's Guide to Speculative
+Decoding in vLLM", and the vLLM Office Hours session "Speculative Decoding
+in vLLM". Ajay must still enable speculative decoding in a real vLLM server
+and measure the latency on his own workload. See the
+[speculative decoding guide](docs/speculative-decoding-lab.md) and the
+[theory guide](docs/speculative-decoding-theory-lab.md).
+
 ## Project 1 release status
 
 The flagship is a decoder-only transformer training and serving lab with
