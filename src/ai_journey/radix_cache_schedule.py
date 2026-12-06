@@ -2,7 +2,7 @@
 
 The paragraph "Cache-aware scheduling" in Section 3 of the SGLang paper sorts
 the waiting requests by matched prefix length and serves the longer matches
-first, "instead of using a first-come, first-served schedule". Algorithm 1
+first, "instead of using a first-come-first-served schedule". Algorithm 1
 in Appendix A.2 does this for continuous batching. Theorem 3.1 states that a
 depth-first order of the requests' radix tree reaches the optimal hit rate
 of an offline batch when the cache holds at least the longest request, and

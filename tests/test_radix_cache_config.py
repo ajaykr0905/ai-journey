@@ -2,6 +2,7 @@
 
 import copy
 import json
+import re
 import shutil
 from fractions import Fraction
 from pathlib import Path
@@ -130,3 +131,26 @@ def test_a_bad_file_is_refused(tmp_path):
         load_config(path)
     with pytest.raises(RadixCacheError, match="config"):
         load_config(tmp_path / "missing.json")
+
+
+def test_the_statements_keep_the_v2_words_and_the_v2_footnote_number():
+    # arXiv:2312.07104v2 writes the schedule with hyphens and no comma. Its
+    # note on output tokens is footnote 1, the first footnote of the paper.
+    config = load_config(PATH)
+
+    assert config.paper("cache-aware-order").states.endswith(
+        "instead of using a first-come-first-served schedule."
+    )
+    assert "first-come, first-served" not in config.paper("cache-aware-order").states
+    assert config.paper("output-recompute").section == "3, footnote 1"
+
+
+def test_the_source_title_names_each_section_that_a_statement_cites():
+    config = load_config(PATH)
+    title = config.source("sglang-paper").title
+    named = set(re.findall(r"\b[0-9]+\b", title.split("v2,", 1)[1]))
+    cited = {
+        item.section.split(",")[0].split(".")[0] for item in config.paper_statements
+    }
+
+    assert cited <= named, sorted(cited - named)

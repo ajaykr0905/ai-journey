@@ -373,6 +373,10 @@ def test_the_paper_table_quotes_the_config_in_its_order():
     text = flat(guide())
     assert source.url in text and source.read_on in text
     assert "arXiv:2312.07104v2" in text
+    # The prose names the same footnote as the config.
+    footnote = CONFIG.paper("output-recompute").section.rsplit(" ", 1)[1]
+    assert f"Footnote {footnote} of the paper notes that" in text
+    assert len(re.findall(r"Footnote [0-9]", text)) == 1
 
 
 def test_the_random_runs_that_the_guide_names_mix_those_steps():
