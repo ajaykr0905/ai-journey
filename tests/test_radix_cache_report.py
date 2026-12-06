@@ -6,6 +6,7 @@ import pytest
 
 from ai_journey import radix_cache_compare
 from ai_journey.kernel_launch_io import canonical_json_bytes, canonical_sha256
+from ai_journey.prefix_cache_workload import RequestSpec
 from ai_journey.radix_cache_config import load_config, read_workloads
 from ai_journey.radix_cache_report import (
     DIGEST_FIELD,
@@ -17,6 +18,7 @@ from ai_journey.radix_cache_report import (
     rule_mapping,
     seal_report,
 )
+from ai_journey.radix_cache_runs import make_side, run_requests
 from ai_journey.radix_cache_tree import RadixCacheCheckError, RadixCacheError
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -130,3 +132,31 @@ def test_the_seal_covers_every_other_field(report):
         seal_report([report])
     changed = {**report, "cases": report["cases"][:4]}
     assert report_digest(changed) != sealed[DIGEST_FIELD]
+
+
+def test_the_rules_state_the_unit_of_each_count_that_differs_by_side(report):
+    # The same 4 duplicate tokens count as 1 block on a block side and as 4
+    # tokens on the radix side, so the rules must name each unit.
+    requests = (
+        RequestSpec("a", (1, 2, 3), (4, 9), None),
+        RequestSpec("b", (1, 2, 3, 4, 5), (6,), None),
+    )
+    found = {}
+    for label in ("block-4", "radix-finish"):
+        record = run_requests(
+            requests, make_side(label, 64), workload="lab", order="fcfs", max_running=2
+        )
+        found[label] = record.counts["duplicates"]
+    assert found == {"block-4": 1, "radix-finish": 4}
+    for run in report["compare"]["runs"]:
+        if run["cache"].startswith("block-"):
+            size = int(run["cache"].split("-")[1])
+            assert run["evicted_tokens"] == run["evictions"] * size
+            assert run["splits"] == 0
+    radix = [run for run in report["compare"]["runs"] if run["evictions"]]
+    assert any(run["evicted_tokens"] > run["evictions"] for run in radix)
+
+    counts = " ".join(report["rules"].get("counts", "").split())
+    assert "evicted blocks on a block side and evicted nodes on a radix side" in counts
+    assert "duplicate full blocks that a block side keeps" in counts
+    assert "the duplicate tokens that the radix tree frees" in counts

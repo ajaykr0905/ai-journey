@@ -112,6 +112,13 @@ RULES = {
         "Peak used slots: used blocks times the block size, or protected and "
         "private tokens."
     ),
+    "counts": (
+        "evictions counts evicted blocks on a block side and evicted nodes on a "
+        "radix side. evicted_tokens counts the evicted tokens on each side. "
+        "duplicates counts the duplicate full blocks that a block side keeps, "
+        "and the duplicate tokens that the radix tree frees. A block side has no "
+        "splits."
+    ),
     "wait": (
         "A request may start at step 0, or in the step after the request that it "
         "waits for finishes. Its wait is the steps from then to its admission."

@@ -92,10 +92,10 @@ its section. This table quotes each statement or a part of it:
 | lru-leaf | 3 | "we introduce a simple LRU eviction policy that evicts the least recently used leaf first. By evicting leaves first, we enable the re-use of their common ancestors until those ancestors become leaves and are also evicted." |
 | reference-counter | 3 | "each node maintains a reference counter indicating how many running requests are using it. A node is evictable if its reference counter is zero." |
 | shared-pool | 3 | "we do not preallocate a fixed-size memory pool as a cache. Instead, we let the cached tokens and the currently running requests share the same memory pool." |
-| cache-aware-order | 3 | "we sort the requests by matched prefix length and prioritize requests with longer matched prefixes instead of using a first-come-first-served schedule" |
+| cache-aware-order | 3 | "we sort the requests by matched prefix length and prioritize requests with longer matched prefixes instead of using a first-come, first-served schedule" |
 | dfs-order | 3 | "The longest-shared-prefix-first order is equivalent to a depth-first search order." |
 | starvation | 3 | "While greedy cache-aware scheduling can achieve high throughput, it can lead to starvation. We leave its integration with other fair scheduling methods [42] as future work." |
-| output-recompute | 3, footnote 1 | "the unpredictable number of output tokens can cause the recomputation of the KV cache" |
+| output-recompute | 3, footnote 2 | "the unpredictable number of output tokens can cause the recomputation of the KV cache" |
 | near-optimal | 6.2 | "showing that our cache-aware scheduling approaches 96% of the optimal hit rate on average." |
 | vllm-baseline | 6.1 | "We use vLLM v0.2.5 and its default API server" |
 | vllm-related | 7 | "vLLM [23] and ChunkedAttention [58] explore some simple reuse cases (e.g., system prompt sharing) but do not cover multi-level tree-structured sharing or LRU caching." |
@@ -307,6 +307,11 @@ counts each token whose KV the pool holds for use or reuse. For blocks, those
 are the tokens in blocks in use and in cached free blocks. For the radix
 cache, those are the tree tokens and the private tokens.
 
+The report rule `counts` names the unit of each count that depends on the
+side. A block side counts evictions and duplicates in blocks. The radix cache
+counts evicted nodes and duplicate tokens. Thus the table gives evicted tokens,
+which both sides count in the same unit.
+
 All 36 runs read the same stand-ins as a run with no cache.
 
 | Workload | Cache tokens | Cache | Hit rate | Saved prefill tokens | Peak used slots | Peak cached tokens | Evicted tokens | Admission waits | Steps |
@@ -517,9 +522,11 @@ Any order must compute each edge of the prompt tree once. The edges hold
 | lspf | 192 | 312 | 0.619 | yes |
 
 The order `lspf` computes exactly 192 tokens, the bound of the proof in
-Appendix A.3. Arrival order computes 408 tokens. Footnote 1 of the paper notes
+Appendix A.3. Arrival order computes 408 tokens. Footnote 2 of the paper notes
 that, in practice, unknown output lengths can force a recompute. Here the lab
 admits a request only when its whole output fits, so no output forces one.
+The number 2 comes from the v2 PDF. The HTML page of v2 does not count the
+author note, so it gives this note the number 1.
 
 ### Starvation
 
@@ -602,9 +609,10 @@ and a summary. Two builds give the same bytes. The report holds no host name,
 clock or time. A SHA-256 over the canonical JSON of all other fields seals the
 report. The seal detects drift. It is not a signature.
 
-The pinned config gives the report digest
-`87b68bcf2dd8874e76f5455b2006cd73da784d9431723514a4302b4d3c7c8f54`. The guide
-test builds the report again and compares the digest.
+The field `report_sha256` holds the seal. For the pinned config, the seal is
+`479c37aa97386bab2b58c4f54ac7422005e3a913c56ec36203a57fab336f0374`. The seal is
+not the SHA-256 of the report file. The guide test builds the report again and
+compares the seal.
 
 The verifier in `radix_cache_verify` trusts no number in the report. It
 recomputes each section with its own code:

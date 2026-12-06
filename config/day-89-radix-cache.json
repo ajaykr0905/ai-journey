@@ -61,7 +61,7 @@
       "key": "cache-aware-order",
       "section": "3",
       "source": "sglang-paper",
-      "states": "In the batch-processing setting we sort the requests by matched prefix length and prioritize requests with longer matched prefixes instead of using a first-come-first-served schedule."
+      "states": "In the batch-processing setting we sort the requests by matched prefix length and prioritize requests with longer matched prefixes instead of using a first-come, first-served schedule."
     },
     {
       "key": "dfs-order",
@@ -77,7 +77,7 @@
     },
     {
       "key": "output-recompute",
-      "section": "3, footnote 1",
+      "section": "3, footnote 2",
       "source": "sglang-paper",
       "states": "In practice, the computation is not the same as what is described in the proof of Theorem 3.1 because the unpredictable number of output tokens can cause the recomputation of the KV cache."
     },

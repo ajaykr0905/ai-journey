@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from ai_journey import radix_cache_schedule
 from ai_journey.kernel_launch_io import canonical_sha256
 from ai_journey.prefix_cache_blocks import PrefixCacheError
 from ai_journey.prefix_cache_config import load_config as load_day87
@@ -134,15 +135,28 @@ def test_a_bad_file_is_refused(tmp_path):
 
 
 def test_the_statements_keep_the_v2_words_and_the_v2_footnote_number():
-    # arXiv:2312.07104v2 writes the schedule with hyphens and no comma. Its
-    # note on output tokens is footnote 1, the first footnote of the paper.
+    # The v2 PDF, its HTML page and its TeX source all write "first-come,
+    # first-served" with a comma. The PDF counts the author note as footnote 1,
+    # so the note on output tokens is footnote 2. The HTML page numbers it 1.
     config = load_config(PATH)
 
     assert config.paper("cache-aware-order").states.endswith(
-        "instead of using a first-come-first-served schedule."
+        "instead of using a first-come, first-served schedule."
     )
-    assert "first-come, first-served" not in config.paper("cache-aware-order").states
-    assert config.paper("output-recompute").section == "3, footnote 1"
+    assert "first-come-first-served" not in config.paper("cache-aware-order").states
+    assert config.paper("output-recompute").section == "3, footnote 2"
+
+
+def test_the_schedule_docstring_quotes_the_words_that_the_config_pins():
+    # The docstring names the paragraph and quotes two of its statements.
+    doc = " ".join(radix_cache_schedule.__doc__.split())
+    name, *quotes = re.findall(r'"([^"]+)"', doc)
+    states = [item.states for item in load_config(PATH).paper_statements]
+
+    assert name == "Cache-aware scheduling"
+    assert len(quotes) == 2
+    for quote in quotes:
+        assert any(quote in words for words in states), quote
 
 
 def test_the_source_title_names_each_section_that_a_statement_cites():

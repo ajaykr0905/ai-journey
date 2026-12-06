@@ -377,6 +377,12 @@ def test_the_paper_table_quotes_the_config_in_its_order():
     footnote = CONFIG.paper("output-recompute").section.rsplit(" ", 1)[1]
     assert f"Footnote {footnote} of the paper notes that" in text
     assert len(re.findall(r"Footnote [0-9]", text)) == 1
+    # The v2 PDF counts the author note, but its HTML page does not.
+    assert f"The number {footnote} comes from the v2 PDF." in text
+    assert (
+        "The HTML page of v2 does not count the author note, so it gives this "
+        f"note the number {int(footnote) - 1}."
+    ) in text
 
 
 def test_the_random_runs_that_the_guide_names_mix_those_steps():
@@ -533,6 +539,12 @@ def test_the_workload_and_comparison_tables_are_the_grid(report):
         f"{tokens // size} blocks. A radix cache of {tokens} tokens has {tokens} "
         "pages of one token."
     ) in text
+    # The table shows evicted tokens: the other counts change unit by side.
+    rule = " ".join(report["rules"]["counts"].split())
+    assert "evicted blocks on a block side and evicted nodes on a radix side" in rule
+    assert "The report rule `counts` names the unit of each count" in text
+    assert "A block side counts evictions and duplicates in blocks." in text
+    assert "The radix cache counts evicted nodes and duplicate tokens." in text
     assert summary["compare_runs_matching_cold_kv"] == summary["compare_runs"]
     assert f"All {summary['compare_runs']} runs read the same stand-ins" in text
     saved = summary["saved_prefill_tokens"]
@@ -848,6 +860,8 @@ def test_the_report_digest_is_a_fresh_build(report):
     text = flat(guide())
 
     assert f"`{report['report_sha256']}`" in text
+    assert "The field `report_sha256` holds the seal." in text
+    assert "The seal is not the SHA-256 of the report file." in text
     assert report["summary"]["schedule_runs"] == len(report["schedule"]["runs"])
     assert report["summary"]["schedule_runs_matching_cold_kv"] == 36
 

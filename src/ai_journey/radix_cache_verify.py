@@ -12,9 +12,9 @@ it recomputes every section with its own code instead of the lab's:
   token of each radix edge, so a split only sets a flag, and an eviction
   removes the tokens from a leaf up to the flag above it. The model shares
   no code with ``radix_cache_tree``. It finds a match from the path that it
-  found last time for the same request: a node lives only while its
-  descendants live, so the deepest live node of that path is a binary
-  search away;
+  found last time for the same request. An eviction removes a leaf, so a
+  node lives only while its ancestors live, and the deepest live node of
+  that path is a binary search away;
 * the block cache with the list cache of the Day 87 verifier, and the
   cached tokens of that cache with a count of its own;
 * the run loop, both orders, the worked example, the five cases, the

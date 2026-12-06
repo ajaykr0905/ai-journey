@@ -281,3 +281,20 @@ def test_the_verifier_uses_no_model_code_of_the_lab():
         ("radix_cache_report", "seal_report"),
         ("radix_cache_tree", "RadixCacheError"),
     }
+
+
+def test_the_verifier_states_the_liveness_rule_that_its_path_search_needs():
+    # An eviction removes a leaf. A live node keeps each ancestor alive, but a
+    # descendant can go first. The binary search of a path needs the first fact.
+    doc = " ".join(radix_cache_verify.__doc__.split())
+    assert "a node lives only while its ancestors live" in doc
+    assert "while its descendants live" not in doc
+
+    model = radix_cache_verify._Radix(8)
+    model.private = 5
+    model.insert((1, 2, 3, 4, 5), 5)
+    model.match("a", (1, 2))
+    assert model.evict(1) == ["3-5"]
+    alive = [node for node in range(1, len(model.up)) if model.alive[node]]
+    assert alive == [1, 2]
+    assert all(model.alive[model.up[node]] for node in alive)
