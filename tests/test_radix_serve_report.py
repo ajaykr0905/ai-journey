@@ -3,6 +3,7 @@
 import dataclasses
 
 import pytest
+import torch
 
 from ai_journey.memory_access_plan import canonical_json_bytes
 from ai_journey.memory_access_report import DIGEST_FIELD, report_digest
@@ -86,7 +87,9 @@ def synthetic_result(config, devices=("cpu",)):
             side.batch_size * config.slot_tokens * per_token for side in sides
         ),
         timer="injected",
-        torch_version="2.15.0",
+        # A CPU wheel on Linux adds a local label such as "+cpu" to the
+        # version, so take the version from the torch that runs the test.
+        torch_version=str(torch.__version__),
         cpu_threads=config.load.cpu_threads,
         elapsed_ns=timed + 10**6,
         load_before=LOAD,
@@ -117,6 +120,7 @@ def test_a_stand_in_runner_makes_a_synthetic_sealed_report(synthetic):
     assert report[DIGEST_FIELD] == report_digest(report)
     assert len(report["sides"]) == 24
     assert report["checks"]["mismatched_sequences"] == 0
+    assert report["environment"]["torch_version"] == str(torch.__version__)
 
 
 def test_each_side_keeps_the_counts_of_its_plan(synthetic):
