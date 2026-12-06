@@ -39,7 +39,9 @@ python -m ai_journey.radix_serve_cli verify --report /tmp/day-89-radix-serve.jso
 ```
 
 From a source checkout, put `PYTHONPATH=src` in front of each command. The
-parser uses the program name `ai-journey-radix-serve`. `verify` never
+parser uses the program name `ai-journey-radix-serve`. An install of the
+package adds a console script of that name, and it runs the same commands.
+`verify` never
 imports torch and never calls `os.getloadavg`, so it runs on a host without
 torch.
 

@@ -351,13 +351,14 @@ def test_every_documented_command_parses_and_names_real_files():
         if "--output" in words:
             assert words[words.index("--output") + 1].startswith("/tmp/")
     assert f"`{radix_cache_cli.PROG}`" in guide()
-    # No console script names this lab, so the guide runs the module.
+    # The console script of the package runs the same parser as the module.
     scripts = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))[
         "project"
     ]["scripts"]
-    assert radix_cache_cli.PROG not in scripts
-    assert "ai_journey.radix_cache_cli:main" not in scripts.values()
-    assert "has no console script for this lab" in flat(guide())
+    assert scripts[radix_cache_cli.PROG] == "ai_journey.radix_cache_cli:main"
+    assert "An install of the package adds a console script of that name" in (
+        flat(guide())
+    )
 
 
 def test_the_paper_table_quotes_the_config_in_its_order():

@@ -47,9 +47,9 @@ PYTHONPATH=src python -m ai_journey.radix_cache_cli verify \
   --config config/day-89-radix-cache.json
 ```
 
-The parser uses the program name `ai-journey-radix-cache`. The file
-`pyproject.toml` has no console script for this lab, so the commands run the
-module.
+The parser uses the program name `ai-journey-radix-cache`. An install of
+the package adds a console script of that name, and it runs the same
+commands. From a source checkout, the commands run the module.
 
 - `simulate` replays the worked example on the radix tree. It prints one line
   for each step, the totals and a host line. The host line gives the load
