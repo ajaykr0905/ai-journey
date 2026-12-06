@@ -32,6 +32,8 @@ ROOT = Path(__file__).resolve().parents[1]
 JOB = "serve-load-contracts"
 # The Day 86 paged attention job comes right before this job.
 PREVIOUS = "metal-paged-contracts"
+# The Day 88 speculative decoding job was appended right after this job.
+NEXT = "spec-decode-contracts"
 SOURCES = "src/ai_journey/serve_load_*.py"
 TESTS = "tests/test_serve_load_*.py"
 EVIDENCE = "$RUNNER_TEMP/serve-load-evidence/"
@@ -165,7 +167,7 @@ def test_the_serve_load_job_follows_the_metal_paged_job():
 
     assert jobs.count(JOB) == 1
     assert jobs[jobs.index(JOB) - 1] == PREVIOUS
-    assert jobs[-1] == JOB
+    assert jobs[jobs.index(JOB) + 1] == NEXT
 
 
 def test_ci_gates_the_serve_load_lab_with_cpu_only_torch():
