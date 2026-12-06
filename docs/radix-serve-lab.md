@@ -376,9 +376,10 @@ whatever the workload and the mode.
 
 For each device and batch size, the report fits one line by least squares
 to the no-reuse sides of all four workloads. Each timed pass gives one
-point for each request: `x` is the prefill tokens of its admission tick,
-and `y` is its TTFT. So the slope is the time of one prefill token. The
-intercept holds the decode step and the fixed cost of a tick.
+point for each request: `x` is the real prefill tokens of its admission
+tick, and `y` is its TTFT. At batch size 1, the slope is then the time of
+one prefill token. The intercept holds the fixed cost of a tick. At batch
+sizes 4 and 8, it also holds the decode step of a mixed tick.
 
 | Device | Batch size | Points | Time per prefill token (us) | Intercept (ms) | r squared |
 |---|---|---|---|---|---|
@@ -393,7 +394,9 @@ A reuse side computes fewer prefill tokens. The line predicts a change of
 mean TTFT of `slope * (x_reuse - x_none)` from that saving alone. The
 residual is the measured change minus that prediction. The saved prefill
 tokens are the means of `x` over the requests, and the times are in
-milliseconds.
+milliseconds. At batch sizes 4 and 8, `x` holds the tokens of every request
+of the tick. So the mean saving of `shared-system-prompt` at batch size 8,
+253.33 tokens, is more than the 160 tokens of one system prompt.
 
 CPU, one thread:
 
@@ -425,19 +428,34 @@ CPU, one thread:
 | `control` | 8 | reuse-lpm | 0.00 | -0.084 | 0.000 | -0.084 |
 
 On the CPU, the line fits well. Its r squared is 0.856 to 0.902, and one
-prefill token costs from 42.420 us to 49.011 us at the three batch sizes. In
-all 18 rows of the three workloads with shared prefixes, reuse lowered the
-mean TTFT, as the saved tokens predict. The measured drop is 22 to 85
-percent of the predicted drop. So each residual is positive, from 0.518 ms
-to 3.845 ms in these rows.
+real prefill token costs from 42.420 us to 49.011 us at the three batch
+sizes. In all 18 rows of the three workloads with shared prefixes, reuse
+lowered the mean TTFT, as the saved tokens predict. The measured drop is 22
+to 85 percent of the predicted drop. So each residual is positive, from
+0.518 ms to 3.845 ms in these rows.
 
 The residual holds every cost that the line leaves out:
 
+- the pad positions of each batched prefill, which `x` does not count
 - the copies of each hit into its slot
 - the tree work
-- the fixed costs of a tick that do not grow with its tokens
+- the part of the fixed cost of a tick that the intercept does not hold
 - the noise of this host
 - the effect of the pass that runs before each side
+
+`prefill_from` pads each admitted suffix to the longest suffix of its tick,
+and each layer also computes the pad positions. At batch size 1, a tick has
+no pads. At batch size 8, the pads take 25.5 percent of the prefill
+positions of a `control` pass. Without reuse, they take 2.9 percent of a
+`shared-system-prompt` pass. A refit of the CPU passes of the pinned report
+takes the padded positions of each tick as `x`. Its r squared is then 0.939
+at batch size 4 and 0.969 at batch size 8.
+
+With the refit, each of the 12 residuals of these three workloads at batch
+sizes 4 and 8 falls. They go from 0.586 ms to 3.322 ms in the refit. The
+line of the report gives 1.440 ms to 3.845 ms for them. So the pads explain
+a part of the residual at batch sizes 4 and 8, but not all of it. The
+report does not keep this refit, and the verifier does not recompute it.
 
 At batch size 1, 110 of the 144 reuse admissions of these three workloads
 prefill fewer tokens than the smallest no-reuse prefill, 34 tokens. So

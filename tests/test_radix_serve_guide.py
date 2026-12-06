@@ -502,6 +502,61 @@ def test_the_extrapolation_text_counts_the_reuse_admissions():
     ) in flat(guide())
 
 
+def padded_share(plan, workload):
+    """The pad share of the prefill grids of one pass.
+
+    ``prefill_from`` embeds one grid for each admission tick: one row for
+    each admitted request, as wide as the longest uncached suffix. The
+    engine test counts these grids, and ``x`` of the fit counts only the
+    real suffix tokens.
+    """
+
+    grid = real = 0
+    for tick in plan.schedule.ticks:
+        if tick.admitted:
+            sizes = [
+                len(workload.requests[index].prompt) - plan.hit_tokens[index]
+                for index in tick.admitted
+            ]
+            grid += len(sizes) * max(sizes)
+            real += sum(sizes)
+    assert real == sum(plan.tick_prefill_tokens)
+    return Fraction(grid - real, grid)
+
+
+def test_the_explanation_counts_the_pads_of_each_batched_prefill():
+    found = plans()
+    built = {workload.name: workload for workload in workloads()}
+    share = {key: padded_share(plan, built[key[0]]) for key, plan in found.items()}
+    text = flat(guide())
+
+    assert all(share[(name, mode, 1)] == 0 for name in NAMES for mode in MODES)
+    assert close(100 * share[("control", "no-reuse", 8)], "25.5", 1)
+    assert close(100 * share[("shared-system-prompt", "no-reuse", 8)], "2.9", 1)
+    for phrase in (
+        "`x` is the real prefill tokens of its admission tick",
+        "`prefill_from` pads each admitted suffix to the longest suffix of its tick, "
+        "and each layer also computes the pad positions.",
+        "At batch size 1, a tick has no pads.",
+        "At batch size 8, the pads take 25.5 percent of the prefill positions of a "
+        "`control` pass. Without reuse, they take 2.9 percent of a "
+        "`shared-system-prompt` pass.",
+        "- the pad positions of each batched prefill, which `x` does not count",
+        "The report does not keep this refit, and the verifier does not recompute it.",
+    ):
+        assert phrase in text
+    assert "So the slope is the time of one prefill token." not in text
+    rows = table(guide(), "| Workload | Batch size | Mode | Saved", CPU_CHANGES)
+    batched = [number(row[6]) for row in rows if row[0] != "control" and row[1] != "1"]
+    assert len(batched) == 12
+    assert (min(batched), max(batched)) == (number("1.440"), number("3.845"))
+    assert "The line of the report gives 1.440 ms to 3.845 ms for them." in text
+    saved = saved_tokens(found, "shared-system-prompt", "reuse-fcfs", 8)
+    system = CONFIG.workloads.workloads[0].system_tokens
+    assert close(saved, "253.33", 2) and saved > system == 160
+    assert "253.33 tokens, is more than the 160 tokens of one system prompt" in text
+
+
 def test_the_mps_explanation_text_follows_from_its_tables():
     text = flat(guide())
     rows = table(guide(), "| Workload | Batch size | Mode | Saved", MPS_CHANGES)
