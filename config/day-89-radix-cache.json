@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "name": "day-89-radix-cache",
+  "statement": "A Python simulator runs an exact radix tree prefix cache, as Section 3 of the cited SGLang paper describes it, beside the Day 87 block cache, on the seeded synthetic Day 87 workloads that this config pins by digest. The two token costs are declared lab inputs for a simulated time. No tokenizer, model, SGLang or vLLM server, GPU or clock produced any token, count or time.",
+  "sources": {
+    "sglang-paper": {
+      "title": "Zheng et al., SGLang: Efficient Execution of Structured Language Model Programs, arXiv:2312.07104v2, Sections 3, 6, 7 and 8 and Appendix A",
+      "url": "https://arxiv.org/abs/2312.07104v2",
+      "read_on": "2026-12-06"
+    }
+  },
+  "design_sources": ["sglang-paper"],
+  "workloads": {
+    "file": "day-87-prefix-cache.json",
+    "sha256": "a0b27e339fe370a93071ab976687e1fd9acbb60c7ebfa27eb78d518bf1f9bd8f"
+  },
+  "costs": {
+    "prefill_microseconds_per_token": {
+      "value": "50",
+      "status": "declared",
+      "basis": "A lab choice, not a measurement: one computed prompt token."
+    },
+    "decode_microseconds_per_token": {
+      "value": "500",
+      "status": "declared",
+      "basis": "A lab choice, not a measurement: one decoded output token costs 10 prompt tokens."
+    }
+  },
+  "paper_statements": [
+    {
+      "key": "radix-tree",
+      "section": "3",
+      "source": "sglang-paper",
+      "states": "In our system, we utilize a radix tree to manage a mapping between sequences of tokens, and their corresponding KV cache tensors."
+    },
+    {
+      "key": "page-size",
+      "section": "3",
+      "source": "sglang-paper",
+      "states": "These KV cache tensors are stored in a non-contiguous, paged layout, where the size of each page is equivalent to one token."
+    },
+    {
+      "key": "lru-leaf",
+      "section": "3",
+      "source": "sglang-paper",
+      "states": "we introduce a simple LRU eviction policy that evicts the least recently used leaf first. By evicting leaves first, we enable the re-use of their common ancestors until those ancestors become leaves and are also evicted."
+    },
+    {
+      "key": "reference-counter",
+      "section": "3",
+      "source": "sglang-paper",
+      "states": "each node maintains a reference counter indicating how many running requests are using it. A node is evictable if its reference counter is zero."
+    },
+    {
+      "key": "shared-pool",
+      "section": "3",
+      "source": "sglang-paper",
+      "states": "we do not preallocate a fixed-size memory pool as a cache. Instead, we let the cached tokens and the currently running requests share the same memory pool."
+    },
+    {
+      "key": "cache-aware-order",
+      "section": "3",
+      "source": "sglang-paper",
+      "states": "In the batch-processing setting we sort the requests by matched prefix length and prioritize requests with longer matched prefixes instead of using a first-come, first-served schedule."
+    },
+    {
+      "key": "dfs-order",
+      "section": "3",
+      "source": "sglang-paper",
+      "states": "The longest-shared-prefix-first order is equivalent to a depth-first search order."
+    },
+    {
+      "key": "starvation",
+      "section": "3",
+      "source": "sglang-paper",
+      "states": "While greedy cache-aware scheduling can achieve high throughput, it can lead to starvation. We leave its integration with other fair scheduling methods [42] as future work."
+    },
+    {
+      "key": "output-recompute",
+      "section": "3, footnote 2",
+      "source": "sglang-paper",
+      "states": "In practice, the computation is not the same as what is described in the proof of Theorem 3.1 because the unpredictable number of output tokens can cause the recomputation of the KV cache."
+    },
+    {
+      "key": "near-optimal",
+      "section": "6.2",
+      "source": "sglang-paper",
+      "states": "showing that our cache-aware scheduling approaches 96% of the optimal hit rate on average."
+    },
+    {
+      "key": "vllm-baseline",
+      "section": "6.1",
+      "source": "sglang-paper",
+      "states": "We use vLLM v0.2.5 and its default API server"
+    },
+    {
+      "key": "vllm-related",
+      "section": "7",
+      "source": "sglang-paper",
+      "states": "vLLM [23] and ChunkedAttention [58] explore some simple reuse cases (e.g., system prompt sharing) but do not cover multi-level tree-structured sharing or LRU caching."
+    },
+    {
+      "key": "fair-future-work",
+      "section": "8",
+      "source": "sglang-paper",
+      "states": "fixing starvation in cache-aware scheduling [42]"
+    }
+  ]
+}

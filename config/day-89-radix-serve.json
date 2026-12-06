@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "name": "day-89-radix-serve",
+  "statement": "A timed lab of prefix KV reuse on the local serving path of this repository. A radix tree keyed by token ids keeps the KV tensors of computed prefixes, and a hit prefills only the uncached suffix. It serves a seeded, untrained decoder on the CPU, and on the Apple GPU through MPS when torch reports MPS. It runs no reuse, reuse in arrival order and reuse in longest-shared-prefix-first order. Every time is a measurement of the host that runs it. No SGLang, vLLM, CUDA, NVIDIA GPU or cloud instance runs.",
+  "model": {
+    "seed": 89,
+    "vocab_size": 512,
+    "block_size": 256,
+    "embedding_dim": 256,
+    "head_count": 8,
+    "layer_count": 4,
+    "feed_forward_expansion": 4
+  },
+  "workloads": {
+    "seed": 89,
+    "shared-system-prompt": {
+      "requests": 24,
+      "system_tokens": 160,
+      "user_tokens": [8, 32],
+      "output_tokens": [4, 8]
+    },
+    "multi-turn-chat": {
+      "conversations": 6,
+      "turns": 4,
+      "first_user_tokens": [32, 64],
+      "user_tokens": [8, 24],
+      "output_tokens": [4, 8]
+    },
+    "few-shot": {
+      "requests": 24,
+      "templates": 4,
+      "instruction_tokens": 16,
+      "examples": 4,
+      "example_tokens": [24, 32],
+      "query_tokens": [8, 16],
+      "output_tokens": [4, 8]
+    },
+    "control": {
+      "requests": 24,
+      "prompt_tokens": [32, 192],
+      "output_tokens": [4, 8]
+    }
+  },
+  "cache": {
+    "capacity_tokens": 512
+  },
+  "load": {
+    "batch_sizes": [1, 4, 8],
+    "devices": ["cpu", "mps"],
+    "cpu_threads": 1,
+    "warmup": 1,
+    "repeats": 7,
+    "max_runtime_seconds": 480
+  }
+}

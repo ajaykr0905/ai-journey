@@ -2603,6 +2603,121 @@ and measure the latency on his own workload. See the
 [speculative decoding guide](docs/speculative-decoding-lab.md) and the
 [theory guide](docs/speculative-decoding-theory-lab.md).
 
+## Model a radix prefix cache and measure prefix KV reuse on the local serving path
+
+The Day 89 labs have two parts. The first part simulates an exact radix tree
+prefix cache, as Section 3 of the SGLang paper describes RadixAttention. It
+runs the Day 87 workloads on the radix cache and on the Day 87 block cache,
+with the same token budget. It also runs the longest-shared-prefix-first
+order of the paper against first-come, first-served order. It times
+nothing.
+
+The second part measures prefix KV reuse on the serving path of this
+repository. A radix tree keyed by token ids keeps the KV tensors of computed
+prefixes, and a hit prefills only the uncached suffix. It serves a seeded,
+untrained decoder on the CPU and on the Apple GPU through MPS. Two commands
+do this work:
+
+- `ai-journey-radix-cache` runs the simulator and builds and verifies its
+  sealed report. It needs NumPy, and it needs no torch and no GPU.
+- `ai-journey-radix-serve` runs the measured lab and verifies its report.
+  Only its `run` command needs torch.
+
+The two guides show the same commands in the form
+`python -m ai_journey.<module>`. These commands replay the worked example,
+run the comparison and the orders, and build and recompute the sealed
+report:
+
+```bash
+ai-journey-radix-cache simulate
+ai-journey-radix-cache compare --config config/day-89-radix-cache.json
+ai-journey-radix-cache schedule --config config/day-89-radix-cache.json --output /tmp/day-89-radix-cache.json
+ai-journey-radix-cache verify --report /tmp/day-89-radix-cache.json --config config/day-89-radix-cache.json
+```
+
+The report seal of the pinned config is
+`479c37aa97386bab2b58c4f54ac7422005e3a913c56ec36203a57fab336f0374`. All 36
+runs of the comparison read the same stand-ins as a run with no cache. The
+hit rates and the simulated seconds come from a CPU simulation with
+synthetic tokens and two declared costs. They are not measurements:
+
+- With the shared system prompt at 4096 cache tokens, the radix cache with
+  the insert rule `prefill` saves 32900 prefill tokens. The block cache with
+  blocks of 16 tokens saves 32336.
+- In multi-turn chat at 4096 cache tokens with the rule `finish`, the
+  cache-aware order raises the hit rate from 0.254 to 0.748. The longest
+  wait grows from 346 to 575 steps.
+- In the Theorem 3.1 batch, the cache-aware order computes 192 prefill
+  tokens, the bound of the proof in Appendix A.3. Arrival order computes 408.
+- In the starvation case, the cold request waits 4 steps in arrival order.
+  In the cache-aware order, it waits 4n steps for n hot requests: 8, 16, 32
+  and 64.
+
+These commands run the measured lab on this host and recompute its report on
+any host:
+
+```bash
+ai-journey-radix-serve run --config config/day-89-radix-serve.json --output /tmp/day-89-radix-serve.json --require-mps
+ai-journey-radix-serve verify --report /tmp/day-89-radix-serve.json --config config/day-89-radix-serve.json
+```
+
+The run serves four seeded workloads in three modes: no reuse, reuse in
+arrival order and reuse in longest-prefix-first order. It compares every
+output with the output of a run with no reuse, token for token.
+
+The pinned run started on 2026-12-06 at 11:01:57 IST under the shared timing
+lock. The `uptime` command printed load averages of 4.28, 5.01 and 4.35
+before the run, and 5.66, 5.12 and 4.48 after it. Other jobs made the load
+before the run. It compared the tokens of 576 passes and 13,824 sequences
+with the reference, with no mismatch. Its report seal is
+`8c789203a09ae01f58adf8cd078f8526975687b9597b7020f71a26e49752a69a`.
+
+- In `shared-system-prompt` at batch size 1, both orders hit 3,680 tokens.
+- In `multi-turn-chat` at batch size 1, longest-prefix-first hits 1,304
+  tokens, and arrival order hits 716.
+- On the CPU with one thread, the median TTFT of `shared-system-prompt` at
+  batch size 1 was 7.852 ms with no reuse. With reuse in arrival order, it
+  was 2.227 ms at the same batch size. The load averages were 4.56, 4.99 and
+  4.37 before the first timed pass, and 5.66, 5.12 and 4.48 after the last
+  timed pass.
+- On MPS, the same median TTFT was 7.152 ms with no reuse and 5.926 ms with
+  reuse in arrival order. The load averages were 4.44, 4.96 and 4.36 before
+  the first timed pass, and 5.66, 5.12 and 4.48 after the last timed pass.
+
+The radix cache commands exit 0 on success and 1 when a run or a report
+fails its check. They exit 2 for a usage error, an input that is not valid
+or readable, or a refused output. No radix cache command needs SGLang,
+vLLM, a GPU or a network, so they never exit 3. The radix-serve commands
+exit 0 on success and 1 when a report fails verification. They exit 2 for
+usage errors, invalid inputs, a refused output or a run that fails its own
+checks. They exit 3 when the host cannot run torch or read its load
+averages, or when the run requires MPS and MPS cannot run. They exit 130
+after a SIGINT.
+
+Evidence boundary: no SGLang or vLLM server, CUDA or NVIDIA GPU ran for
+either lab. The simulator timed nothing. The measured lab ran a small,
+seeded, untrained model in one Python process on one shared host, at the
+stated load averages. Its times are host-specific CPU and Apple GPU (MPS)
+measurements, not portable figures.
+
+CI job `radix-cache-contracts` runs the radix cache tests on Linux with
+NumPy and without torch. It runs the installed `simulate`, `compare` and
+`schedule` commands, and it requires the seal of the report of the pinned
+config. Then the installed `verify` must accept that report.
+
+CI job `radix-serve-contracts` runs the radix-serve tests on Linux with
+CPU-only torch. Its installed run of the documented command requires MPS,
+so it must exit 3 there. Then one tiny CPU run tests correctness only. The
+installed `verify` must accept that report and the recorded report. No run
+of either job with the Day 89 files happened yet.
+
+Ajay must still watch GPU MODE Lecture 35, "SGLang Performance
+Optimization", and the Ray Summit talk "The Evolution of Multi-GPU Inference
+in vLLM". Ajay must still benchmark vLLM against SGLang on the same model and
+the same hardware, and publish the comparison. See the
+[radix cache guide](docs/radix-cache-scheduling-lab.md) and the
+[radix prefix reuse guide](docs/radix-serve-lab.md).
+
 ## Project 1 release status
 
 The flagship is a decoder-only transformer training and serving lab with

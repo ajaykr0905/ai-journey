@@ -24,6 +24,8 @@ ROOT = Path(__file__).resolve().parents[1]
 JOB = "spec-theory-contracts"
 # The Day 88 speculative decoding job comes right before this job.
 PREVIOUS = "spec-decode-contracts"
+# The Day 89 radix cache job was appended right after this job.
+NEXT = "radix-cache-contracts"
 SOURCES = "src/ai_journey/spec_theory_*.py"
 TESTS = "tests/test_spec_theory_*.py"
 EVIDENCE = "$RUNNER_TEMP/spec-theory-evidence/"
@@ -113,7 +115,7 @@ def test_the_spec_theory_job_follows_the_spec_decode_job():
 
     assert jobs.count(JOB) == 1
     assert jobs[jobs.index(JOB) - 1] == PREVIOUS
-    assert jobs[-1] == JOB
+    assert jobs[jobs.index(JOB) + 1] == NEXT
 
 
 def test_ci_gates_the_spec_theory_lab_with_numpy_only_and_no_skip():

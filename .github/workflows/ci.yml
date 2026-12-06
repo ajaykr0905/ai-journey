@@ -2901,3 +2901,136 @@ jobs:
             ${{ runner.temp }}/spec-theory-evidence/
             ${{ runner.temp }}/spec-theory-dist/
           if-no-files-found: warn
+  radix-cache-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install Day 89 radix cache lab contract tools and NumPy, without torch
+        run: |
+          python -m pip install "numpy>=1.24,<2"
+          python -m pip install -e . --no-deps
+          python -m pip install ruff==0.6.9 pytest==9.0.2 build==1.2.2.post1
+      - name: Check the radix tree, the comparison, the orders and the verifier with NumPy only and no skip
+        run: |
+          ruff check src/ai_journey/radix_cache_*.py tests/test_radix_cache_*.py
+          ruff format --check src/ai_journey/radix_cache_*.py tests/test_radix_cache_*.py
+          python -m compileall -q src/ai_journey/radix_cache_*.py tests/test_radix_cache_*.py
+          python -c 'import importlib.util; found = [name for name in ("torch", "matplotlib", "triton") if importlib.util.find_spec(name) is not None]; assert not found, found'
+          mkdir -p "$RUNNER_TEMP/radix-cache-evidence"
+          python -m pytest -q -rs --junitxml="$RUNNER_TEMP/radix-cache-evidence/pytest.xml" tests/test_radix_cache_*.py
+          python -c 'import sys, xml.etree.ElementTree as tree; suite = tree.parse(sys.argv[1]).getroot()[0]; assert suite.get("skipped") == "0", suite.attrib' "$RUNNER_TEMP/radix-cache-evidence/pytest.xml"
+      - name: Build and install isolated Day 89 radix cache lab wheel
+        run: |
+          python -m build --wheel --outdir "$RUNNER_TEMP/radix-cache-dist"
+          python -m pip install --no-deps --target "$RUNNER_TEMP/radix-cache-installed" "$RUNNER_TEMP"/radix-cache-dist/*.whl
+      - name: Replay the worked example, run the comparison and the orders, and build and verify the pinned report with the installed command
+        working-directory: ${{ runner.temp }}
+        env:
+          PYTHONPATH: ${{ runner.temp }}/radix-cache-installed
+        run: |
+          export PATH="$RUNNER_TEMP/radix-cache-installed/bin:$PATH"
+          python -c 'import ai_journey, os; assert ai_journey.__file__.startswith(os.environ["RUNNER_TEMP"] + "/radix-cache-installed/")'
+          ai-journey-radix-cache simulate > "$RUNNER_TEMP/radix-cache-evidence/simulate.txt"
+          tail -n 1 "$RUNNER_TEMP/radix-cache-evidence/simulate.txt"
+          grep -Fx "simulate example=radix-tree cache_tokens=22 insert_rule=finish steps=16" "$RUNNER_TEMP/radix-cache-evidence/simulate.txt"
+          grep -Fx "totals prompt_tokens=46 hit_tokens=25 hit_rate=0.543478 splits=2 evicted_nodes=3 evicted_tokens=18 duplicate_tokens=1 invariants=pass kv=cold-run-match" "$RUNNER_TEMP/radix-cache-evidence/simulate.txt"
+          grep -Fx "example facts_matching=5/5" "$RUNNER_TEMP/radix-cache-evidence/simulate.txt"
+          ai-journey-radix-cache compare --config "$GITHUB_WORKSPACE/config/day-89-radix-cache.json" > "$RUNNER_TEMP/radix-cache-evidence/compare.txt"
+          tail -n 2 "$RUNNER_TEMP/radix-cache-evidence/compare.txt"
+          grep -Fx "case name=prefix-ends-inside-a-block block_size=4 cache_tokens=64 hit_tokens block-4=0,4 radix-finish=0,6 radix-prefill=0,6" "$RUNNER_TEMP/radix-cache-evidence/compare.txt"
+          grep -Fx "compare workload=few-shot cache_tokens=32768 cache=radix-prefill hit_rate=0.811 saved_prefill_tokens=26328 peak_used_slots=4306 peak_cached_tokens=7429 evicted_tokens=0 admission_waits=0 steps=179 kv=cold-run-match" "$RUNNER_TEMP/radix-cache-evidence/compare.txt"
+          grep -Fx "boundary simulated_on_cpu=true sglang=false vllm=false tokenizer=false gpu=false timed=false" "$RUNNER_TEMP/radix-cache-evidence/compare.txt"
+          ai-journey-radix-cache schedule --config "$GITHUB_WORKSPACE/config/day-89-radix-cache.json" --output "$RUNNER_TEMP/radix-cache-evidence/radix-cache.json" > "$RUNNER_TEMP/radix-cache-evidence/schedule.txt"
+          tail -n 3 "$RUNNER_TEMP/radix-cache-evidence/schedule.txt"
+          grep -Fx "theorem requests=18 cache_tokens=30 edge_tokens_bound=192 fcfs_computed=408 lspf_computed=192 lspf_reaches_bound=true" "$RUNNER_TEMP/radix-cache-evidence/schedule.txt"
+          grep -Fx "boundary times=declared-cost-model measured=false sglang=false vllm=false gpu=false timed=false" "$RUNNER_TEMP/radix-cache-evidence/schedule.txt"
+          grep -Fx "radix_cache_report=479c37aa97386bab2b58c4f54ac7422005e3a913c56ec36203a57fab336f0374 config=day-89-radix-cache compare_runs=36 cold_kv_matches=36/36 schedule_runs=36 theorem_lspf_bound=true cold_wait_fcfs=4,4,4,4 cold_wait_lspf=8,16,32,64 simulated_on_cpu=true sglang=false vllm=false gpu=false timed=false" "$RUNNER_TEMP/radix-cache-evidence/schedule.txt"
+          ai-journey-radix-cache verify --report "$RUNNER_TEMP/radix-cache-evidence/radix-cache.json" --config "$GITHUB_WORKSPACE/config/day-89-radix-cache.json"
+      - name: Retain the replay, the comparison, the orders, the report, the test results and the package
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: radix-cache-contracts-evidence
+          path: |
+            ${{ runner.temp }}/radix-cache-evidence/
+            ${{ runner.temp }}/radix-cache-dist/
+          if-no-files-found: warn
+  radix-serve-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install Day 89 radix prefix reuse lab contract tools and CPU-only PyTorch
+        run: |
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install "numpy>=1.24,<2"
+          python -m pip install -e . --no-deps
+          python -m pip install ruff==0.6.9 pytest==9.0.2 build==1.2.2.post1
+      - name: Check the radix prefix reuse contracts on the CPU without MPS, where each skip needs MPS
+        run: |
+          ruff check src/ai_journey/radix_serve_*.py tests/test_radix_serve_*.py
+          ruff format --check src/ai_journey/radix_serve_*.py tests/test_radix_serve_*.py
+          python -m compileall -q src/ai_journey/radix_serve_*.py tests/test_radix_serve_*.py
+          python -c 'import torch; assert not torch.cuda.is_available(); assert not torch.backends.mps.is_available()'
+          mkdir -p "$RUNNER_TEMP/radix-serve-evidence"
+          python -m pytest -q -rs --junitxml="$RUNNER_TEMP/radix-serve-evidence/pytest.xml" tests/test_radix_serve_*.py
+          python -c 'import sys, xml.etree.ElementTree as tree; suite = tree.parse(sys.argv[1]).getroot()[0]; skips = [item.get("message") for case in suite.iter("testcase") for item in case.findall("skipped")]; print("skipped:", skips); assert len(skips) == int(suite.get("skipped")), suite.attrib; assert all(message == "needs an Apple GPU that torch reports through MPS" for message in skips), skips' "$RUNNER_TEMP/radix-serve-evidence/pytest.xml"
+      - name: Build and install isolated Day 89 radix prefix reuse lab wheel
+        run: |
+          python -m build --wheel --outdir "$RUNNER_TEMP/radix-serve-dist"
+          python -m pip install --no-deps --target "$RUNNER_TEMP/radix-serve-installed" "$RUNNER_TEMP"/radix-serve-dist/*.whl
+      - name: Check that the installed run of the pinned config stops when it requires MPS
+        working-directory: ${{ runner.temp }}
+        env:
+          PYTHONPATH: ${{ runner.temp }}/radix-serve-installed
+        run: |
+          export PATH="$RUNNER_TEMP/radix-serve-installed/bin:$PATH"
+          python -c 'import ai_journey, os; assert ai_journey.__file__.startswith(os.environ["RUNNER_TEMP"] + "/radix-serve-installed/")'
+          status=0
+          ai-journey-radix-serve run --config "$GITHUB_WORKSPACE/config/day-89-radix-serve.json" --output "$RUNNER_TEMP/radix-serve-evidence/pinned-run.json" --require-mps 2> "$RUNNER_TEMP/radix-serve-evidence/pinned-run-unavailable.txt" || status=$?
+          cat "$RUNNER_TEMP/radix-serve-evidence/pinned-run-unavailable.txt"
+          test "$status" -eq 3
+          grep -Ex "radix-serve run unavailable: the run requires MPS: (pytorch_without_mps|mps_unavailable)" "$RUNNER_TEMP/radix-serve-evidence/pinned-run-unavailable.txt"
+          test ! -e "$RUNNER_TEMP/radix-serve-evidence/pinned-run.json"
+      - name: Run one tiny CPU radix prefix reuse check for correctness only with the installed command
+        working-directory: ${{ runner.temp }}
+        env:
+          PYTHONPATH: ${{ runner.temp }}/radix-serve-installed
+        run: |
+          export PATH="$RUNNER_TEMP/radix-serve-installed/bin:$PATH"
+          python -c 'import json, os, sys; sys.path.insert(0, os.environ["GITHUB_WORKSPACE"] + "/tests"); from test_radix_serve_config import small_mapping; config = {**small_mapping(), "name": "day-89-radix-serve-ci-correctness"}; open(sys.argv[1], "w", encoding="ascii").write(json.dumps(config) + "\n")' "$RUNNER_TEMP/radix-serve-evidence/tiny-config.json"
+          ai-journey-radix-serve run --config "$RUNNER_TEMP/radix-serve-evidence/tiny-config.json" --output "$RUNNER_TEMP/radix-serve-evidence/tiny-run.json" > "$RUNNER_TEMP/radix-serve-evidence/tiny-run.txt"
+          tail -n 1 "$RUNNER_TEMP/radix-serve-evidence/tiny-run.txt"
+          grep -E "^radix_serve_measurement=[0-9a-f]{64} devices=cpu skipped=none timed_passes=72 checked_passes=96 checked_sequences=384 mismatched_sequences=0 scope=local_engine_this_host " "$RUNNER_TEMP/radix-serve-evidence/tiny-run.txt"
+          ai-journey-radix-serve verify --report "$RUNNER_TEMP/radix-serve-evidence/tiny-run.json" --config "$RUNNER_TEMP/radix-serve-evidence/tiny-config.json"
+      - name: Verify the recorded radix prefix reuse report with the installed command
+        working-directory: ${{ runner.temp }}
+        env:
+          PYTHONPATH: ${{ runner.temp }}/radix-serve-installed
+        run: |
+          export PATH="$RUNNER_TEMP/radix-serve-installed/bin:$PATH"
+          python -c 'import os, sys; sys.path.insert(0, os.environ["GITHUB_WORKSPACE"] + "/tests"); from test_radix_serve_recorded import RECORDED_REPORT_JSON; open(sys.argv[1], "w", encoding="ascii").write(RECORDED_REPORT_JSON + "\n")' "$RUNNER_TEMP/radix-serve-evidence/recorded-radix-serve.json"
+          python -c 'import json, os, sys; sys.path.insert(0, os.environ["GITHUB_WORKSPACE"] + "/tests"); from test_radix_serve_recorded import recorded_mapping; open(sys.argv[1], "w", encoding="ascii").write(json.dumps(recorded_mapping()) + "\n")' "$RUNNER_TEMP/radix-serve-evidence/recorded-radix-serve-config.json"
+          ai-journey-radix-serve verify --report "$RUNNER_TEMP/radix-serve-evidence/recorded-radix-serve.json" --config "$RUNNER_TEMP/radix-serve-evidence/recorded-radix-serve-config.json"
+      - name: Retain the refused run, the correctness run, the recorded report, the test results and the package
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: radix-serve-contracts-evidence
+          path: |
+            ${{ runner.temp }}/radix-serve-evidence/
+            ${{ runner.temp }}/radix-serve-dist/
+          if-no-files-found: warn
