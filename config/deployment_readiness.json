@@ -2167,7 +2167,9 @@
     "tests/test_radix_serve_stats.py",
     "tests/test_radix_serve_tree.py",
     "tests/test_radix_serve_verify.py",
-    "tests/test_radix_serve_workload.py"
+    "tests/test_radix_serve_workload.py",
+    "tests/test_radix_cache_delivery.py",
+    "tests/test_radix_serve_delivery.py"
   ],
   "required_directories": [
     "days",
