@@ -2769,3 +2769,135 @@ jobs:
             ${{ runner.temp }}/serve-load-evidence/
             ${{ runner.temp }}/serve-load-dist/
           if-no-files-found: warn
+  spec-decode-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install Day 88 speculative decoding lab contract tools and CPU-only PyTorch
+        run: |
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install "numpy>=1.24,<2"
+          python -m pip install -e . --no-deps
+          python -m pip install ruff==0.6.9 pytest==9.0.2 build==1.2.2.post1
+      - name: Check the speculative decoding contracts on the CPU without MPS, where each skip needs MPS
+        run: |
+          ruff check src/ai_journey/spec_decode_*.py tests/test_spec_decode_*.py
+          ruff format --check src/ai_journey/spec_decode_*.py tests/test_spec_decode_*.py
+          python -m compileall -q src/ai_journey/spec_decode_*.py tests/test_spec_decode_*.py
+          python -c 'import torch; assert not torch.cuda.is_available(); assert not torch.backends.mps.is_available()'
+          mkdir -p "$RUNNER_TEMP/spec-decode-evidence"
+          python -m pytest -q -rs --junitxml="$RUNNER_TEMP/spec-decode-evidence/pytest.xml" tests/test_spec_decode_*.py
+          python -c 'import sys, xml.etree.ElementTree as tree; suite = tree.parse(sys.argv[1]).getroot()[0]; skips = [item.get("message") for case in suite.iter("testcase") for item in case.findall("skipped")]; print("skipped:", skips); assert len(skips) == int(suite.get("skipped")), suite.attrib; assert all(message == "needs an Apple GPU that torch reports through MPS" for message in skips), skips' "$RUNNER_TEMP/spec-decode-evidence/pytest.xml"
+      - name: Build and install isolated Day 88 speculative decoding lab wheel
+        run: |
+          python -m build --wheel --outdir "$RUNNER_TEMP/spec-decode-dist"
+          python -m pip install --no-deps --target "$RUNNER_TEMP/spec-decode-installed" "$RUNNER_TEMP"/spec-decode-dist/*.whl
+      - name: Check that the installed run of the pinned config stops when it requires MPS
+        working-directory: ${{ runner.temp }}
+        env:
+          PYTHONPATH: ${{ runner.temp }}/spec-decode-installed
+        run: |
+          export PATH="$RUNNER_TEMP/spec-decode-installed/bin:$PATH"
+          python -c 'import ai_journey, os; assert ai_journey.__file__.startswith(os.environ["RUNNER_TEMP"] + "/spec-decode-installed/")'
+          status=0
+          ai-journey-spec-decode run --config "$GITHUB_WORKSPACE/config/day-88-spec-decode.json" --output "$RUNNER_TEMP/spec-decode-evidence/pinned-run.json" --require-mps 2> "$RUNNER_TEMP/spec-decode-evidence/pinned-run-unavailable.txt" || status=$?
+          cat "$RUNNER_TEMP/spec-decode-evidence/pinned-run-unavailable.txt"
+          test "$status" -eq 3
+          grep -Ex "spec-decode run unavailable: the run requires MPS: (pytorch_without_mps|mps_unavailable)" "$RUNNER_TEMP/spec-decode-evidence/pinned-run-unavailable.txt"
+          test ! -e "$RUNNER_TEMP/spec-decode-evidence/pinned-run.json"
+      - name: Run one tiny CPU speculative decoding check for correctness only with the installed command
+        working-directory: ${{ runner.temp }}
+        env:
+          PYTHONPATH: ${{ runner.temp }}/spec-decode-installed
+        run: |
+          export PATH="$RUNNER_TEMP/spec-decode-installed/bin:$PATH"
+          python -c 'import json, os, sys; sys.path.insert(0, os.environ["GITHUB_WORKSPACE"] + "/tests"); from test_spec_decode_config import small_mapping; config = {**small_mapping(), "name": "day-88-spec-decode-ci-correctness"}; open(sys.argv[1], "w", encoding="ascii").write(json.dumps(config) + "\n")' "$RUNNER_TEMP/spec-decode-evidence/tiny-config.json"
+          ai-journey-spec-decode run --config "$RUNNER_TEMP/spec-decode-evidence/tiny-config.json" --output "$RUNNER_TEMP/spec-decode-evidence/tiny-run.json" > "$RUNNER_TEMP/spec-decode-evidence/tiny-run.txt"
+          tail -n 1 "$RUNNER_TEMP/spec-decode-evidence/tiny-run.txt"
+          grep -E "^spec_decode_measurement=[0-9a-f]{64} devices=cpu skipped=none timed_passes=15 checked_passes=20 mismatched_passes=0 scope=local_engine_this_host " "$RUNNER_TEMP/spec-decode-evidence/tiny-run.txt"
+          ai-journey-spec-decode verify --report "$RUNNER_TEMP/spec-decode-evidence/tiny-run.json" --config "$RUNNER_TEMP/spec-decode-evidence/tiny-config.json"
+      - name: Verify the recorded speculative decoding report with the installed command
+        working-directory: ${{ runner.temp }}
+        env:
+          PYTHONPATH: ${{ runner.temp }}/spec-decode-installed
+        run: |
+          export PATH="$RUNNER_TEMP/spec-decode-installed/bin:$PATH"
+          python -c 'import os, sys; sys.path.insert(0, os.environ["GITHUB_WORKSPACE"] + "/tests"); from test_spec_decode_recorded import RECORDED_REPORT_JSON; open(sys.argv[1], "w", encoding="ascii").write(RECORDED_REPORT_JSON + "\n")' "$RUNNER_TEMP/spec-decode-evidence/recorded-spec-decode.json"
+          python -c 'import json, os, sys; sys.path.insert(0, os.environ["GITHUB_WORKSPACE"] + "/tests"); from test_spec_decode_recorded import recorded_config; open(sys.argv[1], "w", encoding="ascii").write(json.dumps(recorded_config().to_mapping()) + "\n")' "$RUNNER_TEMP/spec-decode-evidence/recorded-spec-decode-config.json"
+          ai-journey-spec-decode verify --report "$RUNNER_TEMP/spec-decode-evidence/recorded-spec-decode.json" --config "$RUNNER_TEMP/spec-decode-evidence/recorded-spec-decode-config.json"
+      - name: Retain the refused run, the correctness run, the recorded report, the test results and the package
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: spec-decode-contracts-evidence
+          path: |
+            ${{ runner.temp }}/spec-decode-evidence/
+            ${{ runner.temp }}/spec-decode-dist/
+          if-no-files-found: warn
+  spec-theory-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install Day 88 speculative decoding theory lab contract tools and NumPy, without torch
+        run: |
+          python -m pip install "numpy>=1.24,<2"
+          python -m pip install -e . --no-deps
+          python -m pip install ruff==0.6.9 pytest==9.0.2 build==1.2.2.post1
+      - name: Check the formulas, the proofs, the draws, the cost model and the verifier with NumPy only and no skip
+        run: |
+          ruff check src/ai_journey/spec_theory_*.py tests/test_spec_theory_*.py
+          ruff format --check src/ai_journey/spec_theory_*.py tests/test_spec_theory_*.py
+          python -m compileall -q src/ai_journey/spec_theory_*.py tests/test_spec_theory_*.py
+          python -c 'import importlib.util; found = [name for name in ("torch", "matplotlib", "triton") if importlib.util.find_spec(name) is not None]; assert not found, found'
+          mkdir -p "$RUNNER_TEMP/spec-theory-evidence"
+          python -m pytest -q -rs --junitxml="$RUNNER_TEMP/spec-theory-evidence/pytest.xml" tests/test_spec_theory_*.py
+          python -c 'import sys, xml.etree.ElementTree as tree; suite = tree.parse(sys.argv[1]).getroot()[0]; assert suite.get("skipped") == "0", suite.attrib' "$RUNNER_TEMP/spec-theory-evidence/pytest.xml"
+      - name: Build and install isolated Day 88 speculative decoding theory lab wheel
+        run: |
+          python -m build --wheel --outdir "$RUNNER_TEMP/spec-theory-dist"
+          python -m pip install --no-deps --target "$RUNNER_TEMP/spec-theory-installed" "$RUNNER_TEMP"/spec-theory-dist/*.whl
+      - name: Print the tables, the proofs and the cost model, and build and verify the pinned report with the installed command
+        working-directory: ${{ runner.temp }}
+        env:
+          PYTHONPATH: ${{ runner.temp }}/spec-theory-installed
+        run: |
+          export PATH="$RUNNER_TEMP/spec-theory-installed/bin:$PATH"
+          python -c 'import ai_journey, os; assert ai_journey.__file__.startswith(os.environ["RUNNER_TEMP"] + "/spec-theory-installed/")'
+          ai-journey-spec-theory tables --config "$GITHUB_WORKSPACE/config/day-88-spec-theory.json" > "$RUNNER_TEMP/spec-theory-evidence/tables.txt"
+          tail -n 1 "$RUNNER_TEMP/spec-theory-evidence/tables.txt"
+          grep -Fx "tables config=day-88-spec-theory alphas=9 draft_costs=6 draft_tokens=1,2,3,4,5,6,7,8" "$RUNNER_TEMP/spec-theory-evidence/tables.txt"
+          grep -Fx "patterns tables=72 enumerated=4590 equation_1=72/72" "$RUNNER_TEMP/spec-theory-evidence/tables.txt"
+          grep -Fx "paper table=1 section=3.5 alpha=0.9 gamma=10 operations=1.60:1.6031 speed=6.86:6.8619 within_rounding=true" "$RUNNER_TEMP/spec-theory-evidence/tables.txt"
+          ai-journey-spec-theory prove --config "$GITHUB_WORKSPACE/config/day-88-spec-theory.json" > "$RUNNER_TEMP/spec-theory-evidence/prove.txt"
+          tail -n 1 "$RUNNER_TEMP/spec-theory-evidence/prove.txt"
+          grep -Fx "prove case=uniform-draft vocabulary=4 paths=6 acceptance=3/4 sum_min=3/4 lk_distance=1/4 residual_mass=1/4 output_equals_target=true acceptance_equals_overlap=true overlap_equals_one_minus_distance=true residual_mass_equals_one_minus_acceptance=true" "$RUNNER_TEMP/spec-theory-evidence/prove.txt"
+          ai-journey-spec-theory cost --config "$GITHUB_WORKSPACE/config/day-88-spec-theory.json" --output "$RUNNER_TEMP/spec-theory-evidence/spec-theory.json" > "$RUNNER_TEMP/spec-theory-evidence/cost.txt"
+          tail -n 3 "$RUNNER_TEMP/spec-theory-evidence/cost.txt"
+          grep -Fx "stops device=a100-sxm4-80gb context=256 alpha=0.80 largest_paying_batch=128 first_batch_where_it_stops=256 first_compute_bound_decode=256 first_batch_that_does_not_fit=none" "$RUNNER_TEMP/spec-theory-evidence/cost.txt"
+          grep -Fx "stops device=h100-sxm5-80gb context=256 alpha=0.80 largest_paying_batch=512 first_batch_where_it_stops=1024 first_compute_bound_decode=1024 first_batch_that_does_not_fit=none" "$RUNNER_TEMP/spec-theory-evidence/cost.txt"
+          grep -Fx "boundary model=declared measured=false vllm=false gpu=false draft_model_run=false timed=false" "$RUNNER_TEMP/spec-theory-evidence/cost.txt"
+          grep -Fx "spec_theory_report=33107336763433169a254141b2bfe883f4739538961c2eb1e6cc7e2069e49f43 config=day-88-spec-theory gain_cells=54 table_4_point=9/12 table_4_range=12/12 simulation_cells=27 sampling_cases=8 cost_rows=32 boundary model=declared measured=false vllm=false gpu=false draft_model_run=false timed=false" "$RUNNER_TEMP/spec-theory-evidence/cost.txt"
+          ai-journey-spec-theory verify --report "$RUNNER_TEMP/spec-theory-evidence/spec-theory.json" --config "$GITHUB_WORKSPACE/config/day-88-spec-theory.json"
+      - name: Retain the tables, the proofs, the cost model, the report, the test results and the package
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: spec-theory-contracts-evidence
+          path: |
+            ${{ runner.temp }}/spec-theory-evidence/
+            ${{ runner.temp }}/spec-theory-dist/
+          if-no-files-found: warn
