@@ -912,7 +912,7 @@ def test_the_reading_notes_cite_the_sources_they_use():
     assert "This guide states nothing from the two talks." in text
 
 
-def test_the_guide_names_the_exit_codes_and_the_missing_ci_job():
+def test_the_guide_names_the_exit_codes_and_the_ci_job():
     text = flat(guide())
     ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
 
@@ -925,8 +925,8 @@ def test_the_guide_names_the_exit_codes_and_the_missing_ci_job():
     ):
         assert line in guide()
     assert "so this lab never returns 3" in text
-    assert "radix_cache" not in ci
-    assert "The CI workflow has no job for this lab." in text
+    assert ci.count("\n  radix-cache-contracts:\n") == 1
+    assert "The CI job `radix-cache-contracts` runs the tests of this lab" in text
 
 
 def test_the_guide_states_the_boundary_and_the_work_that_remains():

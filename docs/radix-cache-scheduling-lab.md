@@ -634,7 +634,10 @@ seal the report again and check that the verifier names that field. One test
 plants a bug in the eviction order of the lab. Each run still reads cold-run
 KV, but the verifier names the first field of the example that differs.
 
-The CI workflow has no job for this lab.
+The CI job `radix-cache-contracts` runs the tests of this lab on Linux with
+NumPy and without torch. It fails when a test skips. Then the installed
+command replays the worked example, builds the report of the pinned config
+and requires its seal, and the installed `verify` checks that report.
 
 ## The honest boundary
 

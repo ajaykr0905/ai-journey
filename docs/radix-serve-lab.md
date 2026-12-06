@@ -563,6 +563,12 @@ at batch size 2 on the CPU and MPS. The tests verify that report without
 torch or MPS, so they pass on a Linux host too. No test depends on the
 platform name, the macOS version or the torch version of the host.
 
+The CI job `radix-serve-contracts` runs the tests of this lab on Linux with
+CPU-only torch, and each skip there must need MPS. The installed `run` of
+the documented command requires MPS, so it must exit 3 there. Then one tiny
+CPU run tests correctness only. The installed `verify` must accept that
+report and the recorded report.
+
 ## The boundary of this lab
 
 - The model is a seeded, untrained decoder in one Python process. No HTTP
