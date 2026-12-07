@@ -626,6 +626,20 @@ def test_the_definition_of_done_table_is_the_config():
     assert "also for the three conditions that are met." in flat(guide())
 
 
+def test_the_guide_gives_the_new_status_and_the_gap_of_condition_10():
+    release = load_definition(ROOT / DONE).condition(10)
+
+    assert release.status == "partly-met"
+    assert output(release.gap.split(",")[0]) == [release.gap]
+    for phrase in (
+        "Before this release, the config scored condition 10 as not met.",
+        "So the config now scores condition 10 as partly met. Conditions 4 and 5 "
+        "stay not met.",
+    ):
+        assert phrase in flat(guide()), phrase
+    assert "docs/inference-platform-release.md" in release.evidence.paths
+
+
 @pytest.mark.skipif(not in_git_checkout(), reason="the checkout has no git metadata")
 def test_the_gates_summary_is_the_summary_of_this_checkout():
     results = check_gates(load_definition(ROOT / DONE), ROOT, tracked_files(ROOT))

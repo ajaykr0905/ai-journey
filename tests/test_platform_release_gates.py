@@ -44,6 +44,10 @@ BASELINE = (
     "partly-met",
     "not-met",
 )
+# Day 90 adds the clean-environment audit, the release report with its diagram
+# and the demo. So condition 10 moves from not-met to partly-met. No other
+# status moves.
+STATUSES = (*BASELINE[:9], "partly-met")
 WORKFLOW = """name: CI
 on:
   push:
@@ -125,13 +129,21 @@ def test_the_pinned_definition_loads_and_reads_back_from_its_mapping():
         config.condition(11)
 
 
-def test_each_condition_holds_the_exact_words_and_the_baseline_status():
+def test_each_condition_holds_the_exact_words_and_its_status():
     config = load_definition(PATH)
+    release = config.condition(10).evidence
 
     assert len(CONDITION_TEXTS) == 10
     assert [item.id for item in config.conditions] == list(range(1, 11))
     assert [item.text for item in config.conditions] == list(CONDITION_TEXTS)
-    assert tuple(item.status for item in config.conditions) == BASELINE
+    assert tuple(item.status for item in config.conditions) == STATUSES
+    moved = [index + 1 for index in range(10) if STATUSES[index] != BASELINE[index]]
+    assert moved == [10]
+    assert {
+        "docs/inference-platform-release.md",
+        "tests/test_platform_release_recorded.py",
+    } <= set(release.paths)
+    assert "The repository has no public release tag." in config.condition(10).gap
     # Nothing on this host runs NVIDIA GPUs, vLLM or SGLang.
     assert config.condition(4).status == "not-met"
     assert config.condition(5).status == "not-met"
@@ -240,8 +252,11 @@ def test_the_pinned_evidence_holds_in_this_checkout():
     assert all(result.holds for result in results), lines
     assert len(lines) == 11
     assert lines[0].startswith("gate id=1 status=met paths=3/3 ci_jobs=1/1 quotes=1/1 ")
+    assert lines[9].startswith(
+        "gate id=10 status=partly-met paths=8/8 ci_jobs=2/2 quotes=2/2 "
+    )
     assert lines[-1] == (
-        "gates conditions=10 met=3 partly_met=4 not_met=3 evidence=52/52 missing=0 "
+        "gates conditions=10 met=3 partly_met=5 not_met=2 evidence=60/60 missing=0 "
         "holds=true"
     )
 

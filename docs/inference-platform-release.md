@@ -422,7 +422,7 @@ The artifact is not done if results cannot be reproduced from a clean
 The `gates` command printed this summary line in this checkout:
 
 ```text
-gates conditions=10 met=3 partly_met=4 not_met=3 evidence=52/52 missing=0
+gates conditions=10 met=3 partly_met=5 not_met=2 evidence=60/60 missing=0
     holds=true
 ```
 
@@ -437,7 +437,21 @@ gates conditions=10 met=3 partly_met=4 not_met=3 evidence=52/52 missing=0
 | 7 | Injected failure and recovery | partly-met |
 | 8 | OpenTelemetry, Prometheus, Grafana | partly-met |
 | 9 | LoRA against full fine-tuning | partly-met |
-| 10 | Reproducible release package | not-met |
+| 10 | Reproducible release package | partly-met |
+
+Before this release, the config scored condition 10 as not met. This
+release adds the clean-environment audit, this report with its diagram, and
+the demo. So the config now scores condition 10 as partly met. Conditions 4
+and 5 stay not met. The config states this gap for condition 10:
+
+```text
+One macOS host ran the clean-environment audit, with CPU code paths only. No Linux
+    host ran it. No lockfile, container or constraints file pins the build tools
+    or the Python. The new environment has no torch, so the audit does not measure
+    the engines again. The labs ran on a CPU and an Apple GPU only, with no vLLM,
+    SGLang or NVIDIA run. The LoRA and fine-tuning data are fixtures that the
+    repository wrote, not public data. The repository has no public release tag.
+```
 
 The config also states a gap for each condition, also for the three
 conditions that are met.

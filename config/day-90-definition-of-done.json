@@ -182,13 +182,31 @@
       "id": 10,
       "title": "Reproducible release package",
       "text": "Release a reproducible repository, architecture diagram, short demo, and concise technical report built only from public, independently produced material.",
-      "status": "not-met",
+      "status": "partly-met",
       "evidence": {
-        "paths": ["pyproject.toml", ".github/workflows/ci.yml"],
+        "paths": [
+          "pyproject.toml",
+          ".github/workflows/ci.yml",
+          "docs/inference-platform-release.md",
+          "config/day-90-platform-release.json",
+          "src/ai_journey/platform_release_audit.py",
+          "src/ai_journey/platform_release_demo.py",
+          "tests/test_platform_release_recorded.py",
+          "tests/test_platform_release_guide.py"
+        ],
         "ci_jobs": ["test", "radix-cache-contracts"],
-        "quotes": []
+        "quotes": [
+          {
+            "file": "docs/inference-platform-release.md",
+            "text": "All 29 steps passed, and all 14 pinned seals matched."
+          },
+          {
+            "file": "docs/inference-platform-release.md",
+            "text": "Two audits of one commit built wheels with the same SHA-256."
+          }
+        ]
       },
-      "gap": "CI passes on clean runners, but no clean-environment log is in the repository. No lockfile, container or constraints file exists. No system architecture diagram, demo or concise technical report exists. The repository has no public release tag."
+      "gap": "One macOS host ran the clean-environment audit, with CPU code paths only. No Linux host ran it. No lockfile, container or constraints file pins the build tools or the Python. The new environment has no torch, so the audit does not measure the engines again. The labs ran on a CPU and an Apple GPU only, with no vLLM, SGLang or NVIDIA run. The LoRA and fine-tuning data are fixtures that the repository wrote, not public data. The repository has no public release tag."
     }
   ]
 }
