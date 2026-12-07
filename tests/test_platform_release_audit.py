@@ -375,17 +375,18 @@ def test_a_bad_output_or_wheelhouse_is_refused_before_any_write(tmp_path):
 
 
 @needs_git
-def test_a_python_without_the_build_package_is_unavailable(tmp_path, monkeypatch):
+@pytest.mark.parametrize("package", ("build", "setuptools"))
+def test_a_python_without_a_build_tool_is_unavailable(tmp_path, monkeypatch, package):
     real = platform_release_audit.metadata.version
 
     def version(name):
-        if name == "build":
+        if name == package:
             raise platform_release_audit.metadata.PackageNotFoundError(name)
         return real(name)
 
     monkeypatch.setattr(platform_release_audit.metadata, "version", version)
 
-    with pytest.raises(PlatformReleaseUnavailableError, match="build package"):
+    with pytest.raises(PlatformReleaseUnavailableError, match=f"the {package} package"):
         audit(tmp_path, FakeHost())
     assert not (tmp_path / "out").exists()
 

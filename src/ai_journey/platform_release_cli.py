@@ -12,15 +12,17 @@ directory, verifies that file and prints a summary line.
 ``verify`` checks a report file against the audit plan, with no new run.
 
 ``demo`` runs the Day 70 serving and worker recoveries and the Day 73
-telemetry exports in some seconds, verifies each and prints about ten
-lines. When torch is importable, it also runs the tiny CPU config of the
-Day 89 radix prefix reuse lab.
+telemetry exports in some seconds, verifies each and prints 11 lines. When
+torch is importable, it also runs the tiny CPU config of the Day 89 radix
+prefix reuse lab.
 
 Exit codes: 0 success; 1 an evidence item is missing, or an audit step, a
 demo component or a verification failed; 2 usage errors and unreadable or
-invalid inputs; 3 this host lacks git, the ``build`` package, ``ensurepip``
-or the tarfile data filter, or the root is not the top directory of a git
-work tree, so the command did not run; 130 a SIGINT stopped the command.
+invalid inputs; 3 the command did not run, because git is not on PATH, a
+git command did not finish in time, the root is not the top directory of a
+git work tree, ``git ls-files`` failed, or the Python lacks the ``build`` or
+``setuptools`` package, ``ensurepip`` or the tarfile data filter; 130 a
+SIGINT stopped the command.
 ``docs/inference-platform-release.md`` shows each command and its output.
 """
 

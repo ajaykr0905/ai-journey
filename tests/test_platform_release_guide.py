@@ -14,6 +14,7 @@ that line ends with ``=``.
 
 import ast
 import functools
+import inspect
 import json
 import re
 import shlex
@@ -23,7 +24,7 @@ from pathlib import Path
 
 import pytest
 
-from ai_journey import platform_release_cli
+from ai_journey import platform_release_audit, platform_release_cli
 from ai_journey.platform_release_cli import (
     PROG,
     REPORT_NAME,
@@ -34,6 +35,7 @@ from ai_journey.platform_release_cli import (
 from ai_journey.platform_release_config import SETUP_STEPS, load_config
 from ai_journey.platform_release_demo import RADIX_SERVE_CONFIG, TORCH_SKIP
 from ai_journey.platform_release_gates import (
+    GIT_TIMEOUT_SECONDS,
     RELEASE_RULE,
     check_gates,
     gate_lines,
@@ -314,9 +316,10 @@ def test_the_guide_states_the_exit_codes_and_the_audit_needs():
         "a check failed.",
         "- 2: the command line is not valid, or an input file cannot be read or "
         "is not valid.",
-        "- 3: the command did not run. Git, the `build` package, `ensurepip` or "
-        "the tarfile data filter is missing, or the root is not the top directory "
-        "of a git work tree.",
+        "- 3: the command did not run. Git is not on `PATH`, or a git command did "
+        "not finish in 120 s. Or the root is not the top directory of a git work "
+        "tree, or `git ls-files` failed. Or the Python has no `build` package, no "
+        "`setuptools` package, no `ensurepip` or no tarfile data filter.",
         "- 130: a SIGINT stopped the command.",
         "When a step fails, `audit` still writes the report and prints its summary "
         "line. Then the check of the report fails, and the command exits 1.",
@@ -331,6 +334,46 @@ def test_the_guide_states_the_exit_codes_and_the_audit_needs():
     assert platform_release_cli.EXIT_INVALID == 2
     assert platform_release_cli.EXIT_UNAVAILABLE == 3
     assert platform_release_cli.EXIT_INTERRUPTED == 130
+
+
+# A part of the message of each cause of exit code 3, and the words of the
+# guide for that cause.
+UNAVAILABLE = {
+    "package is not installed for this Python": "no `build` package, no "
+    "`setuptools` package",
+    "has no ensurepip": "no `ensurepip`",
+    "has no tarfile data filter": "no tarfile data filter",
+    "git did not finish in": "a git command did not finish in 120 s",
+    "git is not on PATH": "Git is not on `PATH`",
+    "is not a git work tree": "the root is not the top directory of a git work tree",
+    "is not the top directory of its git work tree": "the root is not the top "
+    "directory of a git work tree",
+    "git ls-files failed": "`git ls-files` failed",
+}
+
+
+def test_the_guide_names_each_cause_of_exit_code_3():
+    text = flat(guide())
+    found = []
+    for path in sorted(SRC.glob("platform_release_*.py")):
+        source = path.read_text(encoding="utf-8")
+        for node in ast.walk(ast.parse(source)):
+            if (
+                isinstance(node, ast.Raise)
+                and isinstance(node.exc, ast.Call)
+                and getattr(node.exc.func, "id", None)
+                == "PlatformReleaseUnavailableError"
+            ):
+                found.append(ast.get_source_segment(source, node.exc))
+
+    assert len(found) == len(UNAVAILABLE)
+    for segment in found:
+        (key,) = [key for key in UNAVAILABLE if key in segment]
+        assert UNAVAILABLE[key] in text, segment
+    assert GIT_TIMEOUT_SECONDS == 120
+    assert '("build", "setuptools")' in inspect.getsource(
+        platform_release_audit._tool_versions
+    )
 
 
 def test_each_box_of_the_diagram_names_code_or_files_of_the_code():

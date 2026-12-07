@@ -182,9 +182,10 @@ The exit codes of the four commands:
   check failed.
 - 2: the command line is not valid, or an input file cannot be read or is
   not valid.
-- 3: the command did not run. Git, the `build` package, `ensurepip` or the
-  tarfile data filter is missing, or the root is not the top directory of a
-  git work tree.
+- 3: the command did not run. Git is not on `PATH`, or a git command did
+  not finish in 120 s. Or the root is not the top directory of a git work
+  tree, or `git ls-files` failed. Or the Python has no `build` package, no
+  `setuptools` package, no `ensurepip` or no tarfile data filter.
 - 130: a SIGINT stopped the command.
 
 When a step fails, `audit` still writes the report and prints its summary

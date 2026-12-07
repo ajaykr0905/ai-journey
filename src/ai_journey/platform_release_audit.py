@@ -26,8 +26,10 @@ keeps the last line of each, with each root path replaced by its name.
 
 Before it writes anything, the audit refuses an output directory that is
 not new or empty, or that is inside the repository. It also refuses a
-wheelhouse with no numpy wheel. A host with no git, no ``build`` package,
-no ``ensurepip`` or no tarfile data filter is unavailable.
+wheelhouse with no numpy wheel. A host with no git, no ``build`` or
+``setuptools`` package, no ``ensurepip`` or no tarfile data filter is
+unavailable, and so is a root that is not the top directory of a git work
+tree.
 """
 
 from __future__ import annotations

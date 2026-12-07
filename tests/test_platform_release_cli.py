@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from ai_journey import platform_release_cli
+from ai_journey import platform_release_audit, platform_release_cli
 from ai_journey.platform_release_cli import (
     EXIT_INTERRUPTED,
     EXIT_INVALID,
@@ -273,6 +273,26 @@ def test_audit_exits_2_on_a_bad_config_or_output_and_3_without_git(tmp_path, cap
     code, lines, err = run(capsys, *no_git, process_runner=FakeHost())
     assert (code, lines) == (EXIT_UNAVAILABLE, [])
     assert "not a git work tree" in err
+
+
+@needs_git
+def test_audit_exits_3_without_the_setuptools_package(tmp_path, capsys, monkeypatch):
+    real = platform_release_audit.metadata.version
+
+    def version(name):
+        if name == "setuptools":
+            raise platform_release_audit.metadata.PackageNotFoundError(name)
+        return real(name)
+
+    monkeypatch.setattr(platform_release_audit.metadata, "version", version)
+    code, lines, err = run(capsys, *audit_argv(tmp_path), process_runner=FakeHost())
+
+    assert (code, lines) == (EXIT_UNAVAILABLE, [])
+    assert err == (
+        "platform audit unavailable: the setuptools package is not installed for "
+        "this Python\n"
+    )
+    assert not (tmp_path / "out").exists()
 
 
 @needs_git
