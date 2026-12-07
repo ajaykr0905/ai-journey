@@ -301,6 +301,7 @@ def test_a_probe_line_must_hold_the_exact_fields():
         (json.dumps({**ISOLATED, "numpy_version": "new"}), "version"),
         (json.dumps({**ISOLATED, "python_implementation": "C Python"}), "name"),
         (json.dumps({**ISOLATED, "ai_journey_file": "a" * 201}), "200"),
+        ("[" * 5000 + "]" * 5000, "no JSON"),
     ):
         with pytest.raises(PlatformReleaseError, match=message):
             parse_probe(bad)

@@ -28,6 +28,12 @@ from test_platform_release_report import (
 )
 
 
+# A JSON array nested 5000 deep: json.loads raises RecursionError on it.
+DEEP = "[" * 5000 + "]" * 5000
+# A probe line, a line with a pinned seal and a line with config fields.
+DEEP_LINE_STEPS = ("probe-isolation", "paged-kv-waste", "serving-recovery-run")
+
+
 def reseal(report):
     body = {key: value for key, value in report.items() if key != "report_sha256"}
     report["report_sha256"] = canonical_sha256(body)
@@ -258,3 +264,23 @@ def test_a_report_file_is_read_strictly(tmp_path):
     link.symlink_to(path)
     with pytest.raises(PlatformReleaseError):
         load_report(link)
+
+
+def test_a_resealed_fact_of_a_bad_type_is_rejected_not_invalid():
+    for names in ([{"a": 1}], ["HOME", 1]):
+        report = report_of()
+        report["step_environment"]["variables"] = names
+        reseal(report)
+
+        with pytest.raises(PlatformReleaseVerificationError, match="variable names"):
+            verify_report(report, CONFIG)
+
+
+@pytest.mark.parametrize("identifier", DEEP_LINE_STEPS)
+def test_a_resealed_report_with_a_deeply_nested_line_is_rejected(identifier):
+    report = report_of()
+    report["steps"][step_index(identifier)]["last_stdout_line"] = DEEP
+    reseal(report)
+
+    with pytest.raises(PlatformReleaseVerificationError, match="break the audit"):
+        verify_report(report, CONFIG)

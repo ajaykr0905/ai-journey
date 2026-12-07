@@ -305,10 +305,11 @@ def _step_environment(value: object) -> dict:
     for key in ("cwd", "PATH", "HOME", "TMPDIR"):
         text(environment[key], f"step_environment {key}", 400)
     names = environment["variables"]
+    # The type of each name comes first, so a bad name cannot raise TypeError.
     require(
         type(names) is list
-        and names == sorted(set(names))
         and all(type(item) is str and _VARIABLE.fullmatch(item) for item in names)
+        and names == sorted(set(names))
         and {"PATH", "HOME", "TMPDIR"} <= set(names),
         "step_environment variables must be the sorted variable names",
     )
@@ -390,7 +391,7 @@ def observed_seal(line: str | None) -> str | None:
         return None
     try:
         value = json.loads(line)
-    except ValueError:
+    except (ValueError, RecursionError):
         value = None
     if isinstance(value, dict):
         seal = value.get("report_sha256")
@@ -419,7 +420,7 @@ def _component_problem(
     if step.fields is not None:
         try:
             value = json.loads(line or "")
-        except ValueError:
+        except (ValueError, RecursionError):
             value = None
         if not isinstance(value, dict):
             return "the last line is not a JSON object"

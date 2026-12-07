@@ -339,6 +339,8 @@ def line_of(identifier):
             ),
             "field duplicate_executions is false, not 0",
         ),
+        ("serving-recovery-run", "[" * 5000 + "]" * 5000, "not a JSON object"),
+        ("paged-kv-waste", "[" * 5000 + "]" * 5000, "pinned seal"),
         (
             "worker-recovery-run",
             line_of("worker-recovery-run").replace(
@@ -466,6 +468,7 @@ def test_the_observed_seal_reads_json_and_key_value_lines():
     assert observed_seal(f"={seal} b={seal}") == seal
     assert observed_seal(f"x={seal.upper()}") is None
     assert observed_seal("plain words") is None
+    assert observed_seal("[" * 5000 + "]" * 5000) is None
 
 
 def change(*path, value):
@@ -513,6 +516,8 @@ def run_after_failure(facts):
         (change("numpy_source", "wheels", value=[]), "1 to 16"),
         (change("pip_freeze", value="numpy==1.26.4"), "list"),
         (change("step_environment", "variables", value=["PATH"]), "variable names"),
+        (change("step_environment", "variables", value=[{"a": 1}]), "variable names"),
+        (change("step_environment", "variables", value=["HOME", 1]), "variable names"),
         (change("started_utc", value="2026-12-07 05:20"), "UTC time"),
         (change("finished_utc", value="2026-12-07T05:20:02Z"), "before"),
         (change("load_average_after", value=[1.0]), "3 numbers"),

@@ -30,6 +30,8 @@ from ai_journey.platform_release_verify import (
 from test_platform_release_audit import FakeHost, wheelhouse
 from test_platform_release_audit import repository as audit_repository
 from test_platform_release_gates import WORKFLOW, in_git_checkout, raw, repository
+from test_platform_release_report import step_index
+from test_platform_release_verify import DEEP, DEEP_LINE_STEPS, report_of, reseal
 
 ROOT = Path(__file__).resolve().parents[1]
 DONE = ROOT / "config/day-90-definition-of-done.json"
@@ -284,6 +286,23 @@ def test_audit_exits_130_on_a_sigint(tmp_path, capsys):
 
     assert code == EXIT_INTERRUPTED
     assert err == "platform audit interrupted\n"
+
+
+@pytest.mark.parametrize("identifier", DEEP_LINE_STEPS)
+def test_verify_exits_1_on_a_resealed_report_with_a_deep_line(
+    tmp_path, capsys, identifier
+):
+    report = report_of()
+    report["steps"][step_index(identifier)]["last_stdout_line"] = DEEP
+    path = tmp_path / "deep.json"
+    path.write_bytes(report_bytes(reseal(report)))
+
+    code, lines, err = run(
+        capsys, "verify", "--report", str(path), "--config", str(PLAN)
+    )
+
+    assert (code, lines) == (EXIT_REJECTED, [])
+    assert err.startswith("platform verify rejected: the report facts break the")
 
 
 @needs_git

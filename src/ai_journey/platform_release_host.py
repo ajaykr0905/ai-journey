@@ -248,7 +248,7 @@ def parse_probe(line: str | None) -> dict[str, object]:
 
     try:
         value = json.loads(line or "")
-    except ValueError as error:
+    except (ValueError, RecursionError) as error:
         raise PlatformReleaseError("the isolation probe printed no JSON") from error
     require(
         isinstance(value, dict) and set(value) == set(PROBE_FIELDS),
