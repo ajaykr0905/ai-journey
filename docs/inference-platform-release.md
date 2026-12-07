@@ -265,7 +265,8 @@ recorded audit is of the last commit of this release. A build of the last
 commit gives a wheel with another SHA-256.
 
 `tests/test_platform_release_recorded.py` keeps the canonical report as
-`RECORDED_AUDIT_JSON`. Its tests check the report, also in a Python that
+`RECORDED_AUDIT_JSON` and a second audit of the same commit as
+`SECOND_AUDIT_JSON`. Its tests check both reports, also in a Python that
 blocks numpy and torch.
 
 The audit ran on 2026-12-07 under the shared timing lock of the host. The
@@ -356,16 +357,22 @@ verified_platform_audit=
     numpy_source=find-links isolated=true
 ```
 
-A second audit of the same commit ran from 08:15:00 to 08:15:48 UTC. Its
+A second audit of the same commit ran from 19:06:04 to 19:07:03 UTC. It
+ran on 2026-12-07 in a new clone of the branch, under the same lock. Its
 seal is different, because its times are different. Its wheel has the same
-SHA-256, so the two builds of the commit gave the same wheel on this host:
+SHA-256, so the two builds of the commit gave the same wheel on this host.
+The test pins this report too, and the verifier accepts it. The audit
+printed this summary line:
 
 ```text
-platform_audit=2a401b9f48ac3f771e4e0204ae44a9d604f91d6ccfcdb1d7dd0207e244168201
+platform_audit=ca77df1c358f2a2968979aabaa5174d860adf0b5f2c0261674f265e42f8498bf
     steps=29 passed=29 failed=0 skipped=0 pinned_seals=14/14 isolated=true
     wheel_sha256=2ea646c7c7a7fd97b1c52af7d15eca17076049e5ffbe9a97710c54c7bb48ad4d
     report={output}/platform-audit.json
 ```
+
+An earlier second audit ran from 08:15:00 to 08:15:48 UTC. It printed the
+same wheel SHA-256, but its report file was not kept.
 
 ## The demo
 
@@ -567,7 +574,8 @@ docs/project1-release.md: Ajay still needs to run the GPU and serving milestone
   venv with numpy only.
 - [x] All 29 steps of the recorded audit passed, and all 14 pinned seals
   matched.
-- [x] Two audits of one commit built wheels with the same SHA-256.
+- [x] Two audits of one commit built wheels with the same SHA-256. A test
+  pins both reports.
 - [x] A test pins the recorded report. The report passes its check in a
   Python that blocks numpy and torch.
 - [x] A test checks each name, group and arrow of the diagram against the

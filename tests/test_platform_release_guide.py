@@ -60,8 +60,8 @@ from test_platform_release_gates import history, in_git_checkout
 import test_platform_release_recorded
 from test_platform_release_recorded import (
     RECORDED_AUDIT_JSON,
-    SECOND_AUDIT_LINE,
     recorded,
+    second,
     steps,
 )
 
@@ -636,15 +636,15 @@ def test_the_audit_block_is_what_the_recorded_audit_printed():
 def test_the_verify_line_and_the_second_audit_are_the_recorded_ones():
     payload = (RECORDED_AUDIT_JSON + "\n").encode("ascii")
     facts = verify_report(recorded(), load_config(ROOT / PLAN), payload=payload)
-    history = " ".join(test_platform_release_recorded.__doc__.split())
+    other = second()
+    start, end = (other[key][11:19] for key in ("started_utc", "finished_utc"))
+    sentence = f"A second audit of the same commit ran from {start} to {end} UTC."
 
     assert output("verified_platform_audit=") == [verified_line(facts)]
-    assert output("platform_audit=") == [SECOND_AUDIT_LINE]
-    assert "from 08:15:00 to 08:15:48 UTC" in history
-    assert (
-        "A second audit of the same commit ran from 08:15:00 to 08:15:48 UTC."
-        in flat(guide())
-    )
+    assert output("platform_audit=") == [
+        audit_line(other, Path("{output}") / REPORT_NAME)
+    ]
+    assert sentence in flat(guide())
 
 
 def test_the_guide_names_the_audited_commit():
@@ -660,6 +660,9 @@ def test_the_guide_names_the_audited_commit():
         "they change files in `src`: the verifier, the report parsers and some "
         "docstrings.",
         "So no recorded audit is of the last commit of this release.",
+        "`SECOND_AUDIT_JSON`",
+        "An earlier second audit ran from 08:15:00 to 08:15:48 UTC. It printed "
+        "the same wheel SHA-256, but its report file was not kept.",
     ):
         assert phrase in text, phrase
 
