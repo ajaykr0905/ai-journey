@@ -36,9 +36,12 @@ CI_TINY_WORDS = (
     "checked_sequences=384 mismatched_sequences=0 scope=local_engine_this_host "
 )
 NUMBER = r"[0-9]+(?:\.[0-9]+)?"
+# The attempt counts, the duplicate executions, the span count and the times
+# change from run to run. The Day 70 server does not deduplicate keys, so a
+# kill can make a retry run a request again.
 LINES = (
     "demo serving: requests=48 succeeded=48 failed=0 attempts=[0-9]+ "
-    "failed_attempts=[1-9][0-9]* duplicate_executions=0",
+    "failed_attempts=[1-9][0-9]* duplicate_executions=[0-9]+",
     "demo fault: signal=SIGKILL after_acknowledged=16 server_lifetimes=2",
     f"demo recovery_ms: detection={NUMBER} restart={NUMBER} "
     f"slo_recovery={NUMBER} unavailability={NUMBER}",
@@ -46,7 +49,7 @@ LINES = (
     "killed_exit_code=-9",
     "demo metrics: families=28 series=45 samples=171 recording_rules=3 "
     "alerting_rules=11 firing_alerts=0",
-    "demo traces: spans=117 traces=2",
+    "demo traces: spans=[1-9][0-9]* traces=2",
     "demo dashboard: panels=7 targets=12",
     "demo verified: serving=true worker=true metrics=true traces=true "
     "dashboard=true",
@@ -54,6 +57,19 @@ LINES = (
     re.escape(BOUNDARY),
     f"platform_demo passed=true seconds={NUMBER}",
 )
+# The traces have one span for each client attempt and one for each request.
+# The serving run adds 7 spans: the run, two server lifetimes and four phases.
+# The worker run adds 6 spans: the run, two attempts and three phases.
+FIXED_SPANS = 7 + 6
+
+
+def spans_follow_attempts(serving, traces):
+    """Whether the span count of the traces line follows the serving line."""
+
+    requests = int(re.search(r" requests=([0-9]+) ", serving)[1])
+    attempts = int(re.search(r" attempts=([0-9]+) ", serving)[1])
+    spans = int(re.search(r" spans=([0-9]+) ", traces)[1])
+    return spans == attempts + requests + FIXED_SPANS
 
 
 def no_torch(name):
@@ -80,6 +96,18 @@ def test_the_demo_command_prints_its_lines_and_keeps_the_evidence(tmp_path, caps
     assert len(lines) == len(LINES) == 11
     for line, pattern in zip(lines, LINES, strict=True):
         assert re.fullmatch(pattern, line), line
+    assert spans_follow_attempts(lines[0], lines[5]), (lines[0], lines[5])
+    export = json.loads((output / "traces/traces.otlp.json").read_text("utf-8"))
+    names = [
+        span["name"]
+        for resource in export["resourceSpans"]
+        for scope in resource["scopeSpans"]
+        for span in scope["spans"]
+    ]
+    attempts = int(re.search(r" attempts=([0-9]+) ", lines[0])[1])
+    assert names.count("POST /generate") == attempts
+    assert names.count("serving request") == 48
+    assert len(names) == attempts + 48 + FIXED_SPANS
     for item in (
         "serving/report.json",
         "worker/report.json",
@@ -90,6 +118,22 @@ def test_the_demo_command_prints_its_lines_and_keeps_the_evidence(tmp_path, caps
     ):
         assert (output / item).is_file(), item
     assert not (output / "radix-serve.json").exists()
+
+
+def test_the_lines_accept_the_counts_that_change_from_run_to_run():
+    # 20 demo runs on one host made 56, 58 or 60 attempts.
+    for attempts, spans in ((56, 117), (58, 119), (60, 121)):
+        serving = (
+            f"demo serving: requests=48 succeeded=48 failed=0 attempts={attempts} "
+            f"failed_attempts={attempts - 48} duplicate_executions=0"
+        )
+        traces = f"demo traces: spans={spans} traces=2"
+
+        assert re.fullmatch(LINES[0], serving), serving
+        assert re.fullmatch(LINES[5], traces), traces
+        assert spans_follow_attempts(serving, traces)
+    assert not spans_follow_attempts(serving, "demo traces: spans=117 traces=2")
+    assert re.fullmatch(LINES[0], serving.replace("executions=0", "executions=1"))
 
 
 @pytest.mark.skipif(

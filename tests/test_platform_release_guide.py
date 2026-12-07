@@ -47,7 +47,13 @@ from ai_journey.platform_release_report import (
     derive_steps,
 )
 from ai_journey.platform_release_verify import verified_line, verify_report
-from test_platform_release_demo import CI_TINY, CI_TINY_WORDS, LINES
+from test_platform_release_demo import (
+    CI_TINY,
+    CI_TINY_WORDS,
+    FIXED_SPANS,
+    LINES,
+    spans_follow_attempts,
+)
 from test_platform_release_gates import in_git_checkout
 import test_platform_release_recorded
 from test_platform_release_recorded import (
@@ -603,6 +609,13 @@ def test_the_demo_block_has_the_lines_of_the_demo():
             assert CI_TINY_WORDS in line
         else:
             assert re.fullmatch(pattern, line), line
+    assert spans_follow_attempts(lines[0], lines[5])
+    assert (
+        "These values can change from run to run: the attempt counts, the "
+        "duplicate executions, the span count, the times and the radix-serve "
+        "seal. The traces have one span for each attempt, one span for each "
+        f"request and {FIXED_SPANS} more spans."
+    ) in flat(guide())
     assert output(TORCH_SKIP) == [TORCH_SKIP]
     assert f"`{RADIX_SERVE_CONFIG}`" in guide()
     path = ROOT / RADIX_SERVE_CONFIG
@@ -693,6 +706,16 @@ def test_the_guide_keeps_what_went_wrong():
     assert "Now the probe resolves only the directory of the executable." in flat(
         guide()
     )
+    (pin,) = [item for item in bullets("What went wrong") if "spans=119" in item]
+    old, new = re.findall(r"`(demo traces: [^`]+)`", pin)
+    assert (old, new) == (
+        "demo traces: spans=117 traces=2",
+        "demo traces: spans=119 traces=2",
+    )
+    assert re.fullmatch(LINES[5], old) and re.fullmatch(LINES[5], new)
+    assert f"the attempt count plus the request count plus {FIXED_SPANS}." in pin
+    assert "`duplicate_executions=0`" in pin
+    assert "duplicate_executions=[0-9]+" in LINES[0]
 
 
 def test_the_checklist_keeps_each_open_item():

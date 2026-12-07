@@ -398,8 +398,10 @@ demo boundary: one CPU host and 127.0.0.1 only. No Prometheus server,
 platform_demo passed=true seconds=2.65
 ```
 
-The attempt counts, the times and the radix-serve seal change from run to
-run. Without torch, the radix-serve line is:
+These values can change from run to run: the attempt counts, the duplicate
+executions, the span count, the times and the radix-serve seal. The traces
+have one span for each attempt, one span for each request and 13 more spans.
+Without torch, the radix-serve line is:
 
 ```text
 demo radix-serve: skipped, torch is not importable in this Python
@@ -471,6 +473,13 @@ inferred".
 - The first isolation probe resolved the symbolic link of the venv Python.
   So it found the base Python and put the executable outside the venv. Now
   the probe resolves only the directory of the executable.
+- The first demo test accepted only the line `demo traces: spans=117 traces=2`.
+  One later run of the test printed `demo traces: spans=119 traces=2`, and
+  the test failed. Each attempt adds one span, and the attempt count changes
+  from run to run. Now the test checks that the span count is the attempt
+  count plus the request count plus 13. The test also accepted only
+  `duplicate_executions=0`. A kill can make a retry run a request again, so
+  now the test accepts any count of duplicate executions.
 - In the recorded audit, `install-numpy` exited 0, but pip wrote a line that
   starts with `ERROR: pip's dependency resolver` to stderr. The wheel
   declares torch and matplotlib, and the audit leaves both out with
