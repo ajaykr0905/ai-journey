@@ -1,6 +1,7 @@
 """Tests of the Day 90 platform command line and its exit codes."""
 
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -15,9 +16,19 @@ from ai_journey.platform_release_cli import (
     EXIT_REJECTED,
     EXIT_UNAVAILABLE,
     PROG,
+    REPORT_NAME,
     build_parser,
     main,
 )
+from ai_journey.platform_release_config import load_config
+from ai_journey.platform_release_verify import (
+    load_report,
+    report_bytes,
+    verified_line,
+    verify_report,
+)
+from test_platform_release_audit import FakeHost, wheelhouse
+from test_platform_release_audit import repository as audit_repository
 from test_platform_release_gates import WORKFLOW, in_git_checkout, raw, repository
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -138,3 +149,164 @@ def test_the_module_runs_as_a_program():
 
     assert result.returncode == 0, result.stderr
     assert result.stdout.startswith(f"usage: {PROG} ")
+
+
+PLAN = ROOT / "config/day-90-platform-release.json"
+needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="git is missing")
+
+
+def audit_argv(tmp_path, *extra):
+    root = audit_repository(tmp_path)
+    find_links = wheelhouse(tmp_path)
+    return [
+        "audit",
+        "--config",
+        str(PLAN),
+        "--output",
+        str(tmp_path / "out"),
+        "--find-links",
+        str(find_links),
+        "--root",
+        str(root),
+        *extra,
+    ]
+
+
+@needs_git
+def test_audit_prints_each_step_writes_the_report_and_verifies_it(tmp_path, capsys):
+    code, lines, err = run(capsys, *audit_argv(tmp_path), process_runner=FakeHost())
+
+    assert (code, err) == (EXIT_OK, "")
+    assert len(lines) == 30
+    assert lines[0].startswith("step id=source-archive status=passed exit=0 seconds=")
+    assert all(" status=passed exit=0 " in line for line in lines[:29])
+    path = tmp_path / "out" / REPORT_NAME
+    payload, report = load_report(path)
+    assert payload == report_bytes(report)
+    assert lines[-1] == (
+        f"platform_audit={report['report_sha256']} steps=29 passed=29 failed=0 "
+        "skipped=0 pinned_seals=14/14 isolated=true "
+        f"wheel_sha256={report['wheel']['sha256']} report={path}"
+    )
+
+    code, lines, err = run(
+        capsys, "verify", "--report", str(path), "--config", str(PLAN)
+    )
+    assert (code, err) == (EXIT_OK, "")
+    assert lines == [verified_line(verify_report(report, load_config(PLAN)))]
+
+
+@needs_git
+def test_audit_with_a_failed_step_writes_the_report_and_exits_1(tmp_path, capsys):
+    host = FakeHost(codes={"serving-recovery-run": 3})
+
+    code, lines, err = run(capsys, *audit_argv(tmp_path), process_runner=host)
+
+    assert code == EXIT_REJECTED
+    assert err == (
+        "platform audit rejected: step serving-recovery-run did not pass: "
+        "exit code 3\n"
+    )
+    assert "step id=serving-recovery-run status=failed exit=3 " in lines[19]
+    assert lines[19].endswith(" reason='exit code 3'")
+    assert lines[20] == (
+        "step id=serving-recovery-verify status=skipped exit=none seconds=none "
+        "reason='serving-recovery-run did not pass'"
+    )
+    assert " failed=1 skipped=5 " in lines[-1]
+    path = tmp_path / "out" / REPORT_NAME
+    code, lines, err = run(
+        capsys, "verify", "--report", str(path), "--config", str(PLAN)
+    )
+    assert (code, lines) == (EXIT_REJECTED, [])
+    assert "did not pass: exit code 3" in err
+
+
+@needs_git
+def test_audit_resolves_a_relative_output_and_root(tmp_path, capsys, monkeypatch):
+    audit_repository(tmp_path)
+    wheelhouse(tmp_path)
+    monkeypatch.chdir(tmp_path)
+
+    code, lines, err = run(
+        capsys,
+        "audit",
+        "--config",
+        str(PLAN),
+        "--output",
+        "out",
+        "--find-links",
+        "wheelhouse",
+        "--root",
+        "repo",
+        process_runner=FakeHost(),
+    )
+
+    assert (code, err) == (EXIT_OK, "")
+    report = json.loads((tmp_path / "out" / REPORT_NAME).read_text(encoding="utf-8"))
+    probe = next(item for item in report["steps"] if item["id"] == "probe-isolation")
+    assert probe["argv"][1:3] == ["{output}/isolation_probe.py", "{repository}"]
+
+
+@needs_git
+def test_audit_exits_2_on_a_bad_config_or_output_and_3_without_git(tmp_path, capsys):
+    argv = audit_argv(tmp_path)
+    plan = tmp_path / "plan.json"
+    plan.write_text('{"schema_version": 1}', encoding="utf-8")
+    bad = list(argv)
+    bad[bad.index(str(PLAN))] = str(plan)
+    code, lines, err = run(capsys, *bad, process_runner=FakeHost())
+    assert (code, lines) == (EXIT_INVALID, [])
+    assert err.startswith("platform audit failed: ")
+
+    (tmp_path / "out").mkdir()
+    (tmp_path / "out/old.txt").write_text("old\n", encoding="utf-8")
+    code, lines, err = run(capsys, *argv, process_runner=FakeHost())
+    assert (code, lines) == (EXIT_INVALID, [])
+    assert "new or empty" in err
+
+    no_git = list(argv)
+    no_git[no_git.index("--root") + 1] = str(tmp_path / "wheelhouse")
+    no_git[no_git.index("--output") + 1] = str(tmp_path / "out2")
+    code, lines, err = run(capsys, *no_git, process_runner=FakeHost())
+    assert (code, lines) == (EXIT_UNAVAILABLE, [])
+    assert "not a git work tree" in err
+
+
+@needs_git
+def test_audit_exits_130_on_a_sigint(tmp_path, capsys):
+    def stop(argv, cwd, environment, timeout):
+        if Path(argv[0]).name == "git":
+            return FakeHost()(argv, cwd, environment, timeout)
+        raise KeyboardInterrupt
+
+    code, lines, err = run(capsys, *audit_argv(tmp_path), process_runner=stop)
+
+    assert code == EXIT_INTERRUPTED
+    assert err == "platform audit interrupted\n"
+
+
+@needs_git
+def test_verify_exits_1_on_a_tampered_report_and_2_on_bad_files(tmp_path, capsys):
+    run(capsys, *audit_argv(tmp_path), process_runner=FakeHost())
+    path = tmp_path / "out" / REPORT_NAME
+    report = json.loads(path.read_text(encoding="utf-8"))
+    report["summary"]["passed"] = 28
+    tampered = tmp_path / "tampered.json"
+    tampered.write_bytes(report_bytes(report))
+
+    code, lines, err = run(
+        capsys, "verify", "--report", str(tampered), "--config", str(PLAN)
+    )
+    assert (code, lines) == (EXIT_REJECTED, [])
+    assert "seal does not match" in err
+
+    for report_path, config in (
+        (tmp_path / "missing.json", PLAN),
+        (path, tmp_path / "missing.json"),
+    ):
+        code, lines, err = run(
+            capsys, "verify", "--report", str(report_path), "--config", str(config)
+        )
+        assert (code, lines) == (EXIT_INVALID, [])
+        assert err.startswith("platform verify failed: ")

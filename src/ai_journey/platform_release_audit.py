@@ -389,6 +389,10 @@ def run_audit(
     """Run the whole audit once and return its sealed report."""
 
     require(isinstance(output, Path) and isinstance(root, Path), "paths must be Paths")
+    # Each step runs in {output}/work, so a relative path would point elsewhere.
+    output, root = Path(os.path.abspath(output)), Path(os.path.abspath(root))
+    if find_links is not None:
+        find_links = Path(os.path.abspath(find_links))
     python = sys.executable
     _ascii_path(root, "the repository")
     _ascii_path(Path(python), "the Python executable")
