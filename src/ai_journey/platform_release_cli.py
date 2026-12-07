@@ -11,8 +11,13 @@ directory, verifies that file and prints a summary line.
 
 ``verify`` checks a report file against the audit plan, with no new run.
 
-Exit codes: 0 success; 1 an evidence item is missing, or an audit step or a
-verification failed; 2 usage errors and unreadable or invalid inputs; 3 this
+``demo`` runs the Day 70 serving and worker recoveries and the Day 73
+telemetry exports in some seconds, verifies each and prints about ten
+lines. When torch is importable, it also runs the tiny CPU config of the
+Day 89 radix prefix reuse lab.
+
+Exit codes: 0 success; 1 an evidence item is missing, or an audit step, a
+demo component or a verification failed; 2 usage errors and unreadable or invalid inputs; 3 this
 host lacks git, the ``build`` package, ``ensurepip`` or the tarfile data
 filter, or the root is not the top directory of a git work tree, so the
 command did not run; 130 a SIGINT stopped the command.
@@ -21,8 +26,9 @@ command did not run; 130 a SIGINT stopped the command.
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from .kernel_launch_io import write_atomic
@@ -108,6 +114,18 @@ def build_parser() -> argparse.ArgumentParser:
     )
     verify.add_argument("--report", type=Path, required=True)
     verify.add_argument("--config", type=Path, required=True)
+    demo = commands.add_parser(
+        "demo",
+        help="kill and restart a local server, export telemetry and verify both",
+        allow_abbrev=False,
+    )
+    demo.add_argument(
+        "--output",
+        type=Path,
+        required=True,
+        help="a new or empty directory outside the repository",
+    )
+    demo.add_argument("--root", type=Path, default=Path("."), help=root_help)
     return parser
 
 
@@ -184,6 +202,7 @@ def main(
     *,
     git_runner: GitRunner = run_git,
     process_runner: ProcessRunner = run_process,
+    find_spec: Callable[[str], object] = importlib.util.find_spec,
 ) -> int:
     """Run one command and return its exit code; the keywords are for tests."""
 
@@ -194,8 +213,14 @@ def main(
             lines = _gates(arguments, git_runner)
         elif command == "audit":
             lines = _audit(arguments, git_runner, process_runner)
-        else:
+        elif command == "verify":
             lines = _verify(arguments)
+        else:
+            # The demo loads the serving, recovery and telemetry code, so only
+            # this command imports it.
+            from .platform_release_demo import run_demo
+
+            lines = run_demo(arguments.output, root=arguments.root, find_spec=find_spec)
     except (Rejected, PlatformReleaseVerificationError) as error:
         print(f"platform {command} rejected: {error}", file=sys.stderr)
         return EXIT_REJECTED

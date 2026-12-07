@@ -157,7 +157,9 @@ def _ascii_path(path: Path, label: str) -> None:
     )
 
 
-def _preflight_output(output: Path, root: Path) -> None:
+def check_output_directory(output: Path, root: Path) -> None:
+    """Refuse an output that is not new or empty, or that is in the repository."""
+
     # pip names the wheel in its freeze as a file URL. A plain path keeps that
     # URL equal to the path, so the redactor can replace it.
     require(
@@ -398,7 +400,7 @@ def run_audit(
     _ascii_path(Path(python), "the Python executable")
     commit = git_facts(root, runner=git_runner)
     tools = _tool_versions()
-    _preflight_output(output, root)
+    check_output_directory(output, root)
     wheels = [] if find_links is None else _wheelhouse(find_links)
     git = git_command(root, "archive", "--format=tar")
 
