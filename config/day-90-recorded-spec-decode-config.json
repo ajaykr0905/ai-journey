@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "name": "day-88-spec-decode-recorded",
+  "statement": "Greedy speculative decoding on the KV-cache decode loop of this repository, one request at a time. A seeded, untrained target decoder runs plain and with two drafters: a smaller seeded, untrained draft decoder and prompt lookup over n-grams. It runs on the CPU, and on the Apple GPU through MPS when torch reports MPS. Every time is a measurement of the host that runs it. No vLLM, CUDA, NVIDIA GPU or cloud instance runs.",
+  "target": {
+    "block_size": 128,
+    "embedding_dim": 256,
+    "feed_forward_expansion": 4,
+    "head_count": 8,
+    "layer_count": 4,
+    "seed": 88,
+    "vocab_size": 512
+  },
+  "draft": {
+    "block_size": 128,
+    "embedding_dim": 64,
+    "feed_forward_expansion": 4,
+    "head_count": 2,
+    "layer_count": 1,
+    "seed": 1088,
+    "vocab_size": 512
+  },
+  "ngram": {
+    "prompt_lookup_max": 3,
+    "prompt_lookup_min": 1
+  },
+  "requests": {
+    "count": 4,
+    "max_output_tokens": 20,
+    "max_prompt_tokens": 48,
+    "max_unit_tokens": 6,
+    "min_output_tokens": 12,
+    "min_prompt_tokens": 24,
+    "min_unit_tokens": 2,
+    "seed": 88
+  },
+  "load": {
+    "draft_tokens": [
+      2,
+      4
+    ],
+    "devices": [
+      "cpu",
+      "mps"
+    ],
+    "cpu_threads": 1,
+    "warmup": 1,
+    "repeats": 3,
+    "max_runtime_seconds": 120
+  }
+}
