@@ -1,0 +1,194 @@
+{
+  "schema_version": 1,
+  "name": "day-90-definition-of-done",
+  "statement": "The ten definition-of-done conditions of Project 3, the inference platform, with the exact words of the governance file. Each status is a claim of this file. The evidence items are tracked files, CI jobs and quotes that support the claim. A condition that is not met states its gap.",
+  "release_rule": "The artifact is not done if results cannot be reproduced from a clean environment, failed runs are hidden, hardware details are missing, or the report makes a larger claim than the experiment tests.",
+  "conditions": [
+    {
+      "id": 1,
+      "title": "Small PyTorch transformer, open data",
+      "text": "Implement a small transformer in PyTorch and train it on a suitable open dataset.",
+      "status": "met",
+      "evidence": {
+        "paths": [
+          "src/ai_journey/gpt_bigram.py",
+          "days/day-38.md",
+          "tests/test_day38_training.py"
+        ],
+        "ci_jobs": ["test"],
+        "quotes": [
+          {
+            "file": "README.md",
+            "text": "Two independent local runs on 2026-10-12 produced the same model fingerprint"
+          }
+        ]
+      },
+      "gap": "The full 80-step report is not in the repository. Its fingerprint is only in prose, and no test checks it. The data URL names a branch, and only a checksum guards the file. The run used an Apple CPU."
+    },
+    {
+      "id": 2,
+      "title": "Determinism, tests, gradients, restart",
+      "text": "Provide deterministic runs, unit tests, gradient checks, and checkpoint/restart behavior.",
+      "status": "met",
+      "evidence": {
+        "paths": [
+          "tests/test_transformer_gradient_audit.py",
+          "tests/test_attention_audit.py",
+          "scripts/run_day_28.py",
+          "tests/test_training_restart_contracts.py",
+          "docs/distributed-cpu-lab.md"
+        ],
+        "ci_jobs": ["test"],
+        "quotes": [
+          {
+            "file": "README.md",
+            "text": "Replay requires that environment because floating-point kernels can differ across platforms"
+          }
+        ]
+      },
+      "gap": "Exact replay works only in the same environment. CI checks the integrity of the committed GPT-2 report, but it does not replay the report. No GPU run checks determinism, and no test kills and resumes the transformer trainer."
+    },
+    {
+      "id": 3,
+      "title": "Three controlled configurations",
+      "text": "Compare at least three controlled configurations, such as precision, batch size, and sharding; change one intended independent variable at a time and record all fixed conditions.",
+      "status": "met",
+      "evidence": {
+        "paths": [
+          "config/day-31-learning-rate-ablation.json",
+          "config/day-37-head-count-ablation.json",
+          "config/day-38-dropout-ablation.json",
+          "src/ai_journey/ablation_protocol.py"
+        ],
+        "ci_jobs": ["test"],
+        "quotes": [
+          {
+            "file": "days/day-38.md",
+            "text": "Both contrasts were inconclusive against the predeclared 0.01 improvement threshold."
+          }
+        ]
+      },
+      "gap": "The runs are 4 to 80 steps long, with 2 or 3 seeds. Their reports are not in the repository. CI runs the dropout check at 320 tokens only."
+    },
+    {
+      "id": 4,
+      "title": "Real multi-GPU run on NVIDIA GPUs",
+      "text": "Run at least one real multi-GPU torchrun or FSDP experiment on NVIDIA GPUs. Local simulation may support development but must not be presented as distributed-GPU experience.",
+      "status": "not-met",
+      "evidence": {
+        "paths": ["docs/nvidia-preflight.md"],
+        "ci_jobs": ["nvidia-preflight-contracts"],
+        "quotes": [
+          {
+            "file": "docs/nvidia-preflight.md",
+            "text": "Even a passed preflight retains `training_executed`, `gpu_kernel_executed`, and `collective_executed` as false."
+          }
+        ]
+      },
+      "gap": "No NVIDIA, NCCL or CUDA run exists in the repository. The preflight only plans a torchrun command. The FSDP and DDP labs ran in CPU processes over gloo."
+    },
+    {
+      "id": 5,
+      "title": "Serve a model with vLLM or SGLang",
+      "text": "Serve a small supported model using vLLM or SGLang.",
+      "status": "not-met",
+      "evidence": {
+        "paths": ["docs/paged-kv-cache-lab.md", "docs/radix-serve-lab.md"],
+        "ci_jobs": ["paged-kv-contracts", "radix-serve-contracts"],
+        "quotes": [
+          {
+            "file": "README.md",
+            "text": "Ajay must still install vLLM and serve a 1B model locally."
+          }
+        ]
+      },
+      "gap": "Nothing in the repository installs, starts or imports vLLM or SGLang. The paged KV, prefix cache and radix cache labs are simulators. The measured labs serve a seeded, untrained decoder in one Python process."
+    },
+    {
+      "id": 6,
+      "title": "Serving and recovery measurements",
+      "text": "Measure throughput, GPU utilization, memory, p50/p95/p99 latency, monetary cost, and recovery time; record hardware, software versions, workload, and measurement window.",
+      "status": "partly-met",
+      "evidence": {
+        "paths": [
+          "docs/serve-load-test-lab.md",
+          "src/ai_journey/serving_recovery_metrics.py",
+          "docs/serving-failure-recovery.md"
+        ],
+        "ci_jobs": ["serve-load-contracts", "serving-recovery-cpu"],
+        "quotes": [
+          {"file": "README.md", "text": "so total INR cost is unavailable"}
+        ]
+      },
+      "gap": "No lab measures GPU utilization. The Day 87 to 89 labs give no p95 or p99 latency. The cost uses declared prices, and the total cost in rupees is unavailable. The Day 70 recovery reports record no hardware or software versions. The numbers come from separate small labs, not from one workload."
+    },
+    {
+      "id": 7,
+      "title": "Injected failure and recovery",
+      "text": "Inject a worker or serving failure and document detection, failure mode, recovery steps, data or checkpoint loss, and recovery time.",
+      "status": "partly-met",
+      "evidence": {
+        "paths": [
+          "docs/serving-failure-recovery.md",
+          "docs/project1-release.md",
+          "src/ai_journey/recovery_workload.py"
+        ],
+        "ci_jobs": ["worker-recovery-cpu", "serving-recovery-cpu"],
+        "quotes": [
+          {
+            "file": "docs/serving-failure-recovery.md",
+            "text": "Network partitions, slow disks, GPU faults and multi-replica failover are not exercised."
+          }
+        ]
+      },
+      "gap": "Both targets are stand-ins: hash work items and a character-bigram server. Neither target is the transformer trainer or a vLLM or SGLang server. No GPU or distributed fault was injected. The docs do not give the worker recovery times."
+    },
+    {
+      "id": 8,
+      "title": "OpenTelemetry, Prometheus, Grafana",
+      "text": "Instrument the system with OpenTelemetry, Prometheus, and Grafana.",
+      "status": "partly-met",
+      "evidence": {
+        "paths": ["docs/telemetry-metrics.md", "docs/telemetry-traces-dashboards.md"],
+        "ci_jobs": ["telemetry-cpu"],
+        "quotes": [
+          {
+            "file": "README.md",
+            "text": "No Prometheus server scraped the metrics, no OpenTelemetry collector received the traces and no Grafana imported the dashboard."
+          }
+        ]
+      },
+      "gap": "The lab writes the file formats of these tools offline. No SDK, exporter, scrape endpoint or collector runs. Only the validators of the repository check the files. Training and serving have no live instruments."
+    },
+    {
+      "id": 9,
+      "title": "LoRA against full fine-tuning",
+      "text": "Publish a scale-limited LoRA-versus-full-fine-tuning reproduction with hypothesis, method, result, uncertainty, limitations, and negative findings.",
+      "status": "partly-met",
+      "evidence": {
+        "paths": [
+          "docs/lora-experiment.md",
+          "docs/chat-sft-experiment.md",
+          "docs/preference-optimization.md",
+          "config/lora-comparison.json",
+          "config/chat-sft-comparison.json"
+        ],
+        "ci_jobs": ["test"],
+        "quotes": []
+      },
+      "gap": "No config or guide states a hypothesis. The data are fixtures that the repository wrote, not public data. Nothing reproduces a published result. The runs use 2 seeds, and no test checks the documented digests."
+    },
+    {
+      "id": 10,
+      "title": "Reproducible release package",
+      "text": "Release a reproducible repository, architecture diagram, short demo, and concise technical report built only from public, independently produced material.",
+      "status": "not-met",
+      "evidence": {
+        "paths": ["pyproject.toml", ".github/workflows/ci.yml"],
+        "ci_jobs": ["test", "radix-cache-contracts"],
+        "quotes": []
+      },
+      "gap": "CI passes on clean runners, but no clean-environment log is in the repository. No lockfile, container or constraints file exists. No system architecture diagram, demo or concise technical report exists. The repository has no public release tag."
+    }
+  ]
+}
