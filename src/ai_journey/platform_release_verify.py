@@ -9,10 +9,28 @@ checks in order:
    mapping.
 3. The raw facts of the report derive the same report again, and the
    canonical bytes of the two are equal.
-4. The audit passed. Each step passed with exit code 0, and each pinned seal
-   is the seal of its step. The probe shows an isolated environment with no
-   torch. The setup argv shows a new venv without system site packages and
-   a wheel install with no dependencies and no index. Each component ran
+4. Each step ran in the order of the audit and passed with exit code 0.
+5. The code of this module reads each last stdout line again. It uses no
+   check of ``platform_release_report`` or ``platform_release_host``. So one
+   fault in those checks cannot let a bad report pass both the audit and
+   this verifier:
+
+   * each component line names the seal of its step record, each pinned
+     seal and each seal of ``same_seal_as``, and holds each field of the
+     config with the same JSON type and value;
+   * the probe line is the environment field. It shows a separate prefix
+     that loads its own ``ai_journey`` and numpy, no user site, no import
+     path in the repository or in other site-packages, and no torch;
+   * the pip freeze names the built wheel once, with its SHA-256, and the
+     numpy of the probe. It names no torch, and its last line is the last
+     line of the ``pip-freeze`` step;
+   * the summary holds each count of a passed audit;
+   * the status, reason and seal of each step, the environment and the
+     summary have the same canonical bytes as the values that this module
+     derives.
+
+6. The setup argv shows a new venv without system site packages and a
+   wheel install with no dependencies and no index. Each component ran
    ``{venv}/bin/<command>`` with the arguments of the config, in
    ``{work}``, with only ``{venv}/bin`` on PATH.
 
@@ -21,6 +39,7 @@ A report file must hold the canonical JSON of the report and one newline.
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Mapping
 from pathlib import Path
@@ -28,14 +47,14 @@ from pathlib import Path
 from .kernel_launch_config import KernelLaunchError
 from .kernel_launch_io import canonical_json_bytes, canonical_sha256, loads_strict
 from .kernel_launch_io import read_bounded
-from .platform_release_config import AuditConfig
-from .platform_release_host import isolated
+from .platform_release_config import SETUP_STEPS, AuditConfig
 from .platform_release_io import (
     PlatformReleaseError,
     PlatformReleaseVerificationError,
     require,
 )
 from .platform_release_report import (
+    PROJECT,
     REPORT,
     REPORT_FIELDS,
     SCHEMA_VERSION,
@@ -52,6 +71,22 @@ STEP_ENVIRONMENT = {
 }
 VENV_PYTHON = "{venv}/bin/python"
 _SHA256 = re.compile(r"[0-9a-f]{64}")
+# The first token of the form key=<64 hex digits>, with a key of one or more
+# characters that are not space or "=".
+_SEAL_TOKEN = re.compile(r"(?:^|\s)[^\s=]+=([0-9a-f]{64})(?=\s|$)")
+# The probe flags of a separate prefix that loads its own packages, as this
+# module reads them.
+_PROBE_TRUE = (
+    "prefix_differs_from_base_prefix",
+    "executable_in_prefix",
+    "ai_journey_in_prefix",
+    "numpy_in_prefix",
+)
+_PROBE_FALSE = ("user_site_enabled", "torch_found")
+_PROBE_ZERO = ("path_entries_in_repository", "path_entries_in_other_site_packages")
+_PACKAGE_FILE = re.compile(r"lib/python3\.[0-9]+/site-packages/ai_journey/__init__\.py")
+_TORCH = re.compile(r"torch(?:==|\s+@\s)", re.IGNORECASE)
+_MISSING = object()
 
 
 def report_bytes(report: Mapping) -> bytes:
@@ -117,6 +152,176 @@ def _steps(report: Mapping) -> dict[str, Mapping]:
     return {item["id"]: item for item in report["steps"]}
 
 
+def _check_steps(report: Mapping, config: AuditConfig) -> None:
+    order = [*SETUP_STEPS, *(step.id for step in config.steps)]
+    if [item["id"] for item in report["steps"]] != order:
+        _reject("the steps are not the steps of the audit in their order")
+    for item in report["steps"]:
+        if (
+            item["status"] != "passed"
+            or item["ran"] is not True
+            or item["exit_code"] != 0
+            or item["error"] is not None
+            or item["reason"] is not None
+        ):
+            _reject(f"step {item['id']} did not pass: {item['reason']}")
+
+
+def _json_object(line: object) -> dict | None:
+    """The JSON object of a line, or None for any other line."""
+
+    if type(line) is not str:
+        return None
+    try:
+        value = json.loads(line)
+    except (ValueError, RecursionError):
+        return None
+    return value if type(value) is dict else None
+
+
+def _named_seal(line: object) -> str | None:
+    """The seal that a line names: its JSON report_sha256 or its first seal token."""
+
+    if type(line) is not str:
+        return None
+    value = _json_object(line)
+    if value is not None:
+        seal = value.get("report_sha256")
+        return seal if type(seal) is str and _SHA256.fullmatch(seal) else None
+    match = _SEAL_TOKEN.search(line)
+    return None if match is None else match[1]
+
+
+def _dotted(value: object, key: str) -> object:
+    for part in key.split("."):
+        if type(value) is not dict or part not in value:
+            return _MISSING
+        value = value[part]
+    return value
+
+
+def _check_lines(report: Mapping, config: AuditConfig) -> dict[str, str | None]:
+    """Check each last line with the code of this module; return the seals."""
+
+    steps = _steps(report)
+    for identifier in SETUP_STEPS:
+        if steps[identifier]["seal"] is not None:
+            _reject(f"setup step {identifier} names a seal")
+    named: dict[str, str | None] = {}
+    for step in config.steps:
+        line = steps[step.id]["last_stdout_line"]
+        seal = named[step.id] = _named_seal(line)
+        if steps[step.id]["seal"] != seal:
+            _reject(f"step {step.id} records another seal than its last line names")
+        if step.seal is not None and seal != step.seal:
+            _reject(f"step {step.id} does not print its pinned seal")
+        if step.fields is not None:
+            value = _json_object(line)
+            if value is None:
+                _reject(f"step {step.id} printed no JSON object")
+            for key, expected in step.fields:
+                actual = _dotted(value, key)
+                if (
+                    actual is _MISSING
+                    or type(actual) is not type(expected)
+                    or actual != expected
+                ):
+                    _reject(f"step {step.id} field {key} is not {json.dumps(expected)}")
+        if step.same_seal_as is not None and (
+            seal is None or seal != named[step.same_seal_as]
+        ):
+            _reject(f"step {step.id} does not print the seal of {step.same_seal_as}")
+    return named
+
+
+def _check_probe(report: Mapping) -> dict:
+    probe = _json_object(_steps(report)["probe-isolation"]["last_stdout_line"])
+    if probe is None:
+        _reject("the isolation probe printed no JSON object")
+    if canonical_json_bytes(report["environment"]) != canonical_json_bytes(probe):
+        _reject("the environment field is not the line of the isolation probe")
+    for key in _PROBE_TRUE:
+        if probe.get(key) is not True:
+            _reject(f"the probe shows no isolated environment: {key} is not true")
+    for key in _PROBE_FALSE:
+        if probe.get(key) is not False:
+            _reject(f"the probe shows no isolated environment: {key} is not false")
+    for key in _PROBE_ZERO:
+        if type(probe.get(key)) is not int or probe.get(key) != 0:
+            _reject(f"the probe shows no isolated environment: {key} is not 0")
+    package = probe.get("ai_journey_file")
+    if type(package) is not str or _PACKAGE_FILE.fullmatch(package) is None:
+        _reject("ai_journey did not load from the site-packages of the new venv")
+    if type(probe.get("numpy_version")) is not str:
+        _reject("the probe names no numpy version")
+    return probe
+
+
+def _check_freeze(report: Mapping, probe: Mapping) -> None:
+    wheel = report["wheel"]
+    if type(wheel) is not dict:
+        _reject("the report names no built wheel")
+    freeze = report["pip_freeze"]
+    url = f"file://{{output}}/dist/{wheel['file']}#sha256={wheel['sha256']}"
+    if freeze.count(f"{PROJECT} @ {url}") != 1:
+        _reject("the pip freeze does not name the built wheel once")
+    if f"numpy=={probe['numpy_version']}" not in freeze:
+        _reject("the pip freeze does not name the numpy that the probe loaded")
+    if any(_TORCH.match(item) for item in freeze):
+        _reject("the pip freeze names torch")
+    if freeze[-1] != _steps(report)["pip-freeze"]["last_stdout_line"]:
+        _reject("the pip freeze is not the output of the pip-freeze step")
+
+
+def _passed_summary(config: AuditConfig) -> dict:
+    steps = len(SETUP_STEPS) + len(config.steps)
+    pinned = len(config.pinned_seals)
+    return {
+        "steps": steps,
+        "passed": steps,
+        "failed": 0,
+        "skipped": 0,
+        "pinned_seals": pinned,
+        "pinned_seals_matched": pinned,
+        "isolated": True,
+        "torch_found": False,
+        "passed_all": True,
+    }
+
+
+def _check_summary(report: Mapping, config: AuditConfig) -> None:
+    if canonical_json_bytes(report["summary"]) != canonical_json_bytes(
+        _passed_summary(config)
+    ):
+        _reject("the summary does not show that each step passed")
+
+
+def _check_own_derivation(
+    report: Mapping,
+    config: AuditConfig,
+    seals: Mapping[str, str | None],
+    probe: Mapping,
+) -> None:
+    """Derive each derived field again with this module and compare the bytes."""
+
+    order = [*SETUP_STEPS, *(step.id for step in config.steps)]
+    found = {
+        "steps": [
+            [item["id"], item["status"], item["reason"], item["seal"]]
+            for item in report["steps"]
+        ],
+        "environment": report["environment"],
+        "summary": report["summary"],
+    }
+    own = {
+        "steps": [[name, "passed", None, seals.get(name)] for name in order],
+        "environment": probe,
+        "summary": _passed_summary(config),
+    }
+    if canonical_json_bytes(found) != canonical_json_bytes(own):
+        _reject("the derived fields differ from the derivation of this verifier")
+
+
 def _check_setup_argv(report: Mapping, config: AuditConfig) -> None:
     steps = _steps(report)
     if steps["create-venv"]["argv"][1:] != ["-m", "venv", "{venv}"]:
@@ -165,23 +370,6 @@ def _check_components(report: Mapping, config: AuditConfig) -> None:
             )
 
 
-def _check_passed(report: Mapping, config: AuditConfig) -> None:
-    for item in report["steps"]:
-        if item["status"] != "passed" or item["exit_code"] != 0:
-            _reject(f"step {item['id']} did not pass: {item['reason']}")
-    steps = _steps(report)
-    for identifier, seal in config.pinned_seals.items():
-        if steps[identifier]["seal"] != seal:
-            _reject(f"step {identifier} does not name its pinned seal")
-    environment = report["environment"]
-    if environment is None or not isolated(environment):
-        _reject("the probe shows no isolated environment")
-    if environment["torch_found"] is not False:
-        _reject("torch was importable in the new environment")
-    if report["summary"]["passed_all"] is not True:
-        _reject("the summary does not show that each step passed")
-
-
 def verify_report(
     report: Mapping, config: AuditConfig, *, payload: bytes | None = None
 ) -> dict[str, object]:
@@ -192,7 +380,12 @@ def verify_report(
     _check_derivation(report, config)
     if payload is not None and payload != report_bytes(report):
         _reject("the report file is not canonical JSON and one newline")
-    _check_passed(report, config)
+    _check_steps(report, config)
+    seals = _check_lines(report, config)
+    probe = _check_probe(report)
+    _check_freeze(report, probe)
+    _check_summary(report, config)
+    _check_own_derivation(report, config, seals, probe)
     _check_setup_argv(report, config)
     _check_components(report, config)
     summary = report["summary"]
