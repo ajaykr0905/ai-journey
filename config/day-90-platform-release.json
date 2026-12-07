@@ -1,0 +1,231 @@
+{
+  "schema_version": 1,
+  "name": "day-90-platform-release",
+  "statement": "A clean-environment reproduction audit of the inference platform labs of this repository. The audit exports the commit, builds its wheel, makes a new virtual environment with the wheel and numpy only, and runs each step with the installed console scripts from a directory outside the repository. No step needs torch, a GPU, vLLM, SGLang or a network.",
+  "numpy": {
+    "requirement": "numpy>=1.24,<2",
+    "index_url": "https://pypi.org/simple"
+  },
+  "steps": [
+    {
+      "id": "paged-kv-waste",
+      "component": "day-86-paged-kv",
+      "command": "ai-journey-paged-kv",
+      "args": ["waste", "--config", "{source}/config/day-86-paged-kv.json", "--output", "{work}/paged-kv.json"],
+      "after": [],
+      "seal": "886ac51944aacc8de3eff5d6d2714556ee073b985643cc56cb231ac2841b1814",
+      "fields": null,
+      "same_seal_as": null
+    },
+    {
+      "id": "paged-kv-verify",
+      "component": "day-86-paged-kv",
+      "command": "ai-journey-paged-kv",
+      "args": ["verify", "--report", "{work}/paged-kv.json", "--config", "{source}/config/day-86-paged-kv.json"],
+      "after": ["paged-kv-waste"],
+      "seal": "886ac51944aacc8de3eff5d6d2714556ee073b985643cc56cb231ac2841b1814",
+      "fields": null,
+      "same_seal_as": null
+    },
+    {
+      "id": "prefix-cache-disaggregate",
+      "component": "day-87-prefix-cache",
+      "command": "ai-journey-prefix-cache",
+      "args": ["disaggregate", "--config", "{source}/config/day-87-prefix-cache.json", "--output", "{work}/prefix-cache.json"],
+      "after": [],
+      "seal": "b1b9c10b51a54928d7dcb4dee41ce02ebbcc01a6103f996f966ded53781f7652",
+      "fields": null,
+      "same_seal_as": null
+    },
+    {
+      "id": "prefix-cache-verify",
+      "component": "day-87-prefix-cache",
+      "command": "ai-journey-prefix-cache",
+      "args": ["verify", "--report", "{work}/prefix-cache.json", "--config", "{source}/config/day-87-prefix-cache.json"],
+      "after": ["prefix-cache-disaggregate"],
+      "seal": "b1b9c10b51a54928d7dcb4dee41ce02ebbcc01a6103f996f966ded53781f7652",
+      "fields": null,
+      "same_seal_as": null
+    },
+    {
+      "id": "spec-theory-cost",
+      "component": "day-88-spec-theory",
+      "command": "ai-journey-spec-theory",
+      "args": ["cost", "--config", "{source}/config/day-88-spec-theory.json", "--output", "{work}/spec-theory.json"],
+      "after": [],
+      "seal": "33107336763433169a254141b2bfe883f4739538961c2eb1e6cc7e2069e49f43",
+      "fields": null,
+      "same_seal_as": null
+    },
+    {
+      "id": "spec-theory-verify",
+      "component": "day-88-spec-theory",
+      "command": "ai-journey-spec-theory",
+      "args": ["verify", "--report", "{work}/spec-theory.json", "--config", "{source}/config/day-88-spec-theory.json"],
+      "after": ["spec-theory-cost"],
+      "seal": "33107336763433169a254141b2bfe883f4739538961c2eb1e6cc7e2069e49f43",
+      "fields": null,
+      "same_seal_as": null
+    },
+    {
+      "id": "radix-cache-schedule",
+      "component": "day-89-radix-cache",
+      "command": "ai-journey-radix-cache",
+      "args": ["schedule", "--config", "{source}/config/day-89-radix-cache.json", "--output", "{work}/radix-cache.json"],
+      "after": [],
+      "seal": "479c37aa97386bab2b58c4f54ac7422005e3a913c56ec36203a57fab336f0374",
+      "fields": null,
+      "same_seal_as": null
+    },
+    {
+      "id": "radix-cache-verify",
+      "component": "day-89-radix-cache",
+      "command": "ai-journey-radix-cache",
+      "args": ["verify", "--report", "{work}/radix-cache.json", "--config", "{source}/config/day-89-radix-cache.json"],
+      "after": ["radix-cache-schedule"],
+      "seal": "479c37aa97386bab2b58c4f54ac7422005e3a913c56ec36203a57fab336f0374",
+      "fields": null,
+      "same_seal_as": null
+    },
+    {
+      "id": "serve-load-verify-recorded",
+      "component": "day-87-serve-load",
+      "command": "ai-journey-serve-load",
+      "args": ["verify", "--report", "{source}/config/day-90-recorded-serve-load-report.json", "--config", "{source}/config/day-90-recorded-serve-load-config.json"],
+      "after": [],
+      "seal": "3df3156ebbf3ab7ea29ad07435aafa42ac2de2036fb594854d0a9e8cd689c667",
+      "fields": null,
+      "same_seal_as": null
+    },
+    {
+      "id": "spec-decode-verify-recorded",
+      "component": "day-88-spec-decode",
+      "command": "ai-journey-spec-decode",
+      "args": ["verify", "--report", "{source}/config/day-90-recorded-spec-decode-report.json", "--config", "{source}/config/day-90-recorded-spec-decode-config.json"],
+      "after": [],
+      "seal": "9af977348a2539490e2cf2ea141d30c02e3df217e89c0bc8f3f7c5bd3763d93f",
+      "fields": null,
+      "same_seal_as": null
+    },
+    {
+      "id": "radix-serve-verify-recorded",
+      "component": "day-89-radix-serve",
+      "command": "ai-journey-radix-serve",
+      "args": ["verify", "--report", "{source}/config/day-90-recorded-radix-serve-report.json", "--config", "{source}/config/day-90-recorded-radix-serve-config.json"],
+      "after": [],
+      "seal": "7b8c30fc0754be6bfac9a7d93d60170962b6b438b5696954db87336d68d2b4ea",
+      "fields": null,
+      "same_seal_as": null
+    },
+    {
+      "id": "metal-paged-verify-recorded",
+      "component": "day-86-metal-paged",
+      "command": "ai-journey-metal-paged",
+      "args": ["verify", "--report", "{source}/config/day-90-recorded-metal-paged-report.json", "--config", "{source}/config/day-90-recorded-metal-paged-config.json"],
+      "after": [],
+      "seal": "870913aee97bb39bfd1c027f1eb26d3b34544861127e0aa6e234260d29dc7fb1",
+      "fields": null,
+      "same_seal_as": null
+    },
+    {
+      "id": "serving-recovery-run",
+      "component": "day-70-serving-recovery",
+      "command": "ai-journey-serving-recovery",
+      "args": ["run", "--source", "{source}/data/day-19-demo-names.txt", "--config", "{source}/config/day-70-serving-recovery.json", "--run-dir", "{work}/serving"],
+      "after": [],
+      "seal": null,
+      "fields": {"verified": true, "recovered": true, "requests": 48, "duplicate_executions": 0},
+      "same_seal_as": null
+    },
+    {
+      "id": "serving-recovery-verify",
+      "component": "day-70-serving-recovery",
+      "command": "ai-journey-serving-recovery",
+      "args": ["verify", "--run-dir", "{work}/serving"],
+      "after": ["serving-recovery-run"],
+      "seal": null,
+      "fields": {"verified": true, "recovered": true},
+      "same_seal_as": "serving-recovery-run"
+    },
+    {
+      "id": "worker-recovery-run",
+      "component": "day-70-worker-recovery",
+      "command": "ai-journey-recovery",
+      "args": ["run", "--source", "{source}/data/day-19-demo-names.txt", "--config", "{source}/config/day-70-worker-recovery.json", "--run-dir", "{work}/worker"],
+      "after": [],
+      "seal": null,
+      "fields": {"loss_assessment.omitted_items": 0, "loss_assessment.duplicated_committed_items": 0, "loss_assessment.final_items": 20},
+      "same_seal_as": null
+    },
+    {
+      "id": "worker-recovery-verify",
+      "component": "day-70-worker-recovery",
+      "command": "ai-journey-recovery",
+      "args": ["verify", "--run-dir", "{work}/worker"],
+      "after": ["worker-recovery-run"],
+      "seal": null,
+      "fields": {"loss_assessment.omitted_items": 0},
+      "same_seal_as": "worker-recovery-run"
+    },
+    {
+      "id": "telemetry-metrics-export",
+      "component": "day-73-telemetry",
+      "command": "ai-journey-telemetry-metrics",
+      "args": ["export", "--config", "{source}/config/day-73-telemetry-metrics.json", "--serving-run-dir", "{work}/serving", "--worker-run-dir", "{work}/worker", "--output-dir", "{work}/metrics"],
+      "after": ["serving-recovery-verify", "worker-recovery-verify"],
+      "seal": null,
+      "fields": {"verified": true, "families": 28},
+      "same_seal_as": null
+    },
+    {
+      "id": "telemetry-metrics-verify",
+      "component": "day-73-telemetry",
+      "command": "ai-journey-telemetry-metrics",
+      "args": ["verify", "--output-dir", "{work}/metrics", "--serving-run-dir", "{work}/serving", "--worker-run-dir", "{work}/worker", "--config", "{source}/config/day-73-telemetry-metrics.json"],
+      "after": ["telemetry-metrics-export"],
+      "seal": null,
+      "fields": {"verified": true},
+      "same_seal_as": "telemetry-metrics-export"
+    },
+    {
+      "id": "telemetry-traces-export",
+      "component": "day-73-telemetry",
+      "command": "ai-journey-telemetry-traces",
+      "args": ["export", "--config", "{source}/config/day-73-telemetry-traces.json", "--serving-run-dir", "{work}/serving", "--worker-run-dir", "{work}/worker", "--output-dir", "{work}/traces"],
+      "after": ["serving-recovery-verify", "worker-recovery-verify"],
+      "seal": null,
+      "fields": {"verified": true},
+      "same_seal_as": null
+    },
+    {
+      "id": "telemetry-traces-verify",
+      "component": "day-73-telemetry",
+      "command": "ai-journey-telemetry-traces",
+      "args": ["verify", "--report", "{work}/traces/report.json", "--serving-run-dir", "{work}/serving", "--worker-run-dir", "{work}/worker", "--config", "{source}/config/day-73-telemetry-traces.json"],
+      "after": ["telemetry-traces-export"],
+      "seal": null,
+      "fields": {"verified": true},
+      "same_seal_as": "telemetry-traces-export"
+    },
+    {
+      "id": "telemetry-dashboard",
+      "component": "day-73-telemetry",
+      "command": "ai-journey-telemetry-traces",
+      "args": ["dashboard", "--config", "{source}/config/day-73-telemetry-traces.json", "--output-dir", "{work}/dashboard"],
+      "after": [],
+      "seal": "6ebb4c79439df3aa0dbfb95cad6fa02f7e853dd6a899fcc9929c402c22a69acd",
+      "fields": {"verified": true, "panels": 7},
+      "same_seal_as": null
+    },
+    {
+      "id": "telemetry-dashboard-verify",
+      "component": "day-73-telemetry",
+      "command": "ai-journey-telemetry-traces",
+      "args": ["verify", "--report", "{work}/dashboard/report.json", "--config", "{source}/config/day-73-telemetry-traces.json"],
+      "after": ["telemetry-dashboard"],
+      "seal": "6ebb4c79439df3aa0dbfb95cad6fa02f7e853dd6a899fcc9929c402c22a69acd",
+      "fields": {"verified": true},
+      "same_seal_as": "telemetry-dashboard"
+    }
+  ]
+}
