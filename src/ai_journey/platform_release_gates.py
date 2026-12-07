@@ -92,6 +92,7 @@ _QUOTE_FIELDS = {"file", "text"}
 _TITLE = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ,/-]{0,46}[A-Za-z0-9]")
 _JOB = re.compile(r"^  ([a-z0-9-]+):$", re.MULTILINE)
 MAX_ITEMS = 64
+GIT_TIMEOUT_SECONDS = 120
 
 GitRunner = Callable[[Sequence[str]], subprocess.CompletedProcess]
 
@@ -311,13 +312,18 @@ def _git_environment() -> dict[str, str]:
 def run_git(argv: Sequence[str]) -> subprocess.CompletedProcess:
     """Run one git command with no shell and no GIT_* variables of the caller."""
 
-    return subprocess.run(
-        list(argv),
-        capture_output=True,
-        check=False,
-        timeout=120,
-        env=_git_environment(),
-    )
+    try:
+        return subprocess.run(
+            list(argv),
+            capture_output=True,
+            check=False,
+            timeout=GIT_TIMEOUT_SECONDS,
+            env=_git_environment(),
+        )
+    except subprocess.TimeoutExpired as error:
+        raise PlatformReleaseUnavailableError(
+            f"git did not finish in {GIT_TIMEOUT_SECONDS} s"
+        ) from error
 
 
 def git_command(root: Path, *argv: str) -> list[str]:
