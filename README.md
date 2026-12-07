@@ -154,6 +154,8 @@ python3.11 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
+python -m pip install -e .
+python -m pip install pytest==9.0.2
 python scripts/run_days_00_11.py
 python scripts/run_day_12.py --output artifacts/day-12-gpt-shapes.md
 python scripts/run_day_13.py --output artifacts/day-13-attention.md
