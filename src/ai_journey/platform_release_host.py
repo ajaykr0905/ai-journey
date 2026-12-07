@@ -19,9 +19,12 @@ The audit records where it ran, so a reader can judge each number:
   from. It also counts the import path entries in the repository and in the
   site-packages directories of the Python that runs the audit.
 
-No absolute path of this host goes into a report. ``Redactor`` replaces
-each root directory of the audit with its name in braces, in any text that
-the audit keeps.
+The absolute path of a root of the audit goes into no report. The roots are
+the home directory, the repository, the output directory with its parts and
+the wheelhouse. ``Redactor`` replaces each root with its name in braces, in
+any text that the audit keeps. A path outside the roots stays as it is, such
+as the path of git (``/usr/bin/git``) or of a Python outside the home
+directory.
 """
 
 from __future__ import annotations

@@ -349,6 +349,7 @@ def test_the_redactor_names_each_root_in_both_forms(tmp_path):
     assert redact(f"{link}er/x") == f"{link}er/x"
     assert redact(f"/x{link}") == f"/x{link}"
     assert redact(f"{link}/venvs") == "{output}/venvs"
+    assert redact(f"/usr/bin/git -C {link}") == "/usr/bin/git -C {output}"
     assert redact(None) is None
     assert Redactor({})("/a/b") == "/a/b"
 

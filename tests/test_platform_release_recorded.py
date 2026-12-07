@@ -689,3 +689,28 @@ def test_the_second_audit_of_the_commit_built_the_same_wheel():
 
     assert seal != RECORDED_SHA256
     assert f" wheel_sha256={recorded()['wheel']['sha256']} " in SECOND_AUDIT_LINE
+
+
+def strings(value):
+    if isinstance(value, dict):
+        for item in value.values():
+            yield from strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from strings(item)
+    elif isinstance(value, str):
+        yield value
+
+
+def test_the_only_absolute_path_in_the_reports_is_the_path_of_git():
+    # The redactor replaces each root of the audit. A path outside the roots,
+    # such as the path of git, stays in the report.
+    found = {
+        token
+        for text in strings(recorded())
+        for token in text.replace('"', " ").replace("=", " ").split()
+        if token.startswith("/")
+    }
+
+    assert found == {"/usr/bin/git"}
+    assert steps()["source-archive"]["argv"][0] == "/usr/bin/git"
