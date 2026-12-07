@@ -3,6 +3,7 @@
 import copy
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -48,6 +49,17 @@ BASELINE = (
 # and the demo. So condition 10 moves from not-met to partly-met. No other
 # status moves.
 STATUSES = (*BASELINE[:9], "partly-met")
+# The Quick start line that installs the package, as the CI job test does.
+INSTALL = re.compile(r"^python -m pip install (?:-e )?\.$", flags=re.M)
+QUICK_START_GAP = (
+    "The README Quick start does not install the package, so a new venv that "
+    "follows it cannot run its console scripts."
+)
+# The commit of the pinned run of each guide. Neither commit is on main.
+RUN_COMMITS = {
+    "docs/gloo-allreduce-lab.md": "d6abe0fe",
+    "docs/serve-load-test-lab.md": "f456515e",
+}
 WORKFLOW = """name: CI
 on:
   push:
@@ -347,3 +359,84 @@ def test_a_git_variable_of_the_caller_does_not_pick_another_repository(
     monkeypatch.setenv("GIT_DIR", str(other / ".git"))
 
     assert tracked_files(root) == frozenset({"docs/guide.md"})
+
+
+def quick_start():
+    text = (ROOT / "README.md").read_text(encoding="utf-8")
+    start = text.index("\n## Quick start\n")
+    return text[start : text.index("\n## ", start + 1)]
+
+
+def test_the_release_gap_names_the_quick_start_only_while_it_skips_the_install():
+    gap = load_definition(PATH).condition(10).gap
+
+    assert re.search(r"^ai-journey-[a-z0-9-]+ ", quick_start(), flags=re.M)
+    assert (QUICK_START_GAP in gap) is (INSTALL.search(quick_start()) is None)
+    assert INSTALL.search("x\npython -m pip install -e .\ny")
+    assert INSTALL.search("python -m pip install .")
+    assert not INSTALL.search("python -m pip install -r requirements.txt")
+
+
+def test_the_release_gap_names_the_run_commit_of_two_guides():
+    gap = load_definition(PATH).condition(10).gap
+
+    for path, commit in RUN_COMMITS.items():
+        text = " ".join((ROOT / path).read_text(encoding="utf-8").split())
+        assert f"commit `{commit}`" in text, path
+        assert commit in gap
+
+
+def history(*argv):
+    return subprocess.run(
+        ["git", "-C", str(ROOT), *argv],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            key: value
+            for key, value in os.environ.items()
+            if not key.startswith("GIT_")
+        },
+    )
+
+
+@pytest.mark.skipif(not in_git_checkout(), reason="the checkout has no git metadata")
+def test_the_run_commits_of_the_two_guides_are_not_in_this_history():
+    if history("rev-parse", "--is-shallow-repository").stdout.strip() != "false":
+        pytest.skip("a shallow clone does not hold the whole history")
+    for commit in RUN_COMMITS.values():
+        result = history("merge-base", "--is-ancestor", commit, "HEAD")
+        # 0: an ancestor of HEAD. 1: not an ancestor. 128: git has no such commit.
+        assert result.returncode in (1, 128), (commit, result.stderr)
+
+
+def test_the_gap_of_condition_6_names_what_the_measured_reports_leave_out():
+    gap = load_definition(PATH).condition(6).gap
+    paths = sorted((ROOT / "config").glob("day-90-recorded-*-report.json"))
+
+    assert (
+        "The measured Day 86 to 89 reports name the machine type and the software "
+        "versions, but not the chip or the memory size." in gap
+    )
+    assert len(paths) == 4
+    for path in paths:
+        environment = json.loads(path.read_text(encoding="utf-8"))["environment"]
+        assert "platform_machine" in environment, path.name
+        assert "python_version" in environment and "torch_version" in environment
+        for key in environment:
+            for word in ("chip", "cpu_model", "memory", "ram"):
+                assert word not in key, (path.name, key)
+
+
+# File names that the Day 70 code writes into a run directory, as
+# serving_recovery_experiment, serving_recovery_report and recovery_cli name them.
+DAY_70_RUN_FILES = {"attempts.json", "trace.json", "report.json"}
+
+
+@pytest.mark.skipif(not in_git_checkout(), reason="the checkout has no git metadata")
+def test_the_gap_of_condition_7_names_the_run_reports_that_are_not_tracked():
+    gap = load_definition(PATH).condition(7).gap
+
+    assert "The Day 70 run reports are not in the repository." in gap
+    names = {Path(path).name for path in tracked_files(ROOT)}
+    assert not names & DAY_70_RUN_FILES

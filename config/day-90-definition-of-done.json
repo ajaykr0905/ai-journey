@@ -120,7 +120,7 @@
           {"file": "README.md", "text": "so total INR cost is unavailable"}
         ]
       },
-      "gap": "No lab measures GPU utilization. The Day 87 to 89 labs give no p95 or p99 latency. The cost uses declared prices, and the total cost in rupees is unavailable. The Day 70 recovery reports record no hardware or software versions. The numbers come from separate small labs, not from one workload."
+      "gap": "No lab measures GPU utilization. The Day 87 to 89 labs give no p95 or p99 latency. The cost uses declared prices, and the total cost in rupees is unavailable. The Day 70 recovery reports record no hardware or software versions. The measured Day 86 to 89 reports name the machine type and the software versions, but not the chip or the memory size. The numbers come from separate small labs, not from one workload."
     },
     {
       "id": 7,
@@ -141,7 +141,7 @@
           }
         ]
       },
-      "gap": "Both targets are stand-ins: hash work items and a character-bigram server. Neither target is the transformer trainer or a vLLM or SGLang server. No GPU or distributed fault was injected. The docs do not give the worker recovery times."
+      "gap": "Both targets are stand-ins: hash work items and a character-bigram server. Neither target is the transformer trainer or a vLLM or SGLang server. No GPU or distributed fault was injected. The docs do not give the worker recovery times. The Day 70 run reports are not in the repository."
     },
     {
       "id": 8,
@@ -206,7 +206,7 @@
           }
         ]
       },
-      "gap": "One macOS host ran the clean-environment audit, with CPU code paths only. No Linux host ran it. No lockfile, container or constraints file pins the build tools or the Python. The new environment has no torch, so the audit does not measure the engines again. The labs ran on a CPU and an Apple GPU only, with no vLLM, SGLang or NVIDIA run. The LoRA and fine-tuning data are fixtures that the repository wrote, not public data. The repository has no public release tag."
+      "gap": "One macOS host ran the clean-environment audit, with CPU code paths only. No Linux host ran it. The recorded audit is of an earlier commit of this release, not of its last commit. No lockfile, container or constraints file pins the build tools or the Python. The new environment has no torch, so the audit does not measure the engines again. The README Quick start does not install the package, so a new venv that follows it cannot run its console scripts. Two guides name run commits that are not on the main branch: d6abe0fe and f456515e. The labs ran on a CPU and an Apple GPU only, with no vLLM, SGLang or NVIDIA run. The LoRA and fine-tuning data are fixtures that the repository wrote, not public data. The repository has no public release tag."
     }
   ]
 }

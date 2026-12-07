@@ -56,7 +56,7 @@ from test_platform_release_demo import (
     LINES,
     spans_follow_attempts,
 )
-from test_platform_release_gates import in_git_checkout
+from test_platform_release_gates import history, in_git_checkout
 import test_platform_release_recorded
 from test_platform_release_recorded import (
     RECORDED_AUDIT_JSON,
@@ -136,11 +136,16 @@ def table(header):
 
 def bullets(title):
     items = []
+    inside = False
     for line in section(title).splitlines():
         if line.startswith("- "):
             items.append(line[2:])
-        elif line.startswith("  ") and items:
+            inside = True
+        elif line.startswith("  ") and inside:
             items[-1] += " " + line.strip()
+        else:
+            # A blank line or a block ends the list item.
+            inside = False
     return items
 
 
@@ -642,6 +647,47 @@ def test_the_verify_line_and_the_second_audit_are_the_recorded_ones():
     )
 
 
+def test_the_guide_names_the_audited_commit():
+    commit = recorded()["commit"]["commit"]
+    docstring = " ".join(test_platform_release_recorded.__doc__.split())
+    text = flat(guide())
+
+    assert f"commit {commit[:8]}" in docstring
+    for phrase in (
+        f"A test pins one real audit of commit `{commit[:8]}`. That commit adds "
+        "the demo.",
+        "The later commits of this release do not change the audit plan. But "
+        "they change files in `src`: the verifier, the report parsers and some "
+        "docstrings.",
+        "So no recorded audit is of the last commit of this release.",
+    ):
+        assert phrase in text, phrase
+
+
+# The files in src that commits after the recorded commit change, as the
+# guide names them: the verifier, the report parsers and some docstrings.
+CHANGED_AFTER_RECORDING = {
+    "src/ai_journey/platform_release_audit.py",
+    "src/ai_journey/platform_release_cli.py",
+    "src/ai_journey/platform_release_host.py",
+    "src/ai_journey/platform_release_report.py",
+    "src/ai_journey/platform_release_verify.py",
+}
+
+
+@pytest.mark.skipif(not in_git_checkout(), reason="the checkout has no git metadata")
+def test_the_commits_after_the_recorded_audit_keep_its_plan():
+    commit = recorded()["commit"]["commit"]
+    if history("cat-file", "-e", f"{commit}^{{commit}}").returncode != 0:
+        pytest.skip("this clone does not hold the recorded commit")
+    changed = history("diff", "--name-only", commit, "HEAD").stdout.split()
+
+    assert str(PLAN) not in changed
+    assert {path for path in changed if path.startswith("src/")} == (
+        CHANGED_AFTER_RECORDING
+    )
+
+
 def test_the_demo_block_has_the_lines_of_the_demo():
     lines = output("demo serving:")
 
@@ -705,11 +751,15 @@ def test_the_gates_summary_is_the_summary_of_this_checkout():
 
 def test_each_quote_of_the_gaps_is_in_its_file():
     quotes = [QUOTE.fullmatch(item) for item in bullets("What remains blocked")]
+    long = [line.partition(": ") for line in output("README.md: What went wrong:")]
 
-    assert len(quotes) == 7 and all(quotes)
-    for match in quotes:
-        source = (ROOT / match[1]).read_text(encoding="utf-8")
-        assert flat(match[2]) in flat(source), match[1]
+    assert len(quotes) == 15 and all(quotes)
+    assert len(long) == 2
+    for path, quote in [(match[1], match[2]) for match in quotes] + [
+        (path, quote) for path, _, quote in long
+    ]:
+        source = (ROOT / path).read_text(encoding="utf-8")
+        assert flat(quote) in flat(source), path
 
 
 def test_the_cost_is_the_figure_of_project_1():
@@ -767,7 +817,7 @@ def test_the_checklist_keeps_each_open_item():
     still_open = [item[4:] for item in items if item.startswith("[ ] ")]
     summary = recorded()["summary"]
 
-    assert len(done) + len(still_open) == len(items) == 14
+    assert len(done) + len(still_open) == len(items) == 17
     assert (
         f"All {summary['steps']} steps of the recorded audit passed, and all "
         f"{summary['pinned_seals']} pinned seals matched."
@@ -778,6 +828,12 @@ def test_the_checklist_keeps_each_open_item():
         "Nothing in this repository runs NVIDIA GPUs, CUDA, vLLM or SGLang.",
         "The repository has no public release tag.",
         "The demo runs in the Python of the checkout, not in a new venv.",
+        "The recorded audit is of an earlier commit of this release, not of its "
+        "last commit. The later commits change the verifier, the report parsers "
+        "and some docstrings.",
+        "The README Quick start does not install the package. So a new venv that "
+        "follows it cannot run its console scripts.",
+        "Two guides name run commits that are not on the main branch.",
     ):
         assert item in still_open, item
     assert recorded()["host"]["system"] == "Darwin"

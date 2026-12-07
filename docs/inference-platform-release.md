@@ -257,8 +257,13 @@ summary again from the raw facts and compares the canonical bytes.
 
 ## The recorded audit
 
-A test pins one real audit of this checkout. This report is the
-clean-environment log of the release.
+A test pins one real audit of commit `bcbe8a37`. That commit adds the
+demo. The later commits of this release do not change the audit plan. But
+they change files in `src`: the verifier, the report parsers and some
+docstrings. They also change tests, docs and the definition of done. So no
+recorded audit is of the last commit of this release. A build of the last
+commit gives a wheel with another SHA-256.
+
 `tests/test_platform_release_recorded.py` keeps the canonical report as
 `RECORDED_AUDIT_JSON`. Its tests check the report, also in a Python that
 blocks numpy and torch.
@@ -449,11 +454,15 @@ and 5 stay not met. The config states this gap for condition 10:
 
 ```text
 One macOS host ran the clean-environment audit, with CPU code paths only. No Linux
-    host ran it. No lockfile, container or constraints file pins the build tools
-    or the Python. The new environment has no torch, so the audit does not measure
-    the engines again. The labs ran on a CPU and an Apple GPU only, with no vLLM,
-    SGLang or NVIDIA run. The LoRA and fine-tuning data are fixtures that the
-    repository wrote, not public data. The repository has no public release tag.
+    host ran it. The recorded audit is of an earlier commit of this release, not
+    of its last commit. No lockfile, container or constraints file pins the build
+    tools or the Python. The new environment has no torch, so the audit does not
+    measure the engines again. The README Quick start does not install the
+    package, so a new venv that follows it cannot run its console scripts. Two
+    guides name run commits that are not on the main branch: d6abe0fe and
+    f456515e. The labs ran on a CPU and an Apple GPU only, with no vLLM, SGLang or
+    NVIDIA run. The LoRA and fine-tuning data are fixtures that the repository
+    wrote, not public data. The repository has no public release tag.
 ```
 
 The config also states a gap for each condition, also for the three
@@ -515,6 +524,42 @@ file:
 - From `README.md`: "No Prometheus server scraped the metrics, no
   OpenTelemetry collector received the traces and no Grafana imported the
   dashboard."
+- From `docs/project1-release.md`: "The Project 1 training fixtures
+  demonstrate reproducibility and failure handling, not useful
+  pretrained-model quality or production readiness."
+- From `docs/project1-release.md`: "Recovery time depends on this host and
+  workload."
+- From `README.md`: "Ajay must still run nccl-tests on a rented multi-GPU
+  host and compare its busbw with this model."
+- From `README.md`: "Ajay must still train a model with DDP on 2 GPUs with
+  NCCL, measure the scaling efficiency and explain why it is not 2x."
+- From `README.md`: "Ajay must still start a real vLLM server on a GPU
+  instance. Ajay must still load-test it at 3 batch sizes for TTFT,
+  tokens/sec and cost per million tokens."
+- From `README.md`: "Ajay must still enable speculative decoding in a real
+  vLLM server and measure the latency on his own workload."
+- From `README.md`: "Ajay must still benchmark vLLM against SGLang on the
+  same model and the same hardware, and publish the comparison."
+- From `docs/ai-infrastructure-program-ledger.md`: "This milestone provides
+  no NVIDIA, CUDA, NCCL, multi-GPU, multi-node, bandwidth, throughput,
+  latency, measured utilization, memory, cost, production-readiness,
+  lecture-completion, manual-exercise, or learner-understanding evidence."
+
+Two more statements have sentences that are longer than the sentences of
+this report. This block gives them word for word. Each one starts with the
+name of its file:
+
+```text
+README.md: What went wrong: this environment still lacks the required real
+    NVIDIA multi-GPU run, GPU utilization and memory measurements, verified vLLM
+    or SGLang deployment, and a distributed or GPU serving failure trace.
+docs/project1-release.md: Ajay still needs to run the GPU and serving milestone
+    with a hardware/software manifest, exact commands, utilization, memory,
+    throughput, p50/p95/p99 latency, cost, injected failure, checkpoint or data
+    loss, and measured recovery time. The interpretability video, personal
+    write-up, and public blog post also require learner-authored evidence and
+    are not claimed by this repository change.
+```
 
 ## Limitation checklist
 
@@ -536,6 +581,12 @@ file:
 - [ ] The new venv has no torch. So the audit does not measure the engines
   again, and it does not run the Day 48 service or the Metal kernel.
 - [ ] The demo runs in the Python of the checkout, not in a new venv.
+- [ ] The recorded audit is of an earlier commit of this release, not of its
+  last commit. The later commits change the verifier, the report parsers
+  and some docstrings.
+- [ ] The README Quick start does not install the package. So a new venv
+  that follows it cannot run its console scripts.
+- [ ] Two guides name run commits that are not on the main branch.
 - [ ] Nothing in this repository runs NVIDIA GPUs, CUDA, vLLM or SGLang.
 - [ ] No Prometheus server, OpenTelemetry collector or Grafana reads the
   telemetry files.
