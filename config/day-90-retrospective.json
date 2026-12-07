@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "name": "day-90-retrospective",
+  "statement": "The facts of the 90-day plan, counted from the git objects of one pinned commit of this repository: the commits that it reaches and the files of its tree. This config gives the rules. No other working-tree file, no network call, no CI result and no GitHub merge time takes part, and the ledger keeps no author name or e-mail address.",
+  "commit": "09ad4e7de876e46b344bdaca42de73d5e693c2ef",
+  "curriculum": {
+    "start": "2026-09-05",
+    "days": 90
+  },
+  "inputs": {
+    "progress": {
+      "path": "PROGRESS.md",
+      "header": "| Day | Code status | Lecture status | Manual evidence |"
+    },
+    "daily_map": {
+      "path": "README.md",
+      "heading": "## Daily map",
+      "header": "| Day | Date | Focus |"
+    },
+    "gaps": {
+      "path": "README.md",
+      "phrase": "Ajay must still"
+    },
+    "workflow": {
+      "path": ".github/workflows/ci.yml"
+    },
+    "pyproject": {
+      "path": "pyproject.toml"
+    },
+    "readiness": {
+      "path": "config/deployment_readiness.json"
+    }
+  },
+  "counting": {
+    "date": "author",
+    "utc_offset": "+05:30",
+    "pull_request_days": {
+      "first": 71,
+      "last": 89
+    },
+    "file_counts": {
+      "configs": {
+        "directory": "config",
+        "prefix": "",
+        "suffix": ".json"
+      },
+      "guides": {
+        "directory": "docs",
+        "prefix": "",
+        "suffix": ".md"
+      },
+      "source_modules": {
+        "directory": "src/ai_journey",
+        "prefix": "",
+        "suffix": ".py"
+      },
+      "test_files": {
+        "directory": "tests",
+        "prefix": "test_",
+        "suffix": ".py"
+      }
+    }
+  },
+  "phases": [
+    {
+      "key": "foundations",
+      "first_day": 0,
+      "last_day": 14,
+      "title": "Setup, gradients by hand and transformer parts in NumPy"
+    },
+    {
+      "key": "language-models",
+      "first_day": 15,
+      "last_day": 38,
+      "title": "Autodiff, character models and a small transformer"
+    },
+    {
+      "key": "adaptation-and-evaluation",
+      "first_day": 39,
+      "last_day": 50,
+      "title": "Tokenizers, adapters, fine-tuning, GPT-2, DDP and evaluation"
+    },
+    {
+      "key": "scale-data-and-project-1",
+      "first_day": 51,
+      "last_day": 70,
+      "title": "Capacity plans, data pipelines and the Project 1 release"
+    },
+    {
+      "key": "gpu-and-serving",
+      "first_day": 71,
+      "last_day": 90,
+      "title": "GPU kernels, collectives and KV cache serving labs"
+    }
+  ]
+}
