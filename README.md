@@ -2817,6 +2817,23 @@ failure-injection, recovery, and evidence boundaries.
 | 68 | 2026-11-11 | Public-data assistant-only SFT, matched pre/post evaluation, checkpoints, and exact replay |
 | 69 | 2026-11-12 | Verifiable reward groups, deterministic failure injection, exact recovery, and sealed replay |
 | 70 | 2026-11-13 | Real local worker kill, measured detection and recovery, exact loss accounting, and Project 1 release boundaries |
+| 71 | 2026-11-14 | Model SIMT execution limits analytically, and measure the CPU memory hierarchy |
+| 73 | 2026-11-16 | Export recovery telemetry as metrics, traces and a dashboard, and simulate CUDA kernel launches and time Metal kernels on an Apple GPU |
+| 74 | 2026-11-17 | Model GPU memory access and time CPU matmul baselines, and model a naive matmul and compare it with measured Apple GPU ceilings |
+| 75 | 2026-11-18 | Profile the naive matmul and name its top bottleneck |
+| 76 | 2026-11-19 | Tile the matmul and compare the naive, tiled and vendor rates |
+| 77 | 2026-11-20 | Apply a GPU performance checklist and record the speedup of each step |
+| 78 | 2026-11-21 | Speed up a sum reduction step by step and compare three scans |
+| 79 | 2026-11-22 | Port the matmul to Triton and fuse a softmax on the Apple GPU |
+| 80 | 2026-11-23 | Read the Triton compiler output and fuse LLM layers on the Apple GPU |
+| 81 | 2026-11-24 | Check flash attention in the Triton interpreter and time it on the Apple GPU |
+| 82 | 2026-11-25 | Compile for Tensor Cores in CI and time the Apple GPU matrix path |
+| 83 | 2026-11-26 | Simulate ring and tree all-reduce and time gloo on one CPU |
+| 84 | 2026-11-27 | Check DDP gradient buckets and model ZeRO memory on one CPU |
+| 86 | 2026-11-29 | Page the KV cache and time paged attention on the Apple GPU |
+| 87 | 2026-11-30 | Simulate prefix caching and load-test the local decode loop |
+| 88 | 2026-12-01 | Measure speculative decoding on the local decode loop and model its gain |
+| 89 | 2026-12-02 | Model a radix prefix cache and measure prefix KV reuse on the local serving path |
 
 ## License
 
