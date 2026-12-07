@@ -152,7 +152,7 @@ def test_readme_states_the_ci_job_and_boundary_of_the_collective_lab():
         "and they ran on one host only.",
         "CI job `collective-model-contracts` runs the collective tests with NumPy "
         "and without torch.",
-        "No run of either job happened yet.",
+        "CI run 47670874153 on commit `09ad4e7d` passed both jobs on 2026-12-06.",
         "Ajay must still watch GPU MODE Lecture 17 and the NCCL talk.",
         "Ajay must still run nccl-tests on a rented multi-GPU host",
         f"({GUIDE})",

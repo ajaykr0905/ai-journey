@@ -450,7 +450,8 @@ The tests are `tests/test_collective_*.py`, and they need NumPy only. The CI
 job `collective-model-contracts` runs the tests with NumPy and without torch,
 and it fails when a test skips. Then the installed command simulates two
 schedules and builds the report of the pinned config. The job requires the
-digest above, and it verifies the report. That job did not run yet.
+digest above, and it verifies the report. CI run 47670874153 on commit
+`09ad4e7d` passed that job on 2026-12-06.
 
 ## Sources outside the config
 

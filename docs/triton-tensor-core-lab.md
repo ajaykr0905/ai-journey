@@ -225,8 +225,8 @@ text, the index and `summary.json` there.
 The CI job `triton-tc-contracts` runs the Day 82 tests on a Linux runner with
 triton 3.9.0 and fails on a skipped test. It sets `TRITON_TC_DUMP_DIR` and
 keeps that folder as an artifact. Then it runs the installed `compile` with a
-dump, verifies the report with the dump, and runs `model`. That job did not
-run yet.
+dump, verifies the report with the dump, and runs `model`. CI run
+47670874153 on commit `09ad4e7d` passed that job on 2026-12-06.
 
 ## The declared inputs
 

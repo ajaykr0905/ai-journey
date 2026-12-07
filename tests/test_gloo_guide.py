@@ -125,6 +125,7 @@ def test_the_guide_keeps_the_boundary_and_the_learner_work_honest():
         "That run checks correctness only.",
         "this guide states none of its times.",
         "No test depends on the platform name or the macOS version of the host.",
+        "CI run 47670874153 on commit `09ad4e7d` passed that job on 2026-12-06.",
     ):
         assert phrase in text
     assert all(MEASUREMENT_BOUNDARY[key] is False for key in ("nccl_used", "gpu_used"))

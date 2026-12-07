@@ -2,8 +2,9 @@
 
 Each README command must be a guide command, and each row of the README
 memory table must be the declared model. The README must keep the boundary:
-the kernel runs only in the CPU interpreter, and no run of it happened yet.
-The progress row must keep the lectures and the learner's own work pending.
+the kernel runs only in the CPU interpreter, and the README names the CI
+run that checked the pinned plan there. The progress row must keep the
+lectures and the learner's own work pending.
 """
 
 import re
@@ -120,14 +121,15 @@ def test_readme_states_the_ci_job_and_the_boundary_of_the_triton_lab():
     for phrase in (
         "Only its `check` command needs triton, and it runs only the Triton CPU "
         "interpreter.",
-        "No interpreter run of the pinned text happened yet.",
+        "On 2026-12-06, CI run 47670874153 on commit `09ad4e7d` checked the "
+        "pinned plan in the interpreter.",
         "the Triton kernel runs only in the Triton CPU interpreter.",
         "No GPU compiled or ran the Triton text, and the lab reports no Triton "
         "time.",
         "The Triton memory table is a model.",
         "CI job `triton-flash-contracts` runs the Triton tests in the CPU "
         "interpreter on Linux with triton 3.9.0 and fails on a skipped test.",
-        "No run of either job happened yet.",
+        "CI run 47670874153 on commit `09ad4e7d` passed both jobs on 2026-12-06.",
         f"({GUIDE})",
     ):
         assert phrase in section, phrase

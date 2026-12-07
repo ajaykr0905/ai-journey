@@ -324,6 +324,7 @@ def test_the_guide_states_the_boundary_and_the_pending_work():
         "This lab does not replace them.",
         "Each value has the status `declared`, and no value is a measurement.",
         "this lab never returns 3",
+        "CI run 47670874153 on commit `09ad4e7d` passed that job on 2026-12-06.",
     ):
         assert phrase in text, phrase
     for source in CONFIG.sources:

@@ -225,7 +225,8 @@ def test_readme_states_the_ci_job_and_boundary_of_the_theory_lab():
         "It runs the installed `tables`, `prove` and `cost` commands, and it "
         "requires the seal of the report of the pinned config.",
         "Then the installed `verify` must accept that report.",
-        "No run of either job with the Day 88 files happened yet.",
+        "CI run 47670874153 on commit `09ad4e7d` passed both jobs with the Day "
+        "88 files on 2026-12-06.",
         f"({GUIDE})",
     ):
         assert phrase in section, phrase

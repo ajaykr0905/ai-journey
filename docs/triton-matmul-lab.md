@@ -341,7 +341,8 @@ The CI job `triton-matmul-contracts` installs `triton==3.9.0` and CPU torch
 on a Linux runner, and it sets `TRITON_INTERPRET=1`. It runs the tests of
 this lab and the Triton texts of the fused softmax lab in the interpreter.
 The job fails when a test skips. Then the installed command checks the
-pinned plan and verifies the report. This guide records no run of that job.
+pinned plan and verifies the report. CI run 47670874153 on commit `09ad4e7d`
+passed that job on 2026-12-06.
 
 ## Lines of code
 

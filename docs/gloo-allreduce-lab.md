@@ -462,7 +462,8 @@ with CPU-only torch, and it fails when a test skips. Then the installed
 
 That run checks correctness only. The job requires no time, and this guide
 states none of its times. The job also verifies the recorded report with
-the installed `verify`. That job did not run yet.
+the installed `verify`. CI run 47670874153 on commit `09ad4e7d` passed
+that job on 2026-12-06.
 
 ## Sources
 

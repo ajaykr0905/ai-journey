@@ -199,7 +199,7 @@ def test_readme_states_the_ci_job_and_boundary_of_the_paged_kv_lab():
         "torch, and it fails on a skipped test.",
         "It replays Figure 8, runs one length set, builds the report of the pinned "
         "config, requires its digest and verifies it.",
-        "No run of either job happened yet.",
+        "CI run 47670874153 on commit `09ad4e7d` passed both jobs on 2026-12-06.",
         f"({GUIDE})",
     ):
         assert phrase in section, phrase

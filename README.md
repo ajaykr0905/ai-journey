@@ -1581,7 +1581,8 @@ for each query block of 128 rows. This table comes from the model:
 
 This model is not a measured GPU footprint. The pinned Triton plan holds 6
 cases, and each case runs with 4 configs and 2 input families. Thus a check
-holds 48 runs. No interpreter run of the pinned text happened yet.
+holds 48 runs. On 2026-12-06, CI run 47670874153 on commit `09ad4e7d`
+checked the pinned plan in the interpreter.
 
 On the development host, one run of the pinned Metal config gave these times.
 Each point holds 32768 tokens with a head dimension of 64. Each time is the
@@ -1645,7 +1646,8 @@ on Linux with triton 3.9.0 and fails on a skipped test. It then runs the
 installed `check` on the pinned plan and verifies the report. CI job
 `metal-flash-contracts` runs the Metal tests on Linux with CPU torch. It
 requires the installed `run` command to exit 3 and write no report, and it
-verifies the recorded report. No run of either job happened yet. See the
+verifies the recorded report. CI run 47670874153 on commit `09ad4e7d`
+passed both jobs on 2026-12-06. See the
 [Triton flash attention lab guide](docs/triton-flash-attention-lab.md) and
 the [Metal flash attention lab guide](docs/metal-flash-attention-lab.md).
 
@@ -1768,8 +1770,9 @@ run that failed a check. Code 3 means that the host cannot compile with
 triton, or that it cannot run Metal kernels through PyTorch.
 
 Evidence boundary: the Triton instruction classes come only from the Linux
-CI compile and its artifact. That job did not run yet, so this section
-states no Day 82 instruction count. Triton compiles offline for the declared
+CI compile and its artifact. CI run 47670874153 on commit `09ad4e7d` passed
+that job on 2026-12-06. This section still states no Day 82 instruction
+count. Triton compiles offline for the declared
 targets, and nothing runs a PTX text or a cubin. The speedup model uses
 declared datasheet inputs, and it is not a measurement. The Metal numbers
 come from one Apple GPU through Metal on one host. The labs used no NVIDIA
@@ -1780,8 +1783,9 @@ triton 3.9.0 and fails on a skipped test. It sets `TRITON_TC_DUMP_DIR`, runs
 the installed `compile` with a dump, verifies the report against the dump
 and keeps the dump as an artifact. CI job `metal-tc-contracts` runs the
 Metal tests on Linux with CPU torch. It requires the installed `run` command
-to exit 3 and write no report, and it verifies the recorded report. No run
-of either job happened yet. Ajay must still watch Lectures 23 and 15, read
+to exit 3 and write no report, and it verifies the recorded report. CI run
+47670874153 on commit `09ad4e7d` passed both jobs on 2026-12-06. Ajay must
+still watch Lectures 23 and 15, read
 the first CI dump and measure an fp32 and bf16 ratio on an NVIDIA GPU. See
 the [Tensor Core lab guide](docs/triton-tensor-core-lab.md) and the
 [Metal matrix lab guide](docs/metal-matrix-precision-lab.md).
@@ -1919,7 +1923,8 @@ without torch. It simulates two schedules, builds the report of the pinned
 config, requires its digest and verifies it. CI job
 `gloo-allreduce-contracts` runs the gloo tests on Linux with CPU-only torch.
 It runs one tiny 2-rank gloo sweep for correctness only, and it verifies the
-recorded report. No run of either job happened yet.
+recorded report. CI run 47670874153 on commit `09ad4e7d` passed both jobs on
+2026-12-06.
 
 Ajay must still watch GPU MODE Lecture 17 and the NCCL talk. Ajay must still
 run nccl-tests on a rented multi-GPU host and compare its busbw with this
@@ -2085,8 +2090,8 @@ CI job `distributed-cpu-lab` runs the bucketing tests on Linux with CPU-only
 torch. The earlier DDP lab tests run in the same job. Its timeout is now 25
 minutes. CI job `fsdp-model-contracts` runs the FSDP tests on Linux with
 CPU-only torch. It fails on a skip that it does not explain. Then it runs
-the installed `model`, `shard` and `verify` commands. No run of either job
-with these tests happened yet.
+the installed `model`, `shard` and `verify` commands. CI run 47670874153 on
+commit `09ad4e7d` passed both jobs with these tests on 2026-12-06.
 
 Ajay must still watch the talk "PyTorch Distributed: Towards Large Scale
 Training". Ajay must still watch the Sharcnet talk "Too Big to Train: Large
@@ -2233,8 +2238,8 @@ torch, and it fails on a skipped test. It replays Figure 8, runs one length
 set, builds the report of the pinned config, requires its digest and
 verifies it. CI job `metal-paged-contracts` runs the paged attention tests
 on Linux with CPU-only torch. It requires the installed `run` command to exit
-3 and write no report, and it verifies the recorded report. No run of either
-job happened yet.
+3 and write no report, and it verifies the recorded report. CI run
+47670874153 on commit `09ad4e7d` passed both jobs on 2026-12-06.
 
 Ajay must still read the PagedAttention paper alongside the talk. Ajay must
 still watch the SOSP 2023 talk and the PyTorch talk by Woosuk Kwon. Ajay must
@@ -2399,8 +2404,8 @@ CI job `prefix-cache-cpu` runs the Day 87 prefix cache tests with the tests
 of the earlier prefix lab, on Linux with CPU-only torch. CI job
 `serve-load-contracts` runs the load-test tests on Linux with CPU-only
 torch. It runs one tiny CPU load test for correctness only, and it verifies
-the recorded report. No run of either job with the Day 87 files happened
-yet.
+the recorded report. CI run 47670874153 on commit `09ad4e7d` passed both
+jobs with the Day 87 files on 2026-12-06.
 
 Ajay must still watch "Disaggregated Prefill and KV Cache Storage in vLLM"
 and "Advanced Techniques for Maximizing vLLM Performance". Ajay must still
@@ -2595,8 +2600,8 @@ The installed `verify` must accept that report and the recorded report.
 CI job `spec-theory-contracts` runs the theory tests with NumPy and without
 torch. It runs the installed `tables`, `prove` and `cost` commands, and it
 requires the seal of the report of the pinned config. Then the installed
-`verify` must accept that report. No run of either job with the Day 88 files
-happened yet.
+`verify` must accept that report. CI run 47670874153 on commit `09ad4e7d`
+passed both jobs with the Day 88 files on 2026-12-06.
 
 Ajay must still watch GPU MODE Lecture 22, "Hacker's Guide to Speculative
 Decoding in vLLM", and the vLLM Office Hours session "Speculative Decoding
@@ -2710,8 +2715,9 @@ config. Then the installed `verify` must accept that report.
 CI job `radix-serve-contracts` runs the radix-serve tests on Linux with
 CPU-only torch. Its installed run of the documented command requires MPS,
 so it must exit 3 there. Then one tiny CPU run tests correctness only. The
-installed `verify` must accept that report and the recorded report. No run
-of either job with the Day 89 files happened yet.
+installed `verify` must accept that report and the recorded report. CI run
+47670874153 on commit `09ad4e7d` passed both jobs with the Day 89 files on
+2026-12-06.
 
 Ajay must still watch GPU MODE Lecture 35, "SGLang Performance
 Optimization", and the Ray Summit talk "The Evolution of Multi-GPU Inference
