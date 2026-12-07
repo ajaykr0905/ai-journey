@@ -56,7 +56,7 @@ from test_platform_release_demo import (
     LINES,
     spans_follow_attempts,
 )
-from test_platform_release_gates import history, in_git_checkout
+from test_platform_release_gates import BASELINE, history, in_git_checkout
 import test_platform_release_recorded
 from test_platform_release_recorded import (
     RECORDED_AUDIT_JSON,
@@ -222,6 +222,15 @@ def packages(module):
             ):
                 found.add(node.args[0].value.split(".")[0])
     return frozenset(found - set(sys.stdlib_module_names) - {"ai_journey"})
+
+
+@functools.cache
+def constants(module):
+    return frozenset(
+        node.value
+        for node in ast.walk(parsed(module))
+        if isinstance(node, ast.Constant)
+    )
 
 
 def top_level(module, name):
@@ -409,6 +418,8 @@ def test_each_arrow_of_the_diagram_follows_the_code():
             assert base in bases and base_module in local_imports(module)
         elif target == RUNS:
             assert label == "writes" and member[start] == "day70" and code(source)
+            # The code that writes a run directory names its trace file.
+            assert "trace.json" in constants(code(source)[0]), source
         elif source == RUNS:
             assert label is None and member[end] == "day73"
             assert {"serving_recovery_verify", "recovery_verify"} <= closure(
@@ -416,12 +427,7 @@ def test_each_arrow_of_the_diagram_follows_the_code():
             )
         elif code(target) is None:
             assert label == "writes"
-            constants = {
-                node.value
-                for node in ast.walk(parsed(code(source)[0]))
-                if isinstance(node, ast.Constant)
-            }
-            assert set(target.split(", ")) <= constants, target
+            assert set(target.split(", ")) <= constants(code(source)[0]), target
         else:
             assert label in ("uses", "runs", "starts and restarts"), label
             assert code(target)[0] in closure(code(source)[0]), (source, target)
@@ -509,6 +515,53 @@ def test_the_setup_steps_and_the_component_table_follow_the_audit_plan():
     assert f"pip installs `{config.numpy.requirement}`, the requirement" in text
     assert table("| Component | Steps | What the steps do | Seal |") == rows
     assert len(config.pinned_seals) == 14
+
+
+def test_the_guide_names_the_tests_that_pin_each_seal():
+    config = load_config(ROOT / PLAN)
+    text = flat(guide())
+    pinned = {step.component: step.seal for step in config.steps if step.seal}
+
+    for component, seal in pinned.items():
+        lab = component.split("-", 2)[2].replace("-", "_")
+        # The parser joins the parts of a wrapped string into one constant.
+        bodies = [
+            node.value
+            for path in sorted((ROOT / "tests").glob(f"test_{lab}*.py"))
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+            if isinstance(node, ast.Constant) and isinstance(node.value, str)
+        ]
+        assert bodies, component
+        if component == "day-73-telemetry":
+            assert not any(seal in body for body in bodies), component
+        else:
+            assert any(seal in body for body in bodies), component
+    fresh = (ROOT / "tests/test_platform_release_config.py").read_text("utf-8")
+    assert "def test_the_pinned_dashboard_seal_is_a_fresh_build(" in fresh
+    dashboard = [
+        step.id for step in config.steps if step.seal == pinned["day-73-telemetry"]
+    ]
+    assert dashboard == ["telemetry-dashboard", "telemetry-dashboard-verify"]
+    serving = config.step("serving-recovery-run")
+    assert dict(serving.fields) == {
+        "verified": True,
+        "recovered": True,
+        "requests": 48,
+        "duplicate_executions": 0,
+    }
+    for phrase in (
+        "The tests of the Day 86 to 89 labs pin the seals of those labs.",
+        "The Day 73 seal is the seal of the dashboard report, and only the two "
+        "dashboard steps have it. No Day 73 test pins that seal. A test of this "
+        "release builds the dashboard again and checks that seal.",
+        "The serving run step needs `verified` and `recovered` to be true, "
+        "`requests` to be 48 and `duplicate_executions` to be 0.",
+        "In that case, the serving run step fails, and the audit exits 1.",
+        "The verifier also reads each last line, the probe, the pip freeze and the "
+        "summary again with its own code.",
+        "Then it compares the canonical bytes of these values with the report.",
+    ):
+        assert phrase in text, phrase
 
 
 def test_the_audit_facts_of_the_guide_are_in_the_recorded_report():
@@ -736,13 +789,29 @@ def test_the_guide_gives_the_new_status_and_the_gap_of_condition_10():
 
     assert release.status == "partly-met"
     assert output(release.gap.split(",")[0]) == [release.gap]
+    assert BASELINE[9] == "not-met"
     for phrase in (
-        "Before this release, the config scored condition 10 as not met.",
+        "The first commit of this release adds the config, with condition 10 not "
+        "met.",
         "So the config now scores condition 10 as partly met. Conditions 4 and 5 "
         "stay not met.",
     ):
         assert phrase in flat(guide()), phrase
     assert "docs/inference-platform-release.md" in release.evidence.paths
+
+
+@pytest.mark.skipif(not in_git_checkout(), reason="the checkout has no git metadata")
+def test_the_first_commit_of_the_config_scored_condition_10_as_not_met():
+    if history("rev-parse", "--is-shallow-repository").stdout.strip() != "false":
+        pytest.skip("a shallow clone does not hold the whole history")
+    added = history("log", "--diff-filter=A", "--format=%H", "--", str(DONE))
+    (first,) = added.stdout.split()
+    old = json.loads(history("show", f"{first}:{DONE}").stdout)
+
+    # The parent of that commit has no config, so the release added it.
+    assert history("cat-file", "-e", f"{first}^:{DONE}").returncode != 0
+    assert [item["status"] for item in old["conditions"]] == list(BASELINE)
+    assert BASELINE[9] == "not-met"
 
 
 @pytest.mark.skipif(not in_git_checkout(), reason="the checkout has no git metadata")
@@ -802,7 +871,8 @@ def test_the_guide_keeps_what_went_wrong():
     assert "Now the probe resolves only the directory of the executable." in flat(
         guide()
     )
-    (pin,) = [item for item in bullets("What went wrong") if "spans=119" in item]
+    wrong = bullets("What went wrong")
+    (pin,) = [item for item in wrong if "spans=119" in item]
     old, new = re.findall(r"`(demo traces: [^`]+)`", pin)
     assert (old, new) == (
         "demo traces: spans=117 traces=2",
@@ -810,8 +880,22 @@ def test_the_guide_keeps_what_went_wrong():
     )
     assert re.fullmatch(LINES[5], old) and re.fullmatch(LINES[5], new)
     assert f"the attempt count plus the request count plus {FIXED_SPANS}." in pin
-    assert "`duplicate_executions=0`" in pin
+    for phrase in (
+        "Four runs of the test suite failed on commits that have this test.",
+        "At commits `bcbe8a37`, `04d189fd` and `f456ba26`, the test printed",
+        "The log of the failed run at commit `6a49ad5a` was not kept, so its cause "
+        "is unknown.",
+        "The four commits before it keep the old test, so their tests can still "
+        "fail.",
+    ):
+        assert phrase in pin, phrase
+    (duplicates,) = [item for item in wrong if "`duplicate_executions=0`" in item]
+    assert "The audit plan still needs 0, so a run with a duplicate execution " in (
+        duplicates
+    )
     assert "duplicate_executions=[0-9]+" in LINES[0]
+    serving = load_config(ROOT / PLAN).step("serving-recovery-run")
+    assert dict(serving.fields)["duplicate_executions"] == 0
 
 
 def test_the_checklist_keeps_each_open_item():

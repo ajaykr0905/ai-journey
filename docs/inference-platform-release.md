@@ -129,8 +129,8 @@ The diagram shows these facts of the code:
   the simulators import no HTTP server. So no HTTP server of this
   repository runs the Day 86 to 89 code.
 - The Day 48 code and the Day 70 code do not import each other.
-- The Day 73 exports check each Day 70 run with the Day 70 verifiers. Only
-  then do they convert the run.
+- The Day 73 exports check each Day 70 run with the Day 70 verifiers. They
+  convert a run only when its check passes.
 - The radix prefix reuse lab makes its requests with the Day 87 workload
   code.
 
@@ -218,7 +218,10 @@ step holds only `HOME`, `PATH`, `PIP_CONFIG_FILE`, `PYTHONUTF8` and
 of the config.
 
 The seal column gives the first 8 hex digits of the pinned seal of each
-component. The tests of each lab pin that seal.
+component. The tests of the Day 86 to 89 labs pin the seals of those labs.
+The Day 73 seal is the seal of the dashboard report, and only the two
+dashboard steps have it. No Day 73 test pins that seal. A test of this
+release builds the dashboard again and checks that seal.
 
 | Component | Steps | What the steps do | Seal |
 |---|---:|---|---|
@@ -239,6 +242,12 @@ So the audit does not measure them again. It checks the recorded report of
 each lab, which the tests of that lab pin. The audit does not run the Day 48
 service.
 
+The serving run step needs `verified` and `recovered` to be true,
+`requests` to be 48 and `duplicate_executions` to be 0. The Day 70 server
+does not deduplicate keys, so a kill can make a retry run a request again.
+In that case, the serving run step fails, and the audit exits 1. The demo
+accepts any count of duplicate executions.
+
 A step runs only when each step that it needs passed. Each setup step needs
 the setup steps before it. Each component step needs all setup steps and
 the steps of its `after` list. A step that cannot run gets the status
@@ -253,7 +262,12 @@ The report seal is the `report_sha256` field: the SHA-256 of the canonical
 JSON of the report without that field. It is not the SHA-256 of a file. The
 verifier reads the report strictly and checks the seal, the config, and the
 argv and the environment of each step. Then it derives each status and the
-summary again from the raw facts and compares the canonical bytes.
+summary again from the raw facts and compares the canonical bytes. The
+verifier also reads each last line, the probe, the pip freeze and the
+summary again with its own code. It derives the status, the reason and the
+seal of each step, the environment and the summary again. Then it compares
+the canonical bytes of these values with the report. So one fault in the
+checks of the audit cannot make a bad report pass.
 
 ## The recorded audit
 
@@ -454,10 +468,11 @@ gates conditions=10 met=3 partly_met=5 not_met=2 evidence=60/60 missing=0
 | 9 | LoRA against full fine-tuning | partly-met |
 | 10 | Reproducible release package | partly-met |
 
-Before this release, the config scored condition 10 as not met. This
-release adds the clean-environment audit, this report with its diagram, and
-the demo. So the config now scores condition 10 as partly met. Conditions 4
-and 5 stay not met. The config states this gap for condition 10:
+The first commit of this release adds the config, with condition 10 not
+met. The later commits add the clean-environment audit, this report with its
+diagram, and the demo. So the config now scores condition 10 as partly met.
+Conditions 4 and 5 stay not met. The config states this gap for condition
+10:
 
 ```text
 One macOS host ran the clean-environment audit, with CPU code paths only. No Linux
@@ -490,13 +505,20 @@ inferred".
 - The first isolation probe resolved the symbolic link of the venv Python.
   So it found the base Python and put the executable outside the venv. Now
   the probe resolves only the directory of the executable.
-- The first demo test accepted only the line `demo traces: spans=117 traces=2`.
-  One later run of the test printed `demo traces: spans=119 traces=2`, and
-  the test failed. Each attempt adds one span, and the attempt count changes
-  from run to run. Now the test checks that the span count is the attempt
-  count plus the request count plus 13. The test also accepted only
-  `duplicate_executions=0`. A kill can make a retry run a request again, so
-  now the test accepts any count of duplicate executions.
+- The first demo test accepted only the line
+  `demo traces: spans=117 traces=2`. Four runs of the test suite failed on
+  commits that have this test. At commits `bcbe8a37`, `04d189fd` and
+  `f456ba26`, the test printed `demo traces: spans=119 traces=2`. The log of
+  the failed run at commit `6a49ad5a` was not kept, so its cause is unknown.
+  Nine more runs at that commit passed. Each attempt adds one span, and the
+  attempt count changes from run to run. Commit `a44f7944` changes the test.
+  Now it checks that the span count is the attempt count plus the request
+  count plus 13. The four commits before it keep the old test, so their
+  tests can still fail.
+- The first demo test also accepted only `duplicate_executions=0`. A kill
+  can make a retry run a request again. So now the demo test accepts any
+  count of duplicate executions. The audit plan still needs 0, so a run
+  with a duplicate execution fails the audit.
 - In the recorded audit, `install-numpy` exited 0, but pip wrote a line that
   starts with `ERROR: pip's dependency resolver` to stderr. The wheel
   declares torch and matplotlib, and the audit leaves both out with
