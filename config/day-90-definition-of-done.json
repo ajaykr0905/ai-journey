@@ -194,7 +194,7 @@
           "tests/test_platform_release_recorded.py",
           "tests/test_platform_release_guide.py"
         ],
-        "ci_jobs": ["test", "radix-cache-contracts"],
+        "ci_jobs": ["test", "radix-cache-contracts", "platform-release-contracts"],
         "quotes": [
           {
             "file": "docs/inference-platform-release.md",

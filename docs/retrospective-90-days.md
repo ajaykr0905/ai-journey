@@ -67,6 +67,12 @@ Thus a CI job for this lab needs the full history. At the pinned commit, CI has
 no job for this lab. Until a commit adds the console script, the console script
 test of this lab skips.
 
+The CI job `retro-contracts` checks out the full history. It runs the tests of
+this lab on Linux with NumPy and without torch, and it fails when a test skips.
+Then the installed `ledger` and `verify` must print the seal of the pinned
+config. On a clone of depth 1, the installed `ledger` must exit 3 and write no
+report.
+
 ## How to read the ledger
 
 - A commit date is the author time of the commit in +05:30. It tells when the

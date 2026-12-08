@@ -32,8 +32,10 @@ from test_radix_serve_recorded import (
 
 ROOT = Path(__file__).resolve().parents[1]
 JOB = "radix-serve-contracts"
-# The Day 87 serving load test job was the last job before this one.
+# The Day 89 radix cache job comes right before this job.
 PREVIOUS = "radix-cache-contracts"
+# The Day 90 platform release job was appended right after this job.
+NEXT = "platform-release-contracts"
 SOURCES = "src/ai_journey/radix_serve_*.py"
 TESTS = "tests/test_radix_serve_*.py"
 EVIDENCE = "$RUNNER_TEMP/radix-serve-evidence/"
@@ -242,7 +244,7 @@ def test_the_radix_serve_job_follows_the_radix_cache_job():
 
     assert jobs.count(JOB) == 1
     assert jobs[jobs.index(JOB) - 1] == PREVIOUS
-    assert jobs[-1] == JOB
+    assert jobs[jobs.index(JOB) + 1] == NEXT
 
 
 def test_ci_gates_the_radix_serve_lab_with_cpu_only_torch():

@@ -265,10 +265,10 @@ def test_the_pinned_evidence_holds_in_this_checkout():
     assert len(lines) == 11
     assert lines[0].startswith("gate id=1 status=met paths=3/3 ci_jobs=1/1 quotes=1/1 ")
     assert lines[9].startswith(
-        "gate id=10 status=partly-met paths=8/8 ci_jobs=2/2 quotes=2/2 "
+        "gate id=10 status=partly-met paths=8/8 ci_jobs=3/3 quotes=2/2 "
     )
     assert lines[-1] == (
-        "gates conditions=10 met=3 partly_met=5 not_met=2 evidence=60/60 missing=0 "
+        "gates conditions=10 met=3 partly_met=5 not_met=2 evidence=61/61 missing=0 "
         "holds=true"
     )
 

@@ -192,6 +192,12 @@ The exit codes of the four commands:
 When a step fails, `audit` still writes the report and prints its summary
 line. Then the check of the report fails, and the command exits 1.
 
+The CI job `platform-release-contracts` runs the tests of this release on
+Linux with NumPy and CPU-only torch. It checks out the full history, and it
+fails when a test skips. Then the installed command checks the gates,
+verifies the two recorded audit reports and runs the demo. The job does not
+run `audit`.
+
 ## What the audit does
 
 The audit does 7 setup steps:
@@ -454,7 +460,7 @@ The artifact is not done if results cannot be reproduced from a clean
 The `gates` command printed this summary line in this checkout:
 
 ```text
-gates conditions=10 met=3 partly_met=5 not_met=2 evidence=60/60 missing=0
+gates conditions=10 met=3 partly_met=5 not_met=2 evidence=61/61 missing=0
     holds=true
 ```
 
