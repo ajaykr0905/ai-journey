@@ -274,7 +274,9 @@ checks of the audit cannot make a bad report pass.
 A test pins one real audit of commit `bcbe8a37`. That commit adds the
 demo. The later commits of this release do not change the audit plan. But
 they change files in `src`: the verifier, the report parsers and some
-docstrings. They also change tests, docs and the definition of done. So no
+docstrings. The release also adds the `retro_*` modules of the Day 90
+retrospective lab. The later commits also change tests, docs and the
+definition of done. So no
 recorded audit is of the last commit of this release. A build of the last
 commit gives a wheel with another SHA-256.
 
@@ -479,12 +481,11 @@ One macOS host ran the clean-environment audit, with CPU code paths only. No Lin
     host ran it. The recorded audit is of an earlier commit of this release, not
     of its last commit. No lockfile, container or constraints file pins the build
     tools or the Python. The new environment has no torch, so the audit does not
-    measure the engines again. The README Quick start does not install the
-    package, so a new venv that follows it cannot run its console scripts. Two
-    guides name run commits that are not on the main branch: d6abe0fe and
-    f456515e. The labs ran on a CPU and an Apple GPU only, with no vLLM, SGLang or
-    NVIDIA run. The LoRA and fine-tuning data are fixtures that the repository
-    wrote, not public data. The repository has no public release tag.
+    measure the engines again. Two guides name run commits that are not on the
+    main branch: d6abe0fe and f456515e. The labs ran on a CPU and an Apple GPU
+    only, with no vLLM, SGLang or NVIDIA run. The LoRA and fine-tuning data are
+    fixtures that the repository wrote, not public data. The repository has no
+    public release tag.
 ```
 
 The config also states a gap for each condition, also for the three
@@ -604,6 +605,8 @@ docs/project1-release.md: Ajay still needs to run the GPU and serving milestone
   code.
 - [x] The demo kills and restarts a local server. Then it exports and checks
   the telemetry of the run.
+- [x] The README Quick start installs the package before it runs the
+  console scripts.
 - [ ] No lockfile, constraints file or container pins the build tools or
   the Python. The report records their versions only.
 - [ ] One macOS host ran the audit. No Linux host ran it. Tests with
@@ -614,8 +617,6 @@ docs/project1-release.md: Ajay still needs to run the GPU and serving milestone
 - [ ] The recorded audit is of an earlier commit of this release, not of its
   last commit. The later commits change the verifier, the report parsers
   and some docstrings.
-- [ ] The README Quick start does not install the package. So a new venv
-  that follows it cannot run its console scripts.
 - [ ] Two guides name run commits that are not on the main branch.
 - [ ] Nothing in this repository runs NVIDIA GPUs, CUDA, vLLM or SGLang.
 - [ ] No Prometheus server, OpenTelemetry collector or Grafana reads the

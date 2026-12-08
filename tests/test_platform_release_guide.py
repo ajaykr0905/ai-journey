@@ -731,6 +731,10 @@ CHANGED_AFTER_RECORDING = {
 }
 
 
+PLATFORM_SOURCES = "src/ai_journey/platform_release_"
+RETRO_SOURCES = "src/ai_journey/retro_"
+
+
 @pytest.mark.skipif(not in_git_checkout(), reason="the checkout has no git metadata")
 def test_the_commits_after_the_recorded_audit_keep_its_plan():
     commit = recorded()["commit"]["commit"]
@@ -739,9 +743,12 @@ def test_the_commits_after_the_recorded_audit_keep_its_plan():
     changed = history("diff", "--name-only", commit, "HEAD").stdout.split()
 
     assert str(PLAN) not in changed
-    assert {path for path in changed if path.startswith("src/")} == (
-        CHANGED_AFTER_RECORDING
-    )
+    platform = {path for path in changed if path.startswith(PLATFORM_SOURCES)}
+    others = {path for path in changed if path.startswith("src/")} - platform
+    assert platform == CHANGED_AFTER_RECORDING
+    # The release merges the retrospective lab, which adds its own modules.
+    assert all(path.startswith(RETRO_SOURCES) for path in others), others
+    assert "The release also adds the `retro_*` modules of the Day 90" in guide()
 
 
 def test_the_demo_block_has_the_lines_of_the_demo():
@@ -909,6 +916,10 @@ def test_the_checklist_keeps_each_open_item():
         f"All {summary['steps']} steps of the recorded audit passed, and all "
         f"{summary['pinned_seals']} pinned seals matched."
     ) in done
+    assert (
+        "The README Quick start installs the package before it runs the console "
+        "scripts."
+    ) in done
     for item in (
         "One macOS host ran the audit. No Linux host ran it. Tests with stand-in "
         "files cover the Linux host facts.",
@@ -918,8 +929,6 @@ def test_the_checklist_keeps_each_open_item():
         "The recorded audit is of an earlier commit of this release, not of its "
         "last commit. The later commits change the verifier, the report parsers "
         "and some docstrings.",
-        "The README Quick start does not install the package. So a new venv that "
-        "follows it cannot run its console scripts.",
         "Two guides name run commits that are not on the main branch.",
     ):
         assert item in still_open, item
