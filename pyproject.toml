@@ -111,6 +111,8 @@ ai-journey-spec-decode = "ai_journey.spec_decode_cli:main"
 ai-journey-spec-theory = "ai_journey.spec_theory_cli:main"
 ai-journey-radix-cache = "ai_journey.radix_cache_cli:main"
 ai-journey-radix-serve = "ai_journey.radix_serve_cli:main"
+ai-journey-platform = "ai_journey.platform_release_cli:main"
+ai-journey-retro = "ai_journey.retro_cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

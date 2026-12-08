@@ -3,8 +3,8 @@
 The ledger needs no GPU, no torch, no numpy and no network, so its entry
 point must load on a host without them. There ``ledger`` must build the
 sealed report of the pinned config with its pinned seal, and ``verify``
-must accept that report. The parent branch adds the console script to
-pyproject.toml, so the entry test skips until the entry is there.
+must accept that report. The Day 90 release adds the console script to
+pyproject.toml. Before that commit, the entry test skips.
 """
 
 import os
@@ -83,3 +83,12 @@ def test_the_pinned_ledger_runs_and_verifies_without_torch_or_numpy(tmp_path):
         *lines[:-1],
         f"retro_verified={PINNED_SHA256}",
     ]
+
+
+def test_the_guide_names_the_console_script_of_the_release():
+    text = " ".join(
+        (ROOT / "docs/retrospective-90-days.md").read_text(encoding="utf-8").split()
+    )
+
+    assert f"`{COMMAND}`" in text
+    assert "The Day 90 release adds that console script to pyproject.toml." in text

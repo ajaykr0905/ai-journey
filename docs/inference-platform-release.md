@@ -138,7 +138,8 @@ The diagram shows these facts of the code:
 
 Run each command from the top directory of a source checkout. Put
 `PYTHONPATH=src` in front of each command. The parser uses the program name
-`ai-journey-platform`.
+`ai-journey-platform`. An install of the package adds a console script of
+that name, and it runs the same commands.
 
 First, make a wheelhouse with one numpy wheel. Use the Python of the audit,
 so that pip gets a wheel for that Python and that platform:

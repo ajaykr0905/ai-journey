@@ -34,7 +34,8 @@ PYTHONPATH=src python -m ai_journey.retro_cli verify \
 The parser uses the program name `ai-journey-retro`. From a source checkout,
 the commands run the module. At the pinned commit, pyproject.toml has no
 console script of that name. When pyproject.toml holds that console script, an
-install runs the same commands.
+install runs the same commands. The Day 90 release adds that console script to
+pyproject.toml.
 
 - `ledger` refuses an output that it cannot write before it reads the history.
   It reads the commit that the config pins, in the repository that holds the
