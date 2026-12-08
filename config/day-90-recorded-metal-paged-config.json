@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "name": "metal-paged-recorded",
+  "seed": 86,
+  "plan_sha256": "78d19e67d8a735e53ca57a57e379b6ed5e5881f007de6057c5ba6e54b299c672",
+  "correctness": {
+    "cases": [
+      {
+        "lengths": [
+          1,
+          7,
+          33,
+          1000
+        ],
+        "head_dim": 64,
+        "inputs": "wide_scores",
+        "free_blocks": 2
+      },
+      {
+        "lengths": [
+          5,
+          40
+        ],
+        "head_dim": 128,
+        "inputs": "normal",
+        "free_blocks": 1
+      }
+    ],
+    "repeats": 2
+  },
+  "benchmark": {
+    "inputs": "normal",
+    "shapes": [
+      {
+        "batch": 1,
+        "context": 128,
+        "head_dim": 64
+      },
+      {
+        "batch": 8,
+        "context": 64,
+        "head_dim": 128
+      }
+    ],
+    "check_groups": 4,
+    "warmup": 1,
+    "repeats": 5,
+    "target_bytes_per_sample": 1048576,
+    "max_runtime_seconds": 120
+  },
+  "memory": {
+    "sequences": 4,
+    "max_length": 100,
+    "head_dim": 64,
+    "inputs": "normal"
+  },
+  "comparison": {
+    "min_faster_ratio": 1.1
+  }
+}
