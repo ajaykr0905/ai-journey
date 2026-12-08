@@ -2230,7 +2230,9 @@
     "tests/test_retro_readiness.py",
     "tests/test_retro_report.py",
     "tests/test_retro_rows.py",
-    "tests/test_retro_verify.py"
+    "tests/test_retro_verify.py",
+    "tests/test_platform_release_delivery.py",
+    "tests/test_retro_delivery.py"
   ],
   "required_directories": [
     "days",
