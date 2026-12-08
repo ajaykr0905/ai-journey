@@ -227,16 +227,21 @@ run time of 22 s. The `uptime` command printed load averages of 6.68, 6.37
 and 5.94 before the run, and 8.32, 6.74 and 6.08 after it. Other jobs on
 the host caused this load.
 
-The run log names commit `d6abe0fe`, the state of this branch at the time
-of the run. This run and the recorded run of the test suite used the TCP
-store of that commit for the rendezvous. Later commits changed the
+The run log names commit `d6abe0fe`, the state of the lab branch at the
+time of the run. This run and the recorded run of the test suite used the
+TCP store of that commit for the rendezvous. Later commits changed the
 rendezvous, the signal handling and the checks of the launcher and the
 report. Later fixes changed the config loader, the setup of the input
 tensors, the verifier and the exit codes. A rewrite of the branch put the
-review fixes into the earlier commits, so the branch does not hold
+review fixes into the earlier commits, so the lab branch does not hold
 `d6abe0fe` now. These changes did not change the code of the timed part of
 each iteration: the copy, the barrier and the clock around
 `dist.all_reduce`.
+
+Main and GitHub do not hold `d6abe0fe`. On main, commit `1b0122bc` from
+pull request #118 has the same subject and author time. Its tree is
+different, because it holds the review fixes on a later base. No commit on
+main has the tree of `d6abe0fe`.
 
 The report digest is
 `324d265f4b90fa4d335a3f0638917c79effdbbfa4e2d15a1686f86378e023373`. It
@@ -462,7 +467,8 @@ with CPU-only torch, and it fails when a test skips. Then the installed
 
 That run checks correctness only. The job requires no time, and this guide
 states none of its times. The job also verifies the recorded report with
-the installed `verify`. That job did not run yet.
+the installed `verify`. CI run 47670874153 on commit `09ad4e7d` passed
+that job on 2026-12-06.
 
 ## Sources
 

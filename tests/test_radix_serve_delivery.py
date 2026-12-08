@@ -152,7 +152,10 @@ def test_the_section_names_the_exit_codes_the_boundary_and_the_ci_job():
         "either lab." in text
     )
     assert "CI job `radix-serve-contracts` runs the radix-serve tests" in text
-    assert "No run of either job with the Day 89 files happened yet." in text
+    assert (
+        "CI run 47670874153 on commit `09ad4e7d` passed both jobs with the Day "
+        "89 files on 2026-12-06." in text
+    )
     assert workflow.count("\n  radix-serve-contracts:\n") == 1
     for link in re.findall(r"\]\((docs/[^)]+)\)", section()):
         assert (ROOT / link).is_file(), link

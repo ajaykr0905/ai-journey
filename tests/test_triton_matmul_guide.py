@@ -257,7 +257,7 @@ def test_the_guide_names_the_pending_learner_work_and_the_boundary():
         "The CI job `triton-matmul-contracts` installs `triton==3.9.0` and CPU torch "
         "on a Linux runner, and it sets `TRITON_INTERPRET=1`.",
         "The job fails when a test skips.",
-        "This guide records no run of that job.",
+        "CI run 47670874153 on commit `09ad4e7d` passed that job on 2026-12-06.",
     ):
         assert phrase in text, phrase
     workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")

@@ -165,7 +165,7 @@ def test_readme_states_the_ci_job_and_boundary_of_the_gloo_lab():
         "CPU-only torch.",
         "It runs one tiny 2-rank gloo sweep for correctness only, and it verifies "
         "the recorded report.",
-        "No run of either job happened yet.",
+        "CI run 47670874153 on commit `09ad4e7d` passed both jobs on 2026-12-06.",
         f"({GUIDE})",
     ):
         assert phrase in section, phrase

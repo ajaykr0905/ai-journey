@@ -159,6 +159,13 @@ SHA-256 `85ca1c6b0b0d5978c56ead1ef0bc72e89c38844c40f418e775bfd396a0b8f5e6`.
 The 320,743-byte report stays outside the repository. `verify` passed on it,
 also with torch blocked.
 
+Commit `f456515e` is a commit of the local lab branch. Main and GitHub do
+not hold it. On main, commit `89dd5849` from pull request #120 has the same
+subject and author time. It makes the same change as `f456515e`, but on a
+later base, so its tree is different. The load-test modules, each module
+that they import, the config and the load-test tests are the same in both
+commits.
+
 All times in the next two tables are in milliseconds.
 
 CPU, one thread. Load averages 5.18, 4.85 and 4.43 before the first timed

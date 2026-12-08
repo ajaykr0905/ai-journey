@@ -311,7 +311,10 @@ def test_the_guide_names_the_job():
         f"The CI job `{JOB}` runs the Day 82 tests on a Linux runner with triton "
         "3.9.0 and fails on a skipped test." in guide
     )
-    assert "That job did not run yet." in guide
+    assert (
+        "CI run 47670874153 on commit `09ad4e7d` passed that job on 2026-12-06."
+        in guide
+    )
     assert (
         f"Ajay must still read the log of the first run of the CI job `{JOB}`." in guide
     )

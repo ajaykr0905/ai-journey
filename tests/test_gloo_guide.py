@@ -115,6 +115,25 @@ def test_the_guide_names_every_declared_source():
         assert source.read_on == "2026-11-27"
 
 
+def test_the_guide_names_the_main_commit_of_the_pinned_run():
+    # A CI checkout has one commit and no history, so this test pins the text
+    # that read-only git and GitHub API checks of the two commits gave.
+    text = flat(guide())
+
+    for phrase in (
+        "The run log names commit `d6abe0fe`, the state of the lab branch at the "
+        "time of the run.",
+        "so the lab branch does not hold `d6abe0fe` now.",
+        "Main and GitHub do not hold `d6abe0fe`.",
+        "On main, commit `1b0122bc` from pull request #118 has the same subject "
+        "and author time.",
+        "Its tree is different, because it holds the review fixes on a later base.",
+        "No commit on main has the tree of `d6abe0fe`.",
+    ):
+        assert phrase in text, phrase
+    assert "the state of this branch" not in text
+
+
 def test_the_guide_keeps_the_boundary_and_the_learner_work_honest():
     text = flat(guide())
 
@@ -125,6 +144,7 @@ def test_the_guide_keeps_the_boundary_and_the_learner_work_honest():
         "That run checks correctness only.",
         "this guide states none of its times.",
         "No test depends on the platform name or the macOS version of the host.",
+        "CI run 47670874153 on commit `09ad4e7d` passed that job on 2026-12-06.",
     ):
         assert phrase in text
     assert all(MEASUREMENT_BOUNDARY[key] is False for key in ("nccl_used", "gpu_used"))

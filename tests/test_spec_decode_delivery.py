@@ -226,7 +226,8 @@ def test_readme_states_the_ci_job_and_boundary_of_the_measured_lab():
         "Its installed run of the documented command requires MPS, so it must exit "
         "3 there.",
         "Then one tiny CPU run tests correctness only.",
-        "No run of either job with the Day 88 files happened yet.",
+        "CI run 47670874153 on commit `09ad4e7d` passed both jobs with the Day "
+        "88 files on 2026-12-06.",
         f"({GUIDE})",
     ):
         assert phrase in section, phrase

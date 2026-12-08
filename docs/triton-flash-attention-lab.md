@@ -23,8 +23,8 @@ The lab does these steps:
 Nothing here runs on a GPU. The host has no NVIDIA GPU, and Triton has no
 macOS wheel. Thus the kernel can run only in the Triton CPU interpreter on a
 Linux host. The CI job `triton-flash-contracts` runs the interpreter tests on
-a Linux runner. That job did not run yet. The lab reports no
-Triton GPU time and tunes no config.
+a Linux runner. CI run 47670874153 on commit `09ad4e7d` passed that job on
+2026-12-06. The lab reports no Triton GPU time and tunes no config.
 
 Ajay must still watch Lecture 12 and Lecture 36. This lab does not replace
 them.
@@ -263,9 +263,10 @@ little. Under the
 NumPy model of `triton.language`, a text without the rescale step breaks the
 bound. The factor is about 760 in the case N = 129 with D = 64.
 
-The bound is for the NumPy exponential of the CPU interpreter. No interpreter
-run checked the bound. A GPU `tl.exp` uses an approximate base-2
-exponential, so a later GPU run needs its own bound.
+The bound is for the NumPy exponential of the CPU interpreter. In CI run
+47670874153, every interpreter run of the pinned plan stayed within the
+bound. A GPU `tl.exp` uses an approximate base-2 exponential, so a later
+GPU run needs its own bound.
 
 Each run gets O, m and l buffers with whole query blocks of rows. Every slot
 holds a quiet-NaN sentinel before the run. After the run, the rows past N must keep their
@@ -301,11 +302,14 @@ verifier keeps it so.
 - The host has no NVIDIA GPU, no CUDA and no Triton wheel. No GPU compiled or
   ran the text.
 - The kernel can run only in the Triton CPU interpreter on a Linux host with
-  triton 3.9.0 and CPU torch. No such run happened.
+  triton 3.9.0 and CPU torch. CI run 47670874153 on commit `09ad4e7d` ran it
+  there on 2026-12-06.
 - The CI job `triton-flash-contracts` installs triton 3.9.0 and CPU torch,
   and sets `TRITON_INTERPRET=1`. It runs the tests and fails on a skipped
-  test. Then it runs `check` on the pinned plan and verifies the report. That
-  job did not run yet.
+  test. Then it runs `check` on the pinned plan and verifies the report. CI
+  run 47670874153 on commit `09ad4e7d` passed that job on 2026-12-06.
+- CI run 45358342760 on commit `567f54bc` failed in that job on 2026-11-24,
+  when 2 of its 164 tests failed.
 - Ajay must still read the log of the first run of that job.
 - The interpreter runs each program in turn as Python and NumPy code. Its time
   says nothing about a GPU, so the lab reports no time.

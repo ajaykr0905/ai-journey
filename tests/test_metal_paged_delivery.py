@@ -164,7 +164,7 @@ def test_readme_states_the_ci_job_and_boundary_of_the_paged_attention_lab():
         "with CPU-only torch.",
         "It requires the installed `run` command to exit 3 and write no report, and "
         "it verifies the recorded report.",
-        "No run of either job happened yet.",
+        "CI run 47670874153 on commit `09ad4e7d` passed both jobs on 2026-12-06.",
         "They exit 3 when the host cannot run Metal kernels through PyTorch.",
         f"({GUIDE})",
     ):
