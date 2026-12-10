@@ -20,7 +20,7 @@ from ai_journey.memory_access_report import DIGEST_FIELD, report_digest
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = load_config(ROOT / "config" / "latency-tails.json")
 SOURCE = (ROOT / CONFIG.source_path).read_bytes()
-SEAL = "6002af28301125cce83b2b9c5adce0b6793de84c48605494fcabc29021e79291"
+SEAL = "9c55c3729840da348f2f26c3996ad529adc8fd21dd00e054a263f8041c4fca93"
 
 
 def report():
@@ -79,6 +79,17 @@ def test_the_linear_p99_is_below_the_maximum_of_each_side():
             assert float(p99["linear_ns"]) <= metric["max_ns"]
     first = report()["sides"][0]["metrics"]["ttft_ns"]["percentiles"][-1]
     assert (first["value_ns"], first["linear_ns"]) == (342875, "320871.820")
+
+
+def test_goodput_at_the_declared_targets():
+    sealed = report()
+    found = {side["side"]: side["goodput"] for side in sealed["sides"]}
+
+    assert sealed["config"]["slo"]["ttft_ns"] == 250000
+    assert sealed["config"]["slo"]["tpot_ns"] == 150000
+    assert [found[f"cpu-batch-{size}"]["met"] for size in (1, 2, 4)] == [18, 9, 0]
+    assert all(found[f"mps-batch-{size}"]["met"] == 0 for size in (1, 2, 4))
+    assert found["cpu-batch-1"] == {"met": 18, "requests": 24, "fraction": "0.750000"}
 
 
 def test_the_summary_lines():

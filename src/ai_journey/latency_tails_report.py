@@ -1,6 +1,8 @@
 """Build the sealed tail latency report of one Day 87 serve-load report.
 
-For each side and metric, the report gives the sample count, then for each
+Each side also gives its goodput: the requests whose TTFT and TPOT both
+meet the declared targets of the config. For each side and metric, the
+report gives the sample count, then for each
 percentile of the config: the nearest-rank value, the linear interpolation
 value for comparison, whether the nearest-rank value is the largest sample,
 and the distribution-free interval at the config level, or null when the
@@ -90,6 +92,23 @@ def tail_rows(values: list[int], config: LatencyTailsConfig) -> dict[str, object
     return {"count": count, "max_ns": ordered[-1], "percentiles": rows}
 
 
+def goodput(
+    pooled: dict[str, list[int]], config: LatencyTailsConfig
+) -> dict[str, object]:
+    """The requests that meet both declared targets, as a count and a share."""
+
+    pairs = list(zip(pooled["ttft_ns"], pooled["tpot_ns"], strict=True))
+    met = sum(
+        ttft <= config.slo_ttft_ns and tpot <= config.slo_tpot_ns
+        for ttft, tpot in pairs
+    )
+    return {
+        "met": met,
+        "requests": len(pairs),
+        "fraction": decimal_text(Fraction(met, len(pairs))),
+    }
+
+
 def read_source(payload: bytes, config: LatencyTailsConfig) -> dict:
     """The decoded source report, after a check of its file SHA-256."""
 
@@ -120,6 +139,7 @@ def build_report(config: LatencyTailsConfig, payload: bytes) -> dict[str, object
                     name: tail_rows(pooled[side["side"]][name], config)
                     for name in config.metrics
                 },
+                "goodput": goodput(pooled[side["side"]], config),
             }
         )
     requests = source["mix"]["requests"]

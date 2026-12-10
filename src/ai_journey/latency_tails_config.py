@@ -1,7 +1,8 @@
 """The strict config of the latency tails lab.
 
 The config names one source report by its repository path and its SHA-256,
-the metrics and percentiles to report, one confidence level, and a plan grid
+the metrics and percentiles to report, one confidence level, a declared
+latency target for goodput, and a plan grid
 of percentiles and levels. The loader reads at most 64 KiB from a regular
 file, refuses duplicate keys and non-finite numbers, and needs the exact key
 set at each level. Percentiles and levels are decimal strings, so that
@@ -30,8 +31,10 @@ FIELDS = {
     "metrics",
     "percentiles",
     "level",
+    "slo",
     "plan",
 }
+SLO_FIELDS = {"ttft_ns", "tpot_ns", "states"}
 SOURCE_FIELDS = {"path", "sha256"}
 PLAN_FIELDS = {"percentiles", "levels"}
 DECIMAL = re.compile(r"^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$")
@@ -80,6 +83,9 @@ class LatencyTailsConfig:
     metrics: tuple[str, ...]
     percentiles: tuple[str, ...]
     level: str
+    slo_ttft_ns: int
+    slo_tpot_ns: int
+    slo_states: str
     plan_percentiles: tuple[str, ...]
     plan_levels: tuple[str, ...]
     config_sha256: str
@@ -93,6 +99,11 @@ class LatencyTailsConfig:
             "metrics": list(self.metrics),
             "percentiles": list(self.percentiles),
             "level": self.level,
+            "slo": {
+                "ttft_ns": self.slo_ttft_ns,
+                "tpot_ns": self.slo_tpot_ns,
+                "states": self.slo_states,
+            },
             "plan": {
                 "percentiles": list(self.plan_percentiles),
                 "levels": list(self.plan_levels),
@@ -145,6 +156,18 @@ def parse_config(value: object) -> LatencyTailsConfig:
         "level must be a decimal string",
     )
     coverage_level(data["level"])
+    slo = _fields(data["slo"], SLO_FIELDS, "slo")
+    for key in ("ttft_ns", "tpot_ns"):
+        _require(
+            type(slo[key]) is int and 0 < slo[key] <= 10**12,
+            f"slo {key} must be a positive int",
+        )
+    _require(
+        type(slo["states"]) is str
+        and 0 < len(slo["states"]) <= 500
+        and slo["states"].isascii(),
+        "slo states must be ASCII text of at most 500 characters",
+    )
     plan = _fields(data["plan"], PLAN_FIELDS, "plan")
     plan_percentiles = _decimals(plan["percentiles"], "plan percentiles", _percentile)
     plan_levels = _decimals(plan["levels"], "plan levels", coverage_level)
@@ -156,6 +179,9 @@ def parse_config(value: object) -> LatencyTailsConfig:
         metrics=tuple(metrics),
         percentiles=percentiles,
         level=data["level"],
+        slo_ttft_ns=slo["ttft_ns"],
+        slo_tpot_ns=slo["tpot_ns"],
+        slo_states=slo["states"],
         plan_percentiles=plan_percentiles,
         plan_levels=plan_levels,
         config_sha256=canonical_sha256(data),

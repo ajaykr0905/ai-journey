@@ -183,6 +183,20 @@ def _rows(values: list[int], config: LatencyTailsConfig) -> dict[str, object]:
     return {"count": count, "max_ns": ordered[-1], "percentiles": rows}
 
 
+def _goodput(
+    pooled: dict[str, list[int]], config: LatencyTailsConfig
+) -> dict[str, object]:
+    met = 0
+    for index in range(len(pooled["ttft_ns"])):
+        if (
+            pooled["ttft_ns"][index] <= config.slo_ttft_ns
+            and pooled["tpot_ns"][index] <= config.slo_tpot_ns
+        ):
+            met += 1
+    total = len(pooled["ttft_ns"])
+    return {"met": met, "requests": total, "fraction": _decimal(met, total)}
+
+
 def verify_report(
     report: object, source_payload: bytes, *, config: LatencyTailsConfig | None = None
 ) -> dict[str, object]:
@@ -252,6 +266,7 @@ def verify_report(
                     name: _rows(pooled[side["side"]][name], embedded)
                     for name in embedded.metrics
                 },
+                "goodput": _goodput(pooled[side["side"]], embedded),
             }
             for side in source["sides"]
         ],

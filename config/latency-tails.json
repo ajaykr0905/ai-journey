@@ -6,11 +6,34 @@
     "path": "config/day-90-recorded-serve-load-report.json",
     "sha256": "7245bd823ec83e28a4122a7b5d89a412bb3762454eaf0b960d9ea6a8db7f4820"
   },
-  "metrics": ["ttft_ns", "tpot_ns", "e2e_ns"],
-  "percentiles": ["50", "90", "95", "99"],
+  "metrics": [
+    "ttft_ns",
+    "tpot_ns",
+    "e2e_ns"
+  ],
+  "percentiles": [
+    "50",
+    "90",
+    "95",
+    "99"
+  ],
   "level": "0.95",
+  "slo": {
+    "ttft_ns": 250000,
+    "tpot_ns": 150000,
+    "states": "Declared targets for this CPU toy run, near the TTFT and TPOT p90 of the CPU side at batch size 1. They are not a product SLO."
+  },
   "plan": {
-    "percentiles": ["90", "95", "99", "99.9"],
-    "levels": ["0.9", "0.95", "0.99"]
+    "percentiles": [
+      "90",
+      "95",
+      "99",
+      "99.9"
+    ],
+    "levels": [
+      "0.9",
+      "0.95",
+      "0.99"
+    ]
   }
 }
