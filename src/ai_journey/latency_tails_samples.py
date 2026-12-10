@@ -4,7 +4,8 @@ A Day 87 report keeps the tick durations of each timed pass, not the
 latency of each request. The request mix and the closed-loop schedule come
 from the config that the report embeds. So the samples follow from the
 report alone: the TTFT, TPOT and end-to-end latency of each request of each
-timed pass, with the rules of ``serve_load_stats``.
+timed pass, with the rules of ``serve_load_stats``, and the prompt length
+of each sample, so that a report can split the samples by prompt length.
 
 Before it reads a report, this module checks it with the Day 87 verifier.
 A tampered or unsealed report gives no samples. Nothing here imports torch.
@@ -40,11 +41,14 @@ def side_samples(report: Mapping[str, object]) -> dict[str, dict[str, list[int]]
         schedule = closed_loop_schedule(
             requests, side["batch_size"], config.slot_tokens
         )
-        pooled: dict[str, list[int]] = {name: [] for name in METRICS}
+        pooled: dict[str, list[int]] = {
+            name: [] for name in (*METRICS, "prompt_tokens")
+        }
         for timed in side["passes"]:
             for name, values in request_times(
                 requests, schedule, timed["tick_ns"]
             ).items():
                 pooled[name].extend(values)
+            pooled["prompt_tokens"].extend(len(request.prompt) for request in requests)
         result[side["side"]] = pooled
     return result

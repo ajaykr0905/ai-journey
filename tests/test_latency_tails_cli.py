@@ -16,7 +16,7 @@ from ai_journey.latency_tails_cli import (
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "config" / "latency-tails.json"
-SEAL = "9c55c3729840da348f2f26c3996ad529adc8fd21dd00e054a263f8041c4fca93"
+SEAL = "fe59ace3705e75484c23481c6d23ec804d1c130b69da62c7420d5c5f2359cff4"
 
 
 def run(capsys, *argv):

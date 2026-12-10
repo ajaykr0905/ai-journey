@@ -29,6 +29,7 @@ from .latency_tails_quantiles import (
     LatencyTailsError,
     is_maximum,
     linear_percentile,
+    nearest_rank,
     nearest_rank_index,
     samples,
 )
@@ -109,6 +110,29 @@ def goodput(
     }
 
 
+SEGMENT_RULE = (
+    "split = nearest-rank p50 of the prompt lengths of the samples; a sample is "
+    "short when its prompt has at most split tokens, else long; each segment "
+    "gives its count and the nearest-rank p50 and p90 of its TTFT"
+)
+
+
+def segments(pooled: dict[str, list[int]]) -> dict[str, object]:
+    """TTFT by prompt length: the short and the long half of the mix."""
+
+    lengths = pooled["prompt_tokens"]
+    split = nearest_rank(lengths, 50)
+    result: dict[str, object] = {"split_tokens": split}
+    for name, keep in (("short", lambda n: n <= split), ("long", lambda n: n > split)):
+        values = [t for t, n in zip(pooled["ttft_ns"], lengths, strict=True) if keep(n)]
+        result[name] = {
+            "count": len(values),
+            "ttft_p50_ns": nearest_rank(values, 50),
+            "ttft_p90_ns": nearest_rank(values, 90),
+        }
+    return result
+
+
 def read_source(payload: bytes, config: LatencyTailsConfig) -> dict:
     """The decoded source report, after a check of its file SHA-256."""
 
@@ -140,6 +164,7 @@ def build_report(config: LatencyTailsConfig, payload: bytes) -> dict[str, object
                     for name in config.metrics
                 },
                 "goodput": goodput(pooled[side["side"]], config),
+                "segments": segments(pooled[side["side"]]),
             }
         )
     requests = source["mix"]["requests"]
@@ -158,6 +183,7 @@ def build_report(config: LatencyTailsConfig, payload: bytes) -> dict[str, object
         "rules": {
             "percentile": NEAREST_RANK_RULE,
             "linear": LINEAR_RULE,
+            "segment": SEGMENT_RULE,
             "interval": INTERVAL_RULE,
             "plan": PLAN_RULE,
         },

@@ -55,6 +55,7 @@ def test_the_report_verifies():
         ),
         lambda r: r["plan"][0].update(with_interval=1),
         lambda r: r["sides"][0]["goodput"].update(met=24),
+        lambda r: r["sides"][4]["segments"]["long"].update(ttft_p90_ns=1),
         lambda r: r["plan"].pop(),
         lambda r: r["sides"].reverse(),
         lambda r: r["evidence_boundary"].update(vllm=True),

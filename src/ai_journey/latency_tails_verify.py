@@ -25,7 +25,7 @@ from .latency_tails_config import LatencyTailsConfig, parse_config
 from .latency_tails_interval import INTERVAL_RULE
 from .latency_tails_plan import PLAN_RULE
 from .latency_tails_quantiles import LINEAR_RULE, NEAREST_RANK_RULE, LatencyTailsError
-from .latency_tails_report import EVIDENCE_BOUNDARY, KIND
+from .latency_tails_report import EVIDENCE_BOUNDARY, KIND, SEGMENT_RULE
 from .serve_load_config import ServeLoadError
 from .serve_load_config import parse_config as parse_serve_load
 from .serve_load_verify import ServeLoadVerificationError, _mix, _schedule
@@ -143,11 +143,12 @@ def _samples(source: dict) -> dict[str, dict[str, list[int]]]:
         raise LatencyTailsVerificationError(
             f"the source failed the Day 87 check: {error}"
         )
-    outputs = [output for _, output in _mix(config)]
+    mix = _mix(config)
+    outputs = [output for _, output in mix]
     result = {}
     for side in source["sides"]:
         admitted, completed = _schedule(outputs, side["batch_size"])
-        pooled = {"ttft_ns": [], "tpot_ns": [], "e2e_ns": []}
+        pooled = {"ttft_ns": [], "tpot_ns": [], "e2e_ns": [], "prompt_tokens": []}
         for timed in side["passes"]:
             ends, total = [], 0
             for tick in timed["tick_ns"]:
@@ -158,6 +159,7 @@ def _samples(source: dict) -> dict[str, dict[str, list[int]]]:
                 pooled["ttft_ns"].append(ends[first] - send)
                 pooled["tpot_ns"].append((ends[last] - ends[first]) // (output - 1))
                 pooled["e2e_ns"].append(ends[last] - send)
+            pooled["prompt_tokens"].extend(len(prompt) for prompt, _ in mix)
         result[side["side"]] = pooled
     return result
 
@@ -195,6 +197,22 @@ def _goodput(
             met += 1
     total = len(pooled["ttft_ns"])
     return {"met": met, "requests": total, "fraction": _decimal(met, total)}
+
+
+def _segments(pooled: dict[str, list[int]]) -> dict[str, object]:
+    lengths = pooled["prompt_tokens"]
+    split = sorted(lengths)[_index(len(lengths), "50")]
+    result: dict[str, object] = {"split_tokens": split}
+    for name, short in (("short", True), ("long", False)):
+        values = sorted(
+            t for t, n in zip(pooled["ttft_ns"], lengths) if (n <= split) == short
+        )
+        result[name] = {
+            "count": len(values),
+            "ttft_p50_ns": values[_index(len(values), "50")],
+            "ttft_p90_ns": values[_index(len(values), "90")],
+        }
+    return result
 
 
 def verify_report(
@@ -254,6 +272,7 @@ def verify_report(
         "rules": {
             "percentile": NEAREST_RANK_RULE,
             "linear": LINEAR_RULE,
+            "segment": SEGMENT_RULE,
             "interval": INTERVAL_RULE,
             "plan": PLAN_RULE,
         },
@@ -267,6 +286,7 @@ def verify_report(
                     for name in embedded.metrics
                 },
                 "goodput": _goodput(pooled[side["side"]], embedded),
+                "segments": _segments(pooled[side["side"]]),
             }
             for side in source["sides"]
         ],

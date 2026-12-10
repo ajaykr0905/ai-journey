@@ -43,6 +43,15 @@ def test_the_samples_give_the_quartiles_and_p90_of_the_report():
                 assert nearest_rank(values, p) == stats[key], (side["side"], name, p)
 
 
+def test_each_sample_carries_the_prompt_length_of_its_request():
+    found = side_samples(recorded())
+
+    for pooled in found.values():
+        assert len(pooled["prompt_tokens"]) == 24
+        assert pooled["prompt_tokens"][:8] == pooled["prompt_tokens"][8:16]
+        assert sum(pooled["prompt_tokens"][:8]) == recorded()["mix"]["prompt_tokens"]
+
+
 def test_a_tampered_report_gives_no_samples():
     report = recorded()
     report["sides"][0]["passes"][0]["tick_ns"][0] += 1

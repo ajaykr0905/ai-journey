@@ -20,7 +20,7 @@ from ai_journey.memory_access_report import DIGEST_FIELD, report_digest
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = load_config(ROOT / "config" / "latency-tails.json")
 SOURCE = (ROOT / CONFIG.source_path).read_bytes()
-SEAL = "9c55c3729840da348f2f26c3996ad529adc8fd21dd00e054a263f8041c4fca93"
+SEAL = "fe59ace3705e75484c23481c6d23ec804d1c130b69da62c7420d5c5f2359cff4"
 
 
 def report():
@@ -90,6 +90,22 @@ def test_goodput_at_the_declared_targets():
     assert [found[f"cpu-batch-{size}"]["met"] for size in (1, 2, 4)] == [18, 9, 0]
     assert all(found[f"mps-batch-{size}"]["met"] == 0 for size in (1, 2, 4))
     assert found["cpu-batch-1"] == {"met": 18, "requests": 24, "fraction": "0.750000"}
+
+
+def test_ttft_split_by_prompt_length():
+    sides = {side["side"]: side["segments"] for side in report()["sides"]}
+
+    assert all(seg["split_tokens"] == 8 for seg in sides.values())
+    assert all(
+        seg["short"]["count"] == seg["long"]["count"] == 12 for seg in sides.values()
+    )
+    # On the CPU, the long half has the higher median TTFT at each batch size.
+    for size in (1, 2, 4):
+        seg = sides[f"cpu-batch-{size}"]
+        assert seg["long"]["ttft_p50_ns"] > seg["short"]["ttft_p50_ns"]
+    # On the Apple GPU at batch size 2, it does not, so the split shows no rule.
+    seg = sides["mps-batch-2"]
+    assert seg["long"]["ttft_p50_ns"] < seg["short"]["ttft_p50_ns"]
 
 
 def test_the_summary_lines():
