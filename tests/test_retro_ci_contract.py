@@ -26,6 +26,8 @@ ROOT = Path(__file__).resolve().parents[1]
 JOB = "retro-contracts"
 # The Day 90 platform release job comes right before this job.
 PREVIOUS = "platform-release-contracts"
+# The latency tails job comes right after this job.
+NEXT = "latency-tails-contracts"
 SOURCES = "src/ai_journey/retro_*.py"
 TESTS = "tests/test_retro_*.py"
 EVIDENCE = "$RUNNER_TEMP/retro-evidence/"
@@ -122,7 +124,7 @@ def git(*argv):
     )
 
 
-def test_the_retro_job_follows_the_platform_release_job_as_the_last_job():
+def test_the_retro_job_follows_the_platform_release_job():
     workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
     jobs = re.findall(
         r"^  ([a-z0-9-]+):$", workflow.split("\njobs:\n", 1)[1], flags=re.MULTILINE
@@ -130,7 +132,7 @@ def test_the_retro_job_follows_the_platform_release_job_as_the_last_job():
 
     assert jobs.count(JOB) == 1
     assert jobs[jobs.index(JOB) - 1] == PREVIOUS
-    assert jobs[-1] == JOB
+    assert jobs[jobs.index(JOB) + 1] == NEXT
 
 
 def test_ci_gates_the_ledger_with_the_full_history_numpy_only_and_no_skip():
