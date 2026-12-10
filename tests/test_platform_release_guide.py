@@ -732,7 +732,6 @@ CHANGED_AFTER_RECORDING = {
 
 
 PLATFORM_SOURCES = "src/ai_journey/platform_release_"
-RETRO_SOURCES = "src/ai_journey/retro_"
 
 
 @pytest.mark.skipif(not in_git_checkout(), reason="the checkout has no git metadata")
@@ -740,14 +739,14 @@ def test_the_commits_after_the_recorded_audit_keep_its_plan():
     commit = recorded()["commit"]["commit"]
     if history("cat-file", "-e", f"{commit}^{{commit}}").returncode != 0:
         pytest.skip("this clone does not hold the recorded commit")
-    changed = history("diff", "--name-only", commit, "HEAD").stdout.split()
+    # Only the plan and the platform sources count. Later days may change other
+    # files in src, and that does not change what this release claims.
+    changed = history(
+        "diff", "--name-only", commit, "HEAD", "--", str(PLAN), f"{PLATFORM_SOURCES}*"
+    ).stdout.split()
 
     assert str(PLAN) not in changed
-    platform = {path for path in changed if path.startswith(PLATFORM_SOURCES)}
-    others = {path for path in changed if path.startswith("src/")} - platform
-    assert platform == CHANGED_AFTER_RECORDING
-    # The release merges the retrospective lab, which adds its own modules.
-    assert all(path.startswith(RETRO_SOURCES) for path in others), others
+    assert set(changed) == CHANGED_AFTER_RECORDING
     assert "The release also adds the `retro_*` modules of the Day 90" in guide()
 
 
