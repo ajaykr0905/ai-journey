@@ -2,8 +2,9 @@
 
 ``report`` reads the config and its source report, rebuilds the request
 latencies, and prints one line for each side and metric, the p99 plan line
-and the seal. With ``--output``, it checks the report with the independent
-verifier and writes it atomically, never over the config or the source.
+and the seal. With ``--output``, it first checks the report with the
+independent verifier and writes it atomically, never over the config or the
+source. A refused output thus prints no summary.
 
 ``plan`` prints the sample counts of the plan grid. ``verify`` rebuilds a
 report from its config and source with code of its own.
@@ -32,8 +33,6 @@ from .kernel_launch_io import (
     write_atomic,
 )
 from .kernel_launch_plan import KernelLaunchError
-from .kernel_metal_cli import _refuse_unusable_output
-from .kernel_metal_geometry import KernelMetalError
 from .latency_tails_config import LatencyTailsConfig, load_config
 from .latency_tails_quantiles import LatencyTailsError
 from .latency_tails_report import SOURCE_LIMIT, sealed_report, summary_lines
@@ -83,12 +82,8 @@ def _source(
 
 def _report(args: argparse.Namespace) -> int:
     config = load_config(args.config)
-    if args.output is not None:
-        _refuse_unusable_output(args.output, args.config)
     source_path, payload = _source(config, args.config, args.root)
     report = sealed_report(config, payload)
-    for line in summary_lines(report):
-        print(line)
     if args.output is not None:
         verify_report(report, payload, config=config)
         write_atomic(
@@ -96,6 +91,8 @@ def _report(args: argparse.Namespace) -> int:
             canonical_json_bytes(report) + b"\n",
             protected=(args.config, source_path),
         )
+    for line in summary_lines(report):
+        print(line)
     return EXIT_OK
 
 
@@ -139,7 +136,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     except (
         LatencyTailsError,
         KernelLaunchError,
-        KernelMetalError,
         OSError,
         TypeError,
         ValueError,

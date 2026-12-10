@@ -88,10 +88,11 @@ def test_a_report_with_other_bytes_is_rejected(capsys, tmp_path):
 
 
 def test_outputs_over_the_inputs_are_refused(capsys):
-    code, _, err = run(
+    code, out, err = run(
         capsys, "report", "--config", str(CONFIG), "--output", str(CONFIG)
     )
     assert code == EXIT_INVALID and "alias" in err
+    assert out == []
     source = ROOT / "config" / "day-90-recorded-serve-load-report.json"
     code, _, _ = run(capsys, "report", "--config", str(CONFIG), "--output", str(source))
     assert code == EXIT_INVALID
