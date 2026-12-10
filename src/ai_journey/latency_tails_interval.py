@@ -109,10 +109,18 @@ def interval(values: Sequence[int], p: object, level: object) -> tuple[int, int]
 
 
 def min_samples_for_interval(p: object, level: object) -> int:
-    """The smallest sample count that has an interval for the p-th percentile."""
+    """The smallest sample count that has an interval for the p-th percentile.
 
-    _require(percent(p) < 100, "the p100 has no distribution-free interval")
-    for count in range(1, MAX_COUNT + 1):
-        if rank_interval(count, p, level).available:
-            return count
-    raise LatencyTailsError("no interval below the largest supported count")
+    An interval exists when both tails can stay at or below ``alpha / 2``:
+    ``P(B >= n) = q**n`` and ``P(B < 1) = (1 - q)**n``. So the count is the
+    smallest ``n`` where both powers are at most ``alpha / 2``. This needs no
+    binomial table, so it also works for counts above ``MAX_COUNT``.
+    """
+
+    chance = percent(p) / 100
+    _require(chance < 1, "the p100 has no distribution-free interval")
+    tail = (1 - coverage_level(level)) / 2
+    count, upper, lower = 1, chance, 1 - chance
+    while upper > tail or lower > tail:
+        count, upper, lower = count + 1, upper * chance, lower * (1 - chance)
+    return count
