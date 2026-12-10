@@ -20,7 +20,7 @@ from ai_journey.memory_access_report import DIGEST_FIELD, report_digest
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = load_config(ROOT / "config" / "latency-tails.json")
 SOURCE = (ROOT / CONFIG.source_path).read_bytes()
-SEAL = "d4312111eb29248e0b1abdda24175a44c10360dd95d2a4def6673a220e257770"
+SEAL = "6002af28301125cce83b2b9c5adce0b6793de84c48605494fcabc29021e79291"
 
 
 def report():
@@ -60,12 +60,25 @@ def test_one_row_by_hand():
     assert ttft[0] == {
         "percentile": "50",
         "value_ns": 180625,
+        "linear_ns": "182687.500",
         "is_maximum": False,
         "interval_ns": ttft[0]["interval_ns"],
         "coverage": "0.977344",
     }
     low, high = ttft[0]["interval_ns"]
     assert low <= 180625 <= high
+
+
+def test_the_linear_p99_is_below_the_maximum_of_each_side():
+    # Interpolation never returns the largest of 24 samples for p99, so the
+    # two rules differ most where the sample is thinnest.
+    for side in report()["sides"]:
+        for metric in side["metrics"].values():
+            p99 = metric["percentiles"][-1]
+            assert p99["percentile"] == "99" and p99["is_maximum"]
+            assert float(p99["linear_ns"]) <= metric["max_ns"]
+    first = report()["sides"][0]["metrics"]["ttft_ns"]["percentiles"][-1]
+    assert (first["value_ns"], first["linear_ns"]) == (342875, "320871.820")
 
 
 def test_the_summary_lines():

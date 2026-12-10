@@ -24,7 +24,7 @@ from math import comb
 from .latency_tails_config import LatencyTailsConfig, parse_config
 from .latency_tails_interval import INTERVAL_RULE
 from .latency_tails_plan import PLAN_RULE
-from .latency_tails_quantiles import NEAREST_RANK_RULE, LatencyTailsError
+from .latency_tails_quantiles import LINEAR_RULE, NEAREST_RANK_RULE, LatencyTailsError
 from .latency_tails_report import EVIDENCE_BOUNDARY, KIND
 from .serve_load_config import ServeLoadError
 from .serve_load_config import parse_config as parse_serve_load
@@ -105,6 +105,19 @@ def _decimal(numerator: int, denominator: int) -> str:
     return f"{scaled // 10**6}.{scaled % 10**6:06d}"
 
 
+def _linear(ordered: list[int], percentile: str) -> str:
+    """Linear interpolation in thousandths of a nanosecond, rounded half up."""
+
+    top, scale = _ratio(percentile)
+    # position = (n - 1) * top / (100 * scale) = whole + rest / denominator
+    denominator = 100 * scale
+    whole, rest = divmod((len(ordered) - 1) * top, denominator)
+    low = ordered[whole]
+    gap = ordered[whole + 1] - low if whole + 1 < len(ordered) else 0
+    milli = (2000 * (low * denominator + rest * gap) + denominator) // (2 * denominator)
+    return f"{milli // 1000}.{milli % 1000:03d}"
+
+
 def _plan_count(percentile: str, level: str) -> int:
     top, scale = _ratio(percentile)
     a, b = top, 100 * scale
@@ -159,6 +172,7 @@ def _rows(values: list[int], config: LatencyTailsConfig) -> dict[str, object]:
             {
                 "percentile": percentile,
                 "value_ns": ordered[index],
+                "linear_ns": _linear(ordered, percentile),
                 "is_maximum": index == count - 1,
                 "interval_ns": None
                 if ranks is None
@@ -225,6 +239,7 @@ def verify_report(
         },
         "rules": {
             "percentile": NEAREST_RANK_RULE,
+            "linear": LINEAR_RULE,
             "interval": INTERVAL_RULE,
             "plan": PLAN_RULE,
         },

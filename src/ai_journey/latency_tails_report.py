@@ -1,9 +1,10 @@
 """Build the sealed tail latency report of one Day 87 serve-load report.
 
 For each side and metric, the report gives the sample count, then for each
-percentile of the config: the nearest-rank value, whether that value is the
-largest sample, and the distribution-free interval at the config level, or
-null when the sample has none. A plan table follows for later load tests.
+percentile of the config: the nearest-rank value, the linear interpolation
+value for comparison, whether the nearest-rank value is the largest sample,
+and the distribution-free interval at the config level, or null when the
+sample has none. A plan table follows for later load tests.
 
 The report holds no host, clock or time of its own. Its source is bound by
 the SHA-256 of the source file bytes. ``report_sha256`` is the SHA-256 of
@@ -21,9 +22,11 @@ from .latency_tails_config import LatencyTailsConfig
 from .latency_tails_interval import INTERVAL_RULE, rank_interval
 from .latency_tails_plan import PLAN_RULE, plan_rows
 from .latency_tails_quantiles import (
+    LINEAR_RULE,
     NEAREST_RANK_RULE,
     LatencyTailsError,
     is_maximum,
+    linear_percentile,
     nearest_rank_index,
     samples,
 )
@@ -56,6 +59,14 @@ def decimal_text(value: Fraction, places: int = 6) -> str:
     return f"{whole}.{part:0{places}d}"
 
 
+def fraction_text(value: Fraction) -> str:
+    """A nonnegative fraction of nanoseconds as a decimal string with 3 places."""
+
+    scaled = (value * 2000 + 1) // 2
+    whole, part = divmod(int(scaled), 1000)
+    return f"{whole}.{part:03d}"
+
+
 def tail_rows(values: list[int], config: LatencyTailsConfig) -> dict[str, object]:
     ordered = samples(values)
     count = len(ordered)
@@ -66,6 +77,7 @@ def tail_rows(values: list[int], config: LatencyTailsConfig) -> dict[str, object
             {
                 "percentile": p,
                 "value_ns": ordered[nearest_rank_index(count, p)],
+                "linear_ns": fraction_text(linear_percentile(ordered, p)),
                 "is_maximum": is_maximum(count, p),
                 "interval_ns": (
                     [ordered[ranks.lower_rank - 1], ordered[ranks.upper_rank - 1]]
@@ -125,6 +137,7 @@ def build_report(config: LatencyTailsConfig, payload: bytes) -> dict[str, object
         },
         "rules": {
             "percentile": NEAREST_RANK_RULE,
+            "linear": LINEAR_RULE,
             "interval": INTERVAL_RULE,
             "plan": PLAN_RULE,
         },
