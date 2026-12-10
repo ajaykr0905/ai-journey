@@ -3185,3 +3185,60 @@ jobs:
             ${{ runner.temp }}/retro-evidence/
             ${{ runner.temp }}/retro-dist/
           if-no-files-found: warn
+  latency-tails-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install latency tails lab contract tools and NumPy, without torch
+        run: |
+          python -m pip install "numpy>=1.24,<2"
+          python -m pip install -e . --no-deps
+          python -m pip install ruff==0.6.9 pytest==9.0.2 build==1.2.2.post1
+      - name: Check the percentiles, the intervals, the plan, the goodput and the verifier with NumPy only and no skip
+        run: |
+          ruff check src/ai_journey/latency_tails_*.py tests/test_latency_tails_*.py
+          ruff format --check src/ai_journey/latency_tails_*.py tests/test_latency_tails_*.py
+          python -m compileall -q src/ai_journey/latency_tails_*.py tests/test_latency_tails_*.py
+          python -c 'import importlib.util; found = [name for name in ("torch", "matplotlib", "triton") if importlib.util.find_spec(name) is not None]; assert not found, found'
+          mkdir -p "$RUNNER_TEMP/latency-tails-evidence"
+          python -m pytest -q -rs --junitxml="$RUNNER_TEMP/latency-tails-evidence/pytest.xml" tests/test_latency_tails_*.py
+          python -c 'import sys, xml.etree.ElementTree as tree; suite = tree.parse(sys.argv[1]).getroot()[0]; assert suite.get("skipped") == "0", suite.attrib' "$RUNNER_TEMP/latency-tails-evidence/pytest.xml"
+      - name: Build and install isolated latency tails lab wheel
+        run: |
+          python -m build --wheel --outdir "$RUNNER_TEMP/latency-tails-dist"
+          python -m pip install --no-deps --target "$RUNNER_TEMP/latency-tails-installed" "$RUNNER_TEMP"/latency-tails-dist/*.whl
+      - name: Print the plan, and build and verify the pinned report with the installed command
+        working-directory: ${{ runner.temp }}
+        env:
+          PYTHONPATH: ${{ runner.temp }}/latency-tails-installed
+        run: |
+          export PATH="$RUNNER_TEMP/latency-tails-installed/bin:$PATH"
+          python -c 'import ai_journey, os; assert ai_journey.__file__.startswith(os.environ["RUNNER_TEMP"] + "/latency-tails-installed/")'
+          ai-journey-latency-tails plan --config "$GITHUB_WORKSPACE/config/latency-tails.json" > "$RUNNER_TEMP/latency-tails-evidence/plan.txt"
+          cat "$RUNNER_TEMP/latency-tails-evidence/plan.txt"
+          grep -Fx "plan p95 level=0.95 below_maximum=20 with_interval=72 passes=9" "$RUNNER_TEMP/latency-tails-evidence/plan.txt"
+          grep -Fx "plan p99.9 level=0.95 below_maximum=1000 with_interval=3688 passes=461" "$RUNNER_TEMP/latency-tails-evidence/plan.txt"
+          ai-journey-latency-tails report --config "$GITHUB_WORKSPACE/config/latency-tails.json" --output "$RUNNER_TEMP/latency-tails-evidence/latency-tails.json" > "$RUNNER_TEMP/latency-tails-evidence/report.txt"
+          tail -n 2 "$RUNNER_TEMP/latency-tails-evidence/report.txt"
+          grep -Fx "tails side=cpu-batch-1 metric=ttft_ns n=24 p50=180625:ok p90=232250:ok p95=247209:ok p99=342875:max" "$RUNNER_TEMP/latency-tails-evidence/report.txt"
+          grep -Fx "plan p99 level=0.95 below_maximum=100 with_interval=368 passes=46" "$RUNNER_TEMP/latency-tails-evidence/report.txt"
+          grep -Fx "latency_tails=fe59ace3705e75484c23481c6d23ec804d1c130b69da62c7420d5c5f2359cff4 tails=72 maximum=18 no_interval=54 new_measurement=false" "$RUNNER_TEMP/latency-tails-evidence/report.txt"
+          ai-journey-latency-tails verify --config "$GITHUB_WORKSPACE/config/latency-tails.json" --report "$RUNNER_TEMP/latency-tails-evidence/latency-tails.json" > "$RUNNER_TEMP/latency-tails-evidence/verify.txt"
+          cat "$RUNNER_TEMP/latency-tails-evidence/verify.txt"
+          grep -Fx "verified_latency_tails=fe59ace3705e75484c23481c6d23ec804d1c130b69da62c7420d5c5f2359cff4 sides=6 tails=72 maximum=18 no_interval=54" "$RUNNER_TEMP/latency-tails-evidence/verify.txt"
+      - name: Retain the plan, the report, the verify line, the test results and the package
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: latency-tails-contracts-evidence
+          path: |
+            ${{ runner.temp }}/latency-tails-evidence/
+            ${{ runner.temp }}/latency-tails-dist/
+          if-no-files-found: warn
