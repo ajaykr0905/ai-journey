@@ -2840,6 +2840,64 @@ or the Python. The repository has no public release tag. See the
 [release report](docs/inference-platform-release.md) and the
 [ledger guide](docs/retrospective-90-days.md).
 
+## Read the tail latency of the Day 87 serve-load run
+
+The [serve-load guide](docs/serve-load-test-lab.md) gives the p50 and the
+p90 of each metric of the recorded serve-load run. This lab reads the same recorded report and asks three more
+questions. How sure is each percentile? How many requests met a latency
+target? How many samples does a p99 need? It makes no new measurement. The
+installed command `ai-journey-latency-tails` has three commands:
+
+- `report` rebuilds the TTFT, TPOT and end-to-end latency of each request.
+  It gives the nearest-rank percentiles and an order-statistic interval for
+  each percentile where the samples allow one. It also gives the goodput at
+  two declared targets and a split of the TTFT by prompt length.
+- `plan` gives the sample count that each tail needs at each level.
+- `verify` computes each number again with code of its own.
+
+The guide shows the same commands in the form
+`python -m ai_journey.latency_tails_cli`. These commands build the report
+of the pinned config, print the plan and verify the report:
+
+```bash
+ai-journey-latency-tails report --config config/latency-tails.json \
+  --output /tmp/latency-tails.json
+ai-journey-latency-tails plan --config config/latency-tails.json
+ai-journey-latency-tails verify --config config/latency-tails.json \
+  --report /tmp/latency-tails.json
+```
+
+The report seal is
+`fe59ace3705e75484c23481c6d23ec804d1c130b69da62c7420d5c5f2359cff4`.
+
+- Each p99 is the maximum. With 24 samples, the nearest rank of the p99 is
+  sample 24.
+- The report has 72 percentiles. 18 of them are the maximum, and 54 have no
+  interval.
+- On `cpu-batch-1`, 18 of 24 requests meet both targets. On `cpu-batch-2`,
+  9 of 24 meet them. No request on `cpu-batch-4` or on the Apple GPU meets
+  them.
+- A p99 with an interval at the level 0.95 needs 368 samples per side. At
+  eight requests a pass, that is 46 timed passes per side, not 3.
+
+The commands exit 0 on success, and `verify` exits 1 for a report that
+fails verification. They exit 2 for bad input or a file that the command
+cannot read. They exit 130 after an interrupt.
+
+Evidence boundary: the lab reads the recorded Day 87 report of one Apple
+host. It runs no GPU kernel and times nothing. The intervals assume
+independent samples, but the samples of one pass share their ticks. The
+targets are for this toy run only. They are not a product SLO.
+
+CI job `latency-tails-contracts` runs the lab tests on Linux without torch,
+and it fails when a test skips. The installed `report` and `verify` must
+print the seal of the pinned config.
+
+Ajay must still run the real Day 87 load test with at least 368 requests at
+each concurrency, and keep the per-request latencies. See the
+[latency tails guide](docs/latency-tails-lab.md) for the rules, the tables
+and the evaluation plan.
+
 ## Project 1 release status
 
 The flagship is a decoder-only transformer training and serving lab with

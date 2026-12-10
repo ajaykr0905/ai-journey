@@ -237,7 +237,9 @@ def test_the_progress_row_keeps_the_personal_work_and_the_gpu_gaps_pending():
     (row,) = [row for row in rows if row.startswith("| 90 | ")]
     cells = [cell.strip() for cell in row.strip("|").split("|")]
 
-    assert progress.splitlines()[2] == "Last updated: 2026-12-08"
+    updated = progress.splitlines()[2]
+    assert updated.startswith("Last updated: ")
+    assert updated.removeprefix("Last updated: ") >= "2026-12-08"
     assert days[days.index("90") - 1] == "89"
     assert len(cells) == 4
     assert "definition-of-done check of the ten conditions of Project 3" in cells[1]

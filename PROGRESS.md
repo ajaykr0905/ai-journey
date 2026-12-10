@@ -1,6 +1,6 @@
 # Progress and Evidence
 
-Last updated: 2026-12-08
+Last updated: 2026-12-10
 
 This file separates repository-verifiable work from activities that require the
 learner's own completion evidence.
@@ -119,3 +119,15 @@ five-token CPU probe matched all five top-1 predictions across 251,285 logits;
 maximum absolute error was 0.000106812 and mean absolute error was 0.0000122083.
 See [the GPT-2 interoperability guide](docs/gpt2-interoperability.md) for source
 identities, commands, measured evidence, limitations, and outstanding learner work.
+
+## Engineering milestone: tail latency of the Day 87 run, 10 December 2026
+
+The latency tails lab reads the recorded Day 87 serve-load report and makes
+no new measurement. It gives the nearest-rank percentiles of each side, an
+order-statistic interval where 24 samples allow one, the goodput at two
+declared targets and a split of the TTFT by prompt length. Each p99 of the
+run is the maximum of 24 samples. A p99 with an interval at the level 0.95
+needs 368 samples per side. A sealed report, an independent verifier, an
+installed command and a CI gate are present. The real Day 87 load test with
+at least 368 requests at each concurrency is pending. See
+[the latency tails guide](docs/latency-tails-lab.md).
