@@ -147,6 +147,10 @@ def test_the_guide_keeps_the_boundary_and_the_pending_work():
     assert "Ajay must still watch Lecture 29 and Lecture 28." in text
     assert "Ajay must still read the committed PTX himself." in text
     assert "The repository holds one run only" in text
+    assert (
+        "CI run 47670874153 on commit `09ad4e7d` passed this job on 2026-12-06." in text
+    )
+    assert "No result of this job exists yet." not in text
     lowered = text.lower()
     for claim in ("occupancy of", "tflop", "gb/s", "we measured", "ran on an h100"):
         assert claim not in lowered

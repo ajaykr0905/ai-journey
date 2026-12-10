@@ -179,21 +179,28 @@ def test_the_guide_keeps_the_boundary_and_the_pending_work():
     assert ";" not in re.sub(r"```.*?```", "", guide(), flags=re.DOTALL)
 
 
-def test_no_text_says_that_a_ci_job_or_the_interpreter_ran_the_kernel():
-    # The CI job runs the interpreter tests, but it did not run when the guide
-    # was written. The guide must name the job and keep the pending log read.
+def test_the_guide_names_each_ci_run_that_it_cites_and_no_gpu_run():
+    # CI run 47670874153 passed the job, and an earlier run on main failed in
+    # it. The guide must name both runs and keep the pending log read.
     workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
     interpreter_tests = flat(
         (ROOT / "tests/test_triton_flash_interpreter.py").read_text(encoding="utf-8")
     )
     text = flat(guide())
+    passed = "CI run 47670874153 on commit `09ad4e7d` passed that job on 2026-12-06."
     assert "\n  triton-flash-contracts:\n" in workflow
     assert "tests/test_triton_flash_*.py" in workflow
     assert "The CI job `triton-flash-contracts` runs the interpreter tests" in text
-    assert text.count("That job did not run yet.") == 2
+    assert text.count(passed) == 2
+    assert "did not run yet" not in text
     assert "``triton-flash-contracts``" in interpreter_tests
     assert "That job did not run when this text was written." in interpreter_tests
-    assert "No such run happened." in text
+    assert "CI run 47670874153 on commit `09ad4e7d` ran it there on 2026-12-06." in text
+    assert (
+        "CI run 45358342760 on commit `567f54bc` failed in that job on 2026-11-24, "
+        "when 2 of its 164 tests failed." in text
+    )
+    assert "No such run happened." not in text
     assert "such as a CI job" not in text
     assert "read the CI log" not in text
     assert "Ajay must still add a Linux CI job" not in text
@@ -207,7 +214,10 @@ def test_no_text_says_that_a_ci_job_or_the_interpreter_ran_the_kernel():
         "step breaks the bound" in text
     )
     assert "The bound holds for" not in text
-    assert "No interpreter run checked the bound." in text
+    assert (
+        "In CI run 47670874153, every interpreter run of the pinned plan stayed "
+        "within the bound." in text
+    )
     # The paper notes are a summary from memory, not a checked reading.
     assert "These notes come from the papers." not in text
     assert "Nobody checked them against the papers." in text

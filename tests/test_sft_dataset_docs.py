@@ -26,6 +26,6 @@ def test_sft_dataset_guide_preserves_honest_evidence_boundaries():
 
 def test_readme_exposes_the_day_67_operator_without_claiming_completion():
     readme = (ROOT / "README.md").read_text()
-    assert "through Day 67" in readme
+    assert "through Day 90" in readme
     assert "[SFT dataset guide](docs/sft-dataset-construction.md)" in readme
     assert "Workbook entries are planning inputs, not proof" in readme

@@ -99,10 +99,20 @@ trace, observations and recovery evidence. Claims must be a sorted subset of the
 contract boundary. Baseline and candidate snapshots are comparable only when
 their protocol, workload, model and trace identities match.
 
-Verify a persisted report without executing a model:
+The repository holds no report in the format that `write_sealed_report`
+writes, and no command of the package writes one. The command
+`ai-journey-serving-recovery run` writes a sealed report in a different
+format, and `ai-journey-serving-evidence` rejects that report. The test
+`tests/test_serving_evidence_integration.py` builds, seals and writes one CPU
+fixture report in a temporary directory. Then it reads that report back. CI
+job `serving-evidence-cpu` runs that test. It runs the installed command only
+with `--help`.
+
+Verify a report that `write_sealed_report` wrote, without executing a model.
+Replace the example path with the path of that report:
 
 ```bash
-ai-journey-serving-evidence artifacts/serving-evidence.json
+ai-journey-serving-evidence /tmp/serving-lab/serving-evidence.json
 ```
 
 Success prints a compact JSON receipt containing the engine label, execution

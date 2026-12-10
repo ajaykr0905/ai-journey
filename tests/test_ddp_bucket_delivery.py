@@ -202,7 +202,8 @@ def test_readme_states_the_ci_job_and_the_boundary_of_the_bucketing_lab():
         "CI job `distributed-cpu-lab` runs the bucketing tests on Linux with "
         "CPU-only torch.",
         f"Its timeout is now {TIMEOUT_MINUTES} minutes.",
-        "No run of either job with these tests happened yet.",
+        "CI run 47670874153 on commit `09ad4e7d` passed both jobs with these "
+        "tests on 2026-12-06.",
         "Ajay must still train a model with DDP on 2 GPUs with NCCL, measure the "
         "scaling efficiency and explain why it is not 2x.",
         f"({GUIDE})",

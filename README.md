@@ -1,7 +1,7 @@
 # AI Journey: Reproducible Transformer Training and Serving Lab
 
 This repository is a public-safe, executable record of an added setup day plus the
-selected verified code through Day 67 of a 90-day AI engineering learning plan. It combines
+selected verified code through Day 90 of a 90-day AI engineering learning plan. It combines
 short study notes with small, deterministic Python exercises that can be reviewed
 and rerun.
 
@@ -154,6 +154,8 @@ python3.11 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
+python -m pip install -e .
+python -m pip install pytest==9.0.2
 python scripts/run_days_00_11.py
 python scripts/run_day_12.py --output artifacts/day-12-gpt-shapes.md
 python scripts/run_day_13.py --output artifacts/day-13-attention.md
@@ -1579,7 +1581,8 @@ for each query block of 128 rows. This table comes from the model:
 
 This model is not a measured GPU footprint. The pinned Triton plan holds 6
 cases, and each case runs with 4 configs and 2 input families. Thus a check
-holds 48 runs. No interpreter run of the pinned text happened yet.
+holds 48 runs. On 2026-12-06, CI run 47670874153 on commit `09ad4e7d`
+checked the pinned plan in the interpreter.
 
 On the development host, one run of the pinned Metal config gave these times.
 Each point holds 32768 tokens with a head dimension of 64. Each time is the
@@ -1643,7 +1646,8 @@ on Linux with triton 3.9.0 and fails on a skipped test. It then runs the
 installed `check` on the pinned plan and verifies the report. CI job
 `metal-flash-contracts` runs the Metal tests on Linux with CPU torch. It
 requires the installed `run` command to exit 3 and write no report, and it
-verifies the recorded report. No run of either job happened yet. See the
+verifies the recorded report. CI run 47670874153 on commit `09ad4e7d`
+passed both jobs on 2026-12-06. See the
 [Triton flash attention lab guide](docs/triton-flash-attention-lab.md) and
 the [Metal flash attention lab guide](docs/metal-flash-attention-lab.md).
 
@@ -1766,8 +1770,9 @@ run that failed a check. Code 3 means that the host cannot compile with
 triton, or that it cannot run Metal kernels through PyTorch.
 
 Evidence boundary: the Triton instruction classes come only from the Linux
-CI compile and its artifact. That job did not run yet, so this section
-states no Day 82 instruction count. Triton compiles offline for the declared
+CI compile and its artifact. CI run 47670874153 on commit `09ad4e7d` passed
+that job on 2026-12-06. This section still states no Day 82 instruction
+count. Triton compiles offline for the declared
 targets, and nothing runs a PTX text or a cubin. The speedup model uses
 declared datasheet inputs, and it is not a measurement. The Metal numbers
 come from one Apple GPU through Metal on one host. The labs used no NVIDIA
@@ -1778,8 +1783,9 @@ triton 3.9.0 and fails on a skipped test. It sets `TRITON_TC_DUMP_DIR`, runs
 the installed `compile` with a dump, verifies the report against the dump
 and keeps the dump as an artifact. CI job `metal-tc-contracts` runs the
 Metal tests on Linux with CPU torch. It requires the installed `run` command
-to exit 3 and write no report, and it verifies the recorded report. No run
-of either job happened yet. Ajay must still watch Lectures 23 and 15, read
+to exit 3 and write no report, and it verifies the recorded report. CI run
+47670874153 on commit `09ad4e7d` passed both jobs on 2026-12-06. Ajay must
+still watch Lectures 23 and 15, read
 the first CI dump and measure an fp32 and bf16 ratio on an NVIDIA GPU. See
 the [Tensor Core lab guide](docs/triton-tensor-core-lab.md) and the
 [Metal matrix lab guide](docs/metal-matrix-precision-lab.md).
@@ -1917,7 +1923,8 @@ without torch. It simulates two schedules, builds the report of the pinned
 config, requires its digest and verifies it. CI job
 `gloo-allreduce-contracts` runs the gloo tests on Linux with CPU-only torch.
 It runs one tiny 2-rank gloo sweep for correctness only, and it verifies the
-recorded report. No run of either job happened yet.
+recorded report. CI run 47670874153 on commit `09ad4e7d` passed both jobs on
+2026-12-06.
 
 Ajay must still watch GPU MODE Lecture 17 and the NCCL talk. Ajay must still
 run nccl-tests on a rented multi-GPU host and compare its busbw with this
@@ -2083,8 +2090,8 @@ CI job `distributed-cpu-lab` runs the bucketing tests on Linux with CPU-only
 torch. The earlier DDP lab tests run in the same job. Its timeout is now 25
 minutes. CI job `fsdp-model-contracts` runs the FSDP tests on Linux with
 CPU-only torch. It fails on a skip that it does not explain. Then it runs
-the installed `model`, `shard` and `verify` commands. No run of either job
-with these tests happened yet.
+the installed `model`, `shard` and `verify` commands. CI run 47670874153 on
+commit `09ad4e7d` passed both jobs with these tests on 2026-12-06.
 
 Ajay must still watch the talk "PyTorch Distributed: Towards Large Scale
 Training". Ajay must still watch the Sharcnet talk "Too Big to Train: Large
@@ -2231,8 +2238,8 @@ torch, and it fails on a skipped test. It replays Figure 8, runs one length
 set, builds the report of the pinned config, requires its digest and
 verifies it. CI job `metal-paged-contracts` runs the paged attention tests
 on Linux with CPU-only torch. It requires the installed `run` command to exit
-3 and write no report, and it verifies the recorded report. No run of either
-job happened yet.
+3 and write no report, and it verifies the recorded report. CI run
+47670874153 on commit `09ad4e7d` passed both jobs on 2026-12-06.
 
 Ajay must still read the PagedAttention paper alongside the talk. Ajay must
 still watch the SOSP 2023 talk and the PyTorch talk by Woosuk Kwon. Ajay must
@@ -2397,8 +2404,8 @@ CI job `prefix-cache-cpu` runs the Day 87 prefix cache tests with the tests
 of the earlier prefix lab, on Linux with CPU-only torch. CI job
 `serve-load-contracts` runs the load-test tests on Linux with CPU-only
 torch. It runs one tiny CPU load test for correctness only, and it verifies
-the recorded report. No run of either job with the Day 87 files happened
-yet.
+the recorded report. CI run 47670874153 on commit `09ad4e7d` passed both
+jobs with the Day 87 files on 2026-12-06.
 
 Ajay must still watch "Disaggregated Prefill and KV Cache Storage in vLLM"
 and "Advanced Techniques for Maximizing vLLM Performance". Ajay must still
@@ -2593,8 +2600,8 @@ The installed `verify` must accept that report and the recorded report.
 CI job `spec-theory-contracts` runs the theory tests with NumPy and without
 torch. It runs the installed `tables`, `prove` and `cost` commands, and it
 requires the seal of the report of the pinned config. Then the installed
-`verify` must accept that report. No run of either job with the Day 88 files
-happened yet.
+`verify` must accept that report. CI run 47670874153 on commit `09ad4e7d`
+passed both jobs with the Day 88 files on 2026-12-06.
 
 Ajay must still watch GPU MODE Lecture 22, "Hacker's Guide to Speculative
 Decoding in vLLM", and the vLLM Office Hours session "Speculative Decoding
@@ -2708,8 +2715,9 @@ config. Then the installed `verify` must accept that report.
 CI job `radix-serve-contracts` runs the radix-serve tests on Linux with
 CPU-only torch. Its installed run of the documented command requires MPS,
 so it must exit 3 there. Then one tiny CPU run tests correctness only. The
-installed `verify` must accept that report and the recorded report. No run
-of either job with the Day 89 files happened yet.
+installed `verify` must accept that report and the recorded report. CI run
+47670874153 on commit `09ad4e7d` passed both jobs with the Day 89 files on
+2026-12-06.
 
 Ajay must still watch GPU MODE Lecture 35, "SGLang Performance
 Optimization", and the Ray Summit talk "The Evolution of Multi-GPU Inference
@@ -2717,6 +2725,120 @@ in vLLM". Ajay must still benchmark vLLM against SGLang on the same model and
 the same hardware, and publish the comparison. See the
 [radix cache guide](docs/radix-cache-scheduling-lab.md) and the
 [radix prefix reuse guide](docs/radix-serve-lab.md).
+
+## Check the inference platform release and count the first 90 days in git
+
+The Day 90 labs have two parts. The first part is the release report of
+Project 3, the inference platform. Project 3 is a set of separate labs from
+Days 48, 70, 73 and 86 to 89, not one program. The second part is a sealed
+ledger of the first 90 days. It counts facts from the git objects of one
+pinned commit. Two commands do this work:
+
+- `ai-journey-platform` has four commands. `gates` checks the evidence of
+  the ten definition-of-done conditions. `audit` builds the wheel of the
+  commit and installs it in a new venv with numpy only. Then it runs the
+  platform components in that venv. `verify` checks an audit report again,
+  with no new run. `demo` kills and restarts a local server, exports its
+  telemetry and checks both.
+- `ai-journey-retro` has two commands. `ledger` builds the sealed report of
+  the pinned config. `verify` computes every part again from the same
+  repository. Both commands need git and the full history.
+
+The two guides show the same commands in the form
+`python -m ai_journey.<module>`. The audit needs a local wheelhouse with one
+numpy wheel, and the release report shows how to make it. These commands
+check the gates, audit the package, check the audit report and run the demo:
+
+```bash
+ai-journey-platform gates --config config/day-90-definition-of-done.json
+ai-journey-platform audit --config config/day-90-platform-release.json \
+  --output /tmp/ai-journey-platform-audit --find-links /tmp/numpy-wheelhouse
+ai-journey-platform verify \
+  --report /tmp/ai-journey-platform-audit/platform-audit.json \
+  --config config/day-90-platform-release.json
+ai-journey-platform demo --output /tmp/ai-journey-platform-demo
+```
+
+A test pins one real audit of commit `bcbe8a37`. No recorded audit is of
+the last commit of this release. The audit ran on 2026-12-07 under the
+shared timing lock of the host. The host was an Apple M3 Pro with 11 CPUs
+and macOS, and the audit Python was CPython 3.11.14.
+
+- All 29 steps passed, and all 14 pinned seals matched.
+- The report seal is
+  `941a67e8c97b04efc17aa845d780f69058d8c3c8483e863331ea555540d0a570`.
+- The SHA-256 of the wheel file is
+  `2ea646c7c7a7fd97b1c52af7d15eca17076049e5ffbe9a97710c54c7bb48ad4d`. A
+  second audit of the same commit built a wheel with the same SHA-256.
+- In this checkout, `gates` scores 3 conditions as met, 5 as partly met and
+  2 as not met. All 61 evidence items are present.
+- Condition 4, "Real multi-GPU run on NVIDIA GPUs", and condition 5, "Serve
+  a model with vLLM or SGLang", stay not met.
+- The demo on 2026-12-07 at 08:18 UTC passed in 2.65 s. The server got a
+  SIGKILL after 16 acknowledged requests, and all 48 requests succeeded.
+
+These commands build the ledger of the pinned config and compute it again:
+
+```bash
+ai-journey-retro ledger --config config/day-90-retrospective.json \
+  --output /tmp/day-90-retrospective.json
+ai-journey-retro verify --report /tmp/day-90-retrospective.json \
+  --config config/day-90-retrospective.json
+```
+
+The pinned commit is `09ad4e7de876e46b344bdaca42de73d5e693c2ef`. It is the
+merge of pull request #122 for Day 89. The ledger seal is
+`351f9c988b236763a32c77e38997f1355cd74234c927c3a0ed8f7bf850f7bf82`.
+
+- The pinned history holds 2388 commits. 2214 commits are not merges, and
+  174 commits are merges.
+- 19 of Days 1 to 90 have no commit on their date.
+- 13 of Days 71 to 89 reached main after their date.
+- The README of the pinned commit holds 18 sentences that start with "Ajay
+  must still". They fall in 8 sections.
+
+The platform commands exit 0 on success. They exit 1 when an evidence item
+is missing, or an audit step, a demo component or a check failed. They exit
+2 when the command line is not valid, or an input file cannot be read or is
+not valid. They exit 3 when the command did not run, for example when git
+is not on `PATH`. The retro commands exit 0 on success, and `verify` exits 1
+for a report that fails verification. They exit 2 for a usage error, an
+input that is not valid or a refused output. They exit 3 when git is
+missing, or the clone lacks the pinned commit or cuts its history. A clone
+from `actions/checkout` with its default fetch depth is shallow. All
+commands exit 130 after a SIGINT.
+
+Evidence boundary: the four platform commands use no GPU and start no vLLM,
+SGLang or cloud instance. One macOS host ran the clean-environment audit,
+with CPU code paths only. No Linux host ran it. The new venv had no torch,
+so the audit did not measure the engines again. The ledger reads only its
+config and the git objects of the pinned commit. A row states what the
+repository says about a day. It does not prove the work. The ledger holds
+no personal reflection.
+
+CI job `platform-release-contracts` runs the release tests on Linux with
+NumPy and CPU-only torch, and it fails when a test skips. Its installed
+command checks the gates, verifies the two recorded audit reports and runs
+the demo. The job does not run `audit`.
+
+CI job `retro-contracts` fetches the full history and runs the ledger tests
+on Linux without torch. The installed `ledger` and `verify` must print the
+seal of the pinned config. On a clone of depth 1, the installed `ledger`
+must exit 3 and write no report.
+
+Ajay must still write the personal retrospective, update the CV and
+LinkedIn profile and send the job applications. The ledger guide says: "The
+personal retrospective, the CV and LinkedIn update and the job applications
+are for Ajay." The release does not close the open gaps of the definition
+of done. The release report quotes the Project 1 guide. It says: "The
+current environment does not provide the required real NVIDIA multi-GPU
+run, utilization and memory measurements, or distributed worker-failure
+trace." It also says: "The repository has bounded serving controls and CPU
+measurements, but no verified vLLM or SGLang deployment on supported GPU
+hardware." No lockfile, container or constraints file pins the build tools
+or the Python. The repository has no public release tag. See the
+[release report](docs/inference-platform-release.md) and the
+[ledger guide](docs/retrospective-90-days.md).
 
 ## Project 1 release status
 
@@ -2809,6 +2931,24 @@ failure-injection, recovery, and evidence boundaries.
 | 68 | 2026-11-11 | Public-data assistant-only SFT, matched pre/post evaluation, checkpoints, and exact replay |
 | 69 | 2026-11-12 | Verifiable reward groups, deterministic failure injection, exact recovery, and sealed replay |
 | 70 | 2026-11-13 | Real local worker kill, measured detection and recovery, exact loss accounting, and Project 1 release boundaries |
+| 71 | 2026-11-14 | Model SIMT execution limits analytically, and measure the CPU memory hierarchy |
+| 73 | 2026-11-16 | Export recovery telemetry as metrics, traces and a dashboard, and simulate CUDA kernel launches and time Metal kernels on an Apple GPU |
+| 74 | 2026-11-17 | Model GPU memory access and time CPU matmul baselines, and model a naive matmul and compare it with measured Apple GPU ceilings |
+| 75 | 2026-11-18 | Profile the naive matmul and name its top bottleneck |
+| 76 | 2026-11-19 | Tile the matmul and compare the naive, tiled and vendor rates |
+| 77 | 2026-11-20 | Apply a GPU performance checklist and record the speedup of each step |
+| 78 | 2026-11-21 | Speed up a sum reduction step by step and compare three scans |
+| 79 | 2026-11-22 | Port the matmul to Triton and fuse a softmax on the Apple GPU |
+| 80 | 2026-11-23 | Read the Triton compiler output and fuse LLM layers on the Apple GPU |
+| 81 | 2026-11-24 | Check flash attention in the Triton interpreter and time it on the Apple GPU |
+| 82 | 2026-11-25 | Compile for Tensor Cores in CI and time the Apple GPU matrix path |
+| 83 | 2026-11-26 | Simulate ring and tree all-reduce and time gloo on one CPU |
+| 84 | 2026-11-27 | Check DDP gradient buckets and model ZeRO memory on one CPU |
+| 86 | 2026-11-29 | Page the KV cache and time paged attention on the Apple GPU |
+| 87 | 2026-11-30 | Simulate prefix caching and load-test the local decode loop |
+| 88 | 2026-12-01 | Measure speculative decoding on the local decode loop and model its gain |
+| 89 | 2026-12-02 | Model a radix prefix cache and measure prefix KV reuse on the local serving path |
+| 90 | 2026-12-03 | Check the inference platform release and count the first 90 days in git |
 
 ## License
 

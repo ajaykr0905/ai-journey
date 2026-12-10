@@ -206,7 +206,8 @@ def test_readme_states_the_ci_job_and_boundary_of_the_prefix_cache_lab():
         "No GPU, NVLink link or InfiniBand link ran.",
         "CI job `prefix-cache-cpu` runs the Day 87 prefix cache tests with the "
         "tests of the earlier prefix lab, on Linux with CPU-only torch.",
-        "No run of either job with the Day 87 files happened yet.",
+        "CI run 47670874153 on commit `09ad4e7d` passed both jobs with the Day "
+        "87 files on 2026-12-06.",
         f"({GUIDE})",
     ):
         assert phrase in section, phrase

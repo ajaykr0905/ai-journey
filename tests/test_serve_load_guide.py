@@ -298,6 +298,25 @@ def test_the_guide_names_every_declared_source():
     assert "https://docs.vllm.ai/en/latest/features/disagg_prefill/" in text
 
 
+def test_the_guide_names_the_main_commit_of_the_pinned_run():
+    # A CI checkout has one commit and no history, so this test pins the text
+    # that read-only git and GitHub API checks of the two commits gave.
+    text = flat(guide())
+
+    for phrase in (
+        "The pinned run started on 2026-12-04 at 02:50 IST at commit `f456515e`",
+        "Commit `f456515e` is a commit of the local lab branch. Main and GitHub do "
+        "not hold it.",
+        "On main, commit `89dd5849` from pull request #120 has the same subject "
+        "and author time.",
+        "It makes the same change as `f456515e`, but on a later base, so its tree "
+        "is different.",
+        "The load-test modules, each module that they import, the config and the "
+        "load-test tests are the same in both commits.",
+    ):
+        assert phrase in text, phrase
+
+
 def test_the_guide_keeps_the_boundary_and_the_learner_work_honest():
     text = flat(guide())
 

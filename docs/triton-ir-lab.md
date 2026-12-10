@@ -317,7 +317,8 @@ path. The installed `check` compares the x86_64 texts with the aarch64 dump,
 and the job prints each digest pair as data. Then the tests with the real
 triton run with no skip. They require all 48 texts and all 12 metadata
 records to match. Thus a difference between the two architectures fails the
-job on purpose. No result of this job exists yet.
+job on purpose. CI run 47670874153 on commit `09ad4e7d` passed this job on
+2026-12-06.
 
 ## The report and the verifier
 

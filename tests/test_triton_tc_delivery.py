@@ -3,9 +3,9 @@
 Each README command must be a guide command, and each row of the README model
 table must be the output of the declared model. The README must keep the
 boundary: the instruction classes come only from the Linux CI compile and
-its artifact, no run of that job happened yet, and the model is not a
-measurement. The progress row must keep the lectures and the learner's own
-work pending.
+its artifact, the README names the CI run that passed that job, and the
+model is not a measurement. The progress row must keep the lectures and
+the learner's own work pending.
 """
 
 import re
@@ -119,14 +119,14 @@ def test_readme_states_the_ci_job_and_the_boundary_of_the_triton_lab():
         "Only its `compile` command needs triton.",
         "the Triton instruction classes come only from the Linux CI compile and "
         "its artifact.",
-        "That job did not run yet, so this section states no Day 82 instruction "
-        "count.",
+        "CI run 47670874153 on commit `09ad4e7d` passed that job on 2026-12-06.",
+        "This section still states no Day 82 instruction count.",
         "nothing runs a PTX text or a cubin.",
         "The speedup model uses declared datasheet inputs, and it is not a "
         "measurement.",
         "CI job `triton-tc-contracts` runs the Day 82 Triton tests on Linux with "
         "triton 3.9.0 and fails on a skipped test.",
-        "No run of either job happened yet.",
+        "CI run 47670874153 on commit `09ad4e7d` passed both jobs on 2026-12-06.",
         "Ajay must still watch Lectures 23 and 15, read the first CI dump",
         f"({GUIDE})",
     ):

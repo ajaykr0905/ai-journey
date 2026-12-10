@@ -3034,3 +3034,154 @@ jobs:
             ${{ runner.temp }}/radix-serve-evidence/
             ${{ runner.temp }}/radix-serve-dist/
           if-no-files-found: warn
+  platform-release-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository with the full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install Day 90 platform release contract tools, NumPy and CPU-only PyTorch
+        run: |
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install "numpy>=1.24,<2"
+          python -m pip install -e . --no-deps
+          python -m pip install ruff==0.6.9 pytest==9.0.2 build==1.2.2.post1 setuptools==84.2.1
+      - name: Check the gates, the audit runner, the verifier, the recorded audits and the demo with no skip
+        run: |
+          ruff check src/ai_journey/platform_release_*.py tests/test_platform_release_*.py
+          ruff format --check src/ai_journey/platform_release_*.py tests/test_platform_release_*.py
+          python -m compileall -q src/ai_journey/platform_release_*.py tests/test_platform_release_*.py
+          python -c 'import importlib.util, torch; assert not torch.cuda.is_available(); assert not torch.backends.mps.is_available(); found = [name for name in ("matplotlib", "triton") if importlib.util.find_spec(name) is not None]; assert not found, found'
+          test "$(git rev-parse --is-shallow-repository)" = false
+          mkdir -p "$RUNNER_TEMP/platform-release-evidence"
+          python -m pytest -q -rs --junitxml="$RUNNER_TEMP/platform-release-evidence/pytest.xml" tests/test_platform_release_*.py
+          python -c 'import sys, xml.etree.ElementTree as tree; suite = tree.parse(sys.argv[1]).getroot()[0]; assert suite.get("skipped") == "0", suite.attrib' "$RUNNER_TEMP/platform-release-evidence/pytest.xml"
+      - name: Build and install isolated Day 90 platform release wheel
+        run: |
+          python -m build --wheel --outdir "$RUNNER_TEMP/platform-release-dist"
+          python -m pip install --no-deps --target "$RUNNER_TEMP/platform-release-installed" "$RUNNER_TEMP"/platform-release-dist/*.whl
+      - name: Check the gates, verify the two recorded audits and run the demo with the installed command
+        working-directory: ${{ runner.temp }}
+        env:
+          PYTHONPATH: ${{ runner.temp }}/platform-release-installed
+        run: |
+          export PATH="$RUNNER_TEMP/platform-release-installed/bin:$PATH"
+          python -c 'import ai_journey, os; assert ai_journey.__file__.startswith(os.environ["RUNNER_TEMP"] + "/platform-release-installed/")'
+          ai-journey-platform gates --config "$GITHUB_WORKSPACE/config/day-90-definition-of-done.json" --root "$GITHUB_WORKSPACE" > "$RUNNER_TEMP/platform-release-evidence/gates.txt"
+          cat "$RUNNER_TEMP/platform-release-evidence/gates.txt"
+          grep -Fx "gate id=4 status=not-met paths=1/1 ci_jobs=1/1 quotes=1/1 holds=true title='Real multi-GPU run on NVIDIA GPUs'" "$RUNNER_TEMP/platform-release-evidence/gates.txt"
+          grep -Fx "gate id=5 status=not-met paths=2/2 ci_jobs=2/2 quotes=1/1 holds=true title='Serve a model with vLLM or SGLang'" "$RUNNER_TEMP/platform-release-evidence/gates.txt"
+          grep -Fx "gate id=10 status=partly-met paths=8/8 ci_jobs=3/3 quotes=2/2 holds=true title='Reproducible release package'" "$RUNNER_TEMP/platform-release-evidence/gates.txt"
+          grep -Fx "gates conditions=10 met=3 partly_met=5 not_met=2 evidence=61/61 missing=0 holds=true" "$RUNNER_TEMP/platform-release-evidence/gates.txt"
+          python -c 'import os, sys; sys.path.insert(0, os.environ["GITHUB_WORKSPACE"] + "/tests"); from test_platform_release_recorded import RECORDED_AUDIT_JSON; open(sys.argv[1], "w", encoding="ascii").write(RECORDED_AUDIT_JSON + "\n")' "$RUNNER_TEMP/platform-release-evidence/recorded-audit.json"
+          python -c 'import os, sys; sys.path.insert(0, os.environ["GITHUB_WORKSPACE"] + "/tests"); from test_platform_release_recorded import SECOND_AUDIT_JSON; open(sys.argv[1], "w", encoding="ascii").write(SECOND_AUDIT_JSON + "\n")' "$RUNNER_TEMP/platform-release-evidence/second-audit.json"
+          ai-journey-platform verify --report "$RUNNER_TEMP/platform-release-evidence/recorded-audit.json" --config "$GITHUB_WORKSPACE/config/day-90-platform-release.json" > "$RUNNER_TEMP/platform-release-evidence/verify-recorded.txt"
+          cat "$RUNNER_TEMP/platform-release-evidence/verify-recorded.txt"
+          grep -Fx "verified_platform_audit=941a67e8c97b04efc17aa845d780f69058d8c3c8483e863331ea555540d0a570 steps=29 passed=29 pinned_seals=14/14 commit=bcbe8a372573 wheel_sha256=2ea646c7c7a7fd97b1c52af7d15eca17076049e5ffbe9a97710c54c7bb48ad4d numpy_source=find-links isolated=true" "$RUNNER_TEMP/platform-release-evidence/verify-recorded.txt"
+          ai-journey-platform verify --report "$RUNNER_TEMP/platform-release-evidence/second-audit.json" --config "$GITHUB_WORKSPACE/config/day-90-platform-release.json" > "$RUNNER_TEMP/platform-release-evidence/verify-second.txt"
+          cat "$RUNNER_TEMP/platform-release-evidence/verify-second.txt"
+          grep -Fx "verified_platform_audit=ca77df1c358f2a2968979aabaa5174d860adf0b5f2c0261674f265e42f8498bf steps=29 passed=29 pinned_seals=14/14 commit=bcbe8a372573 wheel_sha256=2ea646c7c7a7fd97b1c52af7d15eca17076049e5ffbe9a97710c54c7bb48ad4d numpy_source=find-links isolated=true" "$RUNNER_TEMP/platform-release-evidence/verify-second.txt"
+          ai-journey-platform demo --output "$RUNNER_TEMP/platform-release-evidence/demo" --root "$GITHUB_WORKSPACE" > "$RUNNER_TEMP/platform-release-evidence/demo.txt"
+          cat "$RUNNER_TEMP/platform-release-evidence/demo.txt"
+          grep -Fx "demo fault: signal=SIGKILL after_acknowledged=16 server_lifetimes=2" "$RUNNER_TEMP/platform-release-evidence/demo.txt"
+          grep -Fx "demo worker: work_items=20 final_items=20 omitted=0 duplicated_committed=0 killed_exit_code=-9" "$RUNNER_TEMP/platform-release-evidence/demo.txt"
+          grep -Fx "demo metrics: families=28 series=45 samples=171 recording_rules=3 alerting_rules=11 firing_alerts=0" "$RUNNER_TEMP/platform-release-evidence/demo.txt"
+          grep -Fx "demo dashboard: panels=7 targets=12" "$RUNNER_TEMP/platform-release-evidence/demo.txt"
+          grep -Fx "demo verified: serving=true worker=true metrics=true traces=true dashboard=true" "$RUNNER_TEMP/platform-release-evidence/demo.txt"
+          grep -Fx "demo boundary: one CPU host and 127.0.0.1 only. No Prometheus server, OpenTelemetry collector or Grafana read these files." "$RUNNER_TEMP/platform-release-evidence/demo.txt"
+          grep -E "^demo radix-serve: radix_serve_measurement=[0-9a-f]{64} devices=cpu skipped=none timed_passes=72 checked_passes=96 checked_sequences=384 mismatched_sequences=0 scope=local_engine_this_host " "$RUNNER_TEMP/platform-release-evidence/demo.txt"
+          grep -E "^platform_demo passed=true seconds=[0-9]+(\.[0-9]+)?$" "$RUNNER_TEMP/platform-release-evidence/demo.txt"
+      - name: Retain the gates, the verified audits, the demo, the test results and the package
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: platform-release-contracts-evidence
+          path: |
+            ${{ runner.temp }}/platform-release-evidence/
+            ${{ runner.temp }}/platform-release-dist/
+          if-no-files-found: warn
+  retro-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository with the full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install Day 90 retrospective ledger contract tools and NumPy, without torch
+        run: |
+          python -m pip install "numpy>=1.24,<2"
+          python -m pip install -e . --no-deps
+          python -m pip install ruff==0.6.9 pytest==9.0.2 build==1.2.2.post1
+      - name: Check the ledger, its git reader, its rows and its verifier on the full history with no skip
+        run: |
+          ruff check src/ai_journey/retro_*.py tests/test_retro_*.py
+          ruff format --check src/ai_journey/retro_*.py tests/test_retro_*.py
+          python -m compileall -q src/ai_journey/retro_*.py tests/test_retro_*.py
+          python -c 'import importlib.util; found = [name for name in ("torch", "matplotlib", "triton") if importlib.util.find_spec(name) is not None]; assert not found, found'
+          test "$(git rev-parse --is-shallow-repository)" = false
+          mkdir -p "$RUNNER_TEMP/retro-evidence"
+          python -m pytest -q -rs --junitxml="$RUNNER_TEMP/retro-evidence/pytest.xml" tests/test_retro_*.py
+          python -c 'import sys, xml.etree.ElementTree as tree; suite = tree.parse(sys.argv[1]).getroot()[0]; assert suite.get("skipped") == "0", suite.attrib' "$RUNNER_TEMP/retro-evidence/pytest.xml"
+      - name: Build and install isolated Day 90 retrospective ledger wheel
+        run: |
+          python -m build --wheel --outdir "$RUNNER_TEMP/retro-dist"
+          python -m pip install --no-deps --target "$RUNNER_TEMP/retro-installed" "$RUNNER_TEMP"/retro-dist/*.whl
+      - name: Build and verify the ledger of the pinned config with the installed command
+        working-directory: ${{ runner.temp }}
+        env:
+          PYTHONPATH: ${{ runner.temp }}/retro-installed
+        run: |
+          export PATH="$RUNNER_TEMP/retro-installed/bin:$PATH"
+          python -c 'import ai_journey, os; assert ai_journey.__file__.startswith(os.environ["RUNNER_TEMP"] + "/retro-installed/")'
+          ai-journey-retro ledger --config "$GITHUB_WORKSPACE/config/day-90-retrospective.json" --output "$RUNNER_TEMP/retro-evidence/retro-ledger.json" > "$RUNNER_TEMP/retro-evidence/ledger.txt"
+          cat "$RUNNER_TEMP/retro-evidence/ledger.txt"
+          grep -Fx "retro commit sha=09ad4e7de876 tree=e86f81160c7e date=2026-12-06 day=93" "$RUNNER_TEMP/retro-evidence/ledger.txt"
+          grep -Fx "retro history commits=2388 non_merge_commits=2214 merge_commits=174" "$RUNNER_TEMP/retro-evidence/ledger.txt"
+          grep -Fx "retro rows both=41 progress_only=21 daily_map_only=10 neither=19" "$RUNNER_TEMP/retro-evidence/ledger.txt"
+          grep -Fx "retro pulls days=71-89 with_branch_pr=17 reached_main_late=13 most_days_behind=8" "$RUNNER_TEMP/retro-evidence/ledger.txt"
+          grep -Fx "retro boundary personal_reflection=false working_tree_read_besides_config=false" "$RUNNER_TEMP/retro-evidence/ledger.txt"
+          grep -Fx "retro_ledger=351f9c988b236763a32c77e38997f1355cd74234c927c3a0ed8f7bf850f7bf82" "$RUNNER_TEMP/retro-evidence/ledger.txt"
+          ai-journey-retro verify --report "$RUNNER_TEMP/retro-evidence/retro-ledger.json" --config "$GITHUB_WORKSPACE/config/day-90-retrospective.json" > "$RUNNER_TEMP/retro-evidence/verify.txt"
+          tail -n 1 "$RUNNER_TEMP/retro-evidence/verify.txt"
+          grep -Fx "retro_verified=351f9c988b236763a32c77e38997f1355cd74234c927c3a0ed8f7bf850f7bf82" "$RUNNER_TEMP/retro-evidence/verify.txt"
+          head -n -1 "$RUNNER_TEMP/retro-evidence/ledger.txt" > "$RUNNER_TEMP/retro-evidence/ledger-facts.txt"
+          head -n -1 "$RUNNER_TEMP/retro-evidence/verify.txt" > "$RUNNER_TEMP/retro-evidence/verify-facts.txt"
+          cmp "$RUNNER_TEMP/retro-evidence/ledger-facts.txt" "$RUNNER_TEMP/retro-evidence/verify-facts.txt"
+      - name: Check that the installed ledger stops on a clone of depth 1 and writes nothing
+        working-directory: ${{ runner.temp }}
+        env:
+          PYTHONPATH: ${{ runner.temp }}/retro-installed
+        run: |
+          export PATH="$RUNNER_TEMP/retro-installed/bin:$PATH"
+          git init -q "$RUNNER_TEMP/retro-shallow"
+          git -C "$RUNNER_TEMP/retro-shallow" fetch -q --depth 1 "file://$GITHUB_WORKSPACE" HEAD
+          git -C "$RUNNER_TEMP/retro-shallow" checkout -q FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/retro-shallow" rev-parse --is-shallow-repository)" = true
+          status=0
+          ai-journey-retro ledger --config "$RUNNER_TEMP/retro-shallow/config/day-90-retrospective.json" --output "$RUNNER_TEMP/retro-evidence/shallow-ledger.json" 2> "$RUNNER_TEMP/retro-evidence/shallow-unavailable.txt" || status=$?
+          cat "$RUNNER_TEMP/retro-evidence/shallow-unavailable.txt"
+          test "$status" -eq 3
+          grep -Fx "retro ledger unavailable: the pinned commit 09ad4e7d is not in this clone. A shallow clone lacks it: fetch the full history first, for example with fetch-depth: 0 in actions/checkout or git fetch --unshallow" "$RUNNER_TEMP/retro-evidence/shallow-unavailable.txt"
+          test ! -e "$RUNNER_TEMP/retro-evidence/shallow-ledger.json"
+      - name: Retain the ledger, the verified ledger, the refused shallow run, the test results and the package
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: retro-contracts-evidence
+          path: |
+            ${{ runner.temp }}/retro-evidence/
+            ${{ runner.temp }}/retro-dist/
+          if-no-files-found: warn
