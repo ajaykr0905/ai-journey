@@ -133,6 +133,34 @@ def test_the_closed_loop_facts_match_the_report():
     assert "not a percentile of the differences" in text
 
 
+SWEEP_HEADER = "| Load | Most in system | 1 | 2 | 4 | 8 | 16 | 32 |"
+
+
+def test_the_connection_table_matches_the_report():
+    expected = [
+        [row["load"], str(row["max_in_system"])]
+        + [str(item["hidden_ns"]) for item in row["connections"]]
+        for row in REPORT["loads"]
+    ]
+
+    assert table(SWEEP_HEADER) == expected
+
+
+def test_the_connection_facts_match_the_report():
+    text = flat(guide())
+    rows = {row["load"]: row for row in REPORT["loads"]}
+    last = rows["1.1"]["connections"][-1]
+    low = {item["connections"]: item for item in rows["0.5"]["connections"]}
+
+    assert low[8]["hidden_ns"] == 0 < low[4]["hidden_ns"]
+    assert "At the load 0.5, 8 connections hide nothing." in text
+    assert last["connections"] == 32 and last["hidden_ns"] > 0
+    assert (
+        f"At the load 1.1, 32 connections still hide {last['hidden_ns']} ns at p99."
+        in text
+    )
+
+
 def test_the_commands_parse_and_name_real_files():
     text = guide()
     block = text.split("```bash\n", 1)[1].split("```", 1)[0]

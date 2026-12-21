@@ -152,6 +152,31 @@ Read the table with these facts:
 - At the load 0.95, the tool records a p99 of 1746167 ns. The p99 from
   the intended send time is 15913581 ns, more than nine times as large.
 
+## More connections
+
+A sender with more connections can have more requests in flight. It
+sends a request when any connection is free. The server still finishes
+each request at the same time, so the corrected latency does not change.
+The sender records more of the wait, and it hides less. With `c`
+connections, a request leaves at its intended time or at the response of
+the request `c` places before. The verifier uses this formula.
+
+The table gives the hidden p99 time in nanoseconds for each connection
+count. `Most in system` is from the first table:
+
+| Load | Most in system | 1 | 2 | 4 | 8 | 16 | 32 |
+|---|---|---|---|---|---|---|---|
+| 0.5 | 5 | 2211957 | 938457 | 19749 | 0 | 0 | 0 |
+| 0.8 | 12 | 9429292 | 7989084 | 6003625 | 2111709 | 0 | 0 |
+| 0.95 | 20 | 14167414 | 12727206 | 10156497 | 6759790 | 596916 | 0 |
+| 1.1 | 38 | 32586286 | 31146078 | 28575369 | 25118495 | 17667953 | 2484084 |
+
+- At the load 0.5, 8 connections hide nothing. When the connections are
+  at least the most requests in the system, no send is late.
+- At the load 1.1, 32 connections still hide 2484084 ns at p99. Above
+  full load, the queue grows during the whole run. Thus the number of
+  connections that hides nothing grows with the length of the run.
+
 ## What this changes for a load test
 
 A closed-loop load test reports the service time. When the real arrivals
@@ -171,6 +196,9 @@ serve`:
 5. Measure each latency from the intended send time of the request, not
    from the time that the tool sent it. A tool that waits for each
    response hides the wait also when it follows a fixed rate.
+6. When the tool has a fixed number of connections, give that number
+   beside the result. Fewer connections than requests in the system hide
+   part of the wait.
 
 A batching server does not serve one request at a time. This model thus
 does not predict the latency of vLLM. It shows only how a closed loop
