@@ -89,7 +89,10 @@ def test_the_section_follows_the_day_90_section_and_ends_before_project_1():
     assert text.index(PREVIOUS) < text.index(HEADING)
     assert text.index(HEADING) < text.index("\n## Project 1 release status\n")
     following = text.split(HEADING, 1)[1].split("\n## ", 1)[1]
-    assert following.startswith("Project 1 release status\n")
+    # The open-loop arrivals section comes right after this section.
+    assert following.startswith(
+        "Serve open-loop arrivals with the recorded service times\n"
+    )
 
 
 def test_each_readme_command_is_a_guide_command_of_the_installed_script():

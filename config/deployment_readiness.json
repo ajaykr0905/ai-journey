@@ -2277,7 +2277,8 @@
     "tests/test_arrivals_guide.py",
     "tests/test_arrivals_package.py",
     "tests/test_arrivals_ci_contract.py",
-    "tests/test_arrivals_readiness.py"
+    "tests/test_arrivals_readiness.py",
+    "tests/test_arrivals_delivery.py"
   ],
   "required_directories": [
     "days",

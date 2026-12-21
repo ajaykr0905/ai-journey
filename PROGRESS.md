@@ -1,6 +1,6 @@
 # Progress and Evidence
 
-Last updated: 2026-12-10
+Last updated: 2026-12-21
 
 This file separates repository-verifiable work from activities that require the
 learner's own completion evidence.
@@ -131,3 +131,14 @@ needs 368 samples per side. A sealed report, an independent verifier, an
 installed command and a CI gate are present. The real Day 87 load test with
 at least 368 requests at each concurrency is pending. See
 [the latency tails guide](docs/latency-tails-lab.md).
+
+## Engineering milestone: open-loop arrivals, 21 December 2026
+
+The open-loop arrivals lab serves seeded open-loop arrivals with the
+recorded service times of the Day 87 serve-load run, in a one-server
+queue model. It makes no new measurement. At the load 0.8, the p99 sojourn
+time is more than six times the p99 service time that a closed loop sees.
+At the load 0.95, 400 requests do not reach the steady state. A sealed
+report, an independent verifier, an installed command and a CI gate are
+present. A real load test with a request rate is pending. See
+[the open-loop arrivals guide](docs/open-loop-arrivals-lab.md).
