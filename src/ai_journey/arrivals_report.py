@@ -132,7 +132,10 @@ def sealed_report(config: ArrivalsConfig, payload: bytes) -> dict[str, object]:
 
 
 def summary_lines(report: dict[str, object]) -> list[str]:
-    """One line for each load, one closed-loop line for each load, then the seal."""
+    """For each load, one open-loop, one closed-loop and one sweep line.
+
+    The seal line comes last.
+    """
 
     lines = []
     for row in report["loads"]:
@@ -152,6 +155,15 @@ def summary_lines(report: dict[str, object]) -> list[str]:
             f"max_send_lag_ns={closed['max_send_lag_ns']} p{tail['percentile']} "
             f"recorded_ns={tail['recorded_ns']} corrected_ns={tail['corrected_ns']} "
             f"hidden_ns={tail['hidden_ns']}"
+        )
+    for row in report["loads"]:
+        sweep = row["connections"]
+        hidden = ",".join(
+            f"{item['connections']}:{item['hidden_ns']}" for item in sweep
+        )
+        lines.append(
+            f"connections load={row['load']} p{sweep[0]['percentile']} "
+            f"hidden_ns={hidden}"
         )
     steady = sum(row["steady_state"] for row in report["loads"])
     lines.append(

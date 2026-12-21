@@ -82,7 +82,7 @@ def test_the_busy_fraction_is_near_the_offered_load():
 def test_the_summary_lines():
     lines = summary_lines(report())
 
-    assert len(lines) == 9
+    assert len(lines) == 13
     assert lines[1] == (
         "arrivals load=0.8 waited=328 max_in_system=12 mean_wait_ns=2376226.8 "
         "pk_mean_wait_ns=2333160.4 p99 service_ns=1746167 sojourn_ns=11175459"
@@ -91,6 +91,10 @@ def test_the_summary_lines():
         "closed_loop load=0.95 delayed_sends=374 sent_by_schedule_end=388 "
         "max_send_lag_ns=17029040 p99 recorded_ns=1746167 corrected_ns=15913581 "
         "hidden_ns=14167414"
+    )
+    assert lines[11] == (
+        "connections load=1.1 p99 hidden_ns=1:32586286,2:31146078,4:28575369,"
+        "8:25118495,16:17667953,32:2484084"
     )
     assert lines[-1] == (
         f"arrivals={PINNED_SHA256} loads=4 requests=400 steady_loads=3 "

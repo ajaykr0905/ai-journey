@@ -34,7 +34,7 @@ def test_report_prints_each_load_and_writes_a_verified_file(capsys, tmp_path):
     )
 
     assert code == EXIT_OK
-    assert len(out) == 9
+    assert len(out) == 13
     assert out[-1].startswith(f"arrivals={PINNED_SHA256} ")
     code, out, _ = run(
         capsys, "verify", "--config", str(CONFIG), "--report", str(output)
