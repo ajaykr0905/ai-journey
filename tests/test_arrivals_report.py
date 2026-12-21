@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from ai_journey.arrivals_closed import CLOSED_RULE
 from ai_journey.arrivals_config import load_config
 from ai_journey.arrivals_report import (
     EVIDENCE_BOUNDARY,
@@ -15,7 +16,7 @@ from ai_journey.memory_access_report import report_digest
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = load_config(ROOT / "config/arrivals.json")
 SOURCE = (ROOT / CONFIG.source_path).read_bytes()
-PINNED_SHA256 = "5a21b0753dc6b696be01e0cae20d85a438b4099f2b83760425a3a4b9acc1ffa1"
+PINNED_SHA256 = "15565fa4193d0920b799c2bad460c6e4a70d9e299cfdd4e7960df25f707a7c5c"
 
 
 def report():
@@ -90,3 +91,28 @@ def test_the_summary_lines():
         f"arrivals={PINNED_SHA256} loads=4 requests=400 steady_loads=3 "
         "new_measurement=false"
     )
+
+
+def test_the_closed_loop_tool_records_the_service_time_and_hides_the_wait():
+    report = build_report(CONFIG, SOURCE)
+
+    for row in report["loads"]:
+        closed = row["closed_loop"]
+        assert closed["delayed_sends"] == row["waited"]
+        for open_item, closed_item in zip(row["percentiles"], closed["percentiles"]):
+            assert closed_item["recorded_ns"] == open_item["service_ns"]
+            assert closed_item["corrected_ns"] == open_item["sojourn_ns"]
+    tails = [row["closed_loop"]["percentiles"][-1] for row in report["loads"]]
+    assert [item["hidden_ns"] for item in tails] == [
+        2211957,
+        9429292,
+        14167414,
+        32586286,
+    ]
+    assert [row["closed_loop"]["sent_by_schedule_end"] for row in report["loads"]] == [
+        400,
+        397,
+        388,
+        369,
+    ]
+    assert report["rules"]["closed_loop"] == CLOSED_RULE

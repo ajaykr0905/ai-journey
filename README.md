@@ -2924,7 +2924,7 @@ ai-journey-arrivals verify --config config/arrivals.json \
 ```
 
 The report seal is
-`5a21b0753dc6b696be01e0cae20d85a438b4099f2b83760425a3a4b9acc1ffa1`.
+`15565fa4193d0920b799c2bad460c6e4a70d9e299cfdd4e7960df25f707a7c5c`.
 
 - The mean service time is 993620.9 ns.
 - At the load 0.8, the p99 sojourn time is 11175459 ns. The p99 service

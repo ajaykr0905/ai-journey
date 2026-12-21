@@ -14,6 +14,7 @@ from fractions import Fraction
 from hashlib import sha256
 from math import ceil
 
+from .arrivals_closed import CLOSED_RULE
 from .arrivals_config import ArrivalsConfig, parse_config
 from .arrivals_draws import DRAW_RULE, ArrivalsError
 from .arrivals_load import LOAD_RULE
@@ -114,6 +115,26 @@ def _row(config: ArrivalsConfig, load: str, services: list[int]) -> dict[str, ob
             }
             for item in config.percentiles
         ],
+        # A sender that waits for each response sends at the queue start, so
+        # its send lag is the queue wait. It records the service time only.
+        "closed_loop": {
+            "delayed_sends": sum(1 for wait in waits if wait),
+            "max_send_lag_ns": max(waits),
+            "sent_by_schedule_end": sum(
+                1
+                for arrival, wait in zip(arrivals, waits)
+                if arrival + wait <= arrivals[-1]
+            ),
+            "percentiles": [
+                {
+                    "percentile": item,
+                    "recorded_ns": _rank(services, item),
+                    "corrected_ns": _rank(sojourns, item),
+                    "hidden_ns": _rank(sojourns, item) - _rank(services, item),
+                }
+                for item in config.percentiles
+            ],
+        },
     }
 
 
@@ -157,6 +178,7 @@ def verify_report(
             "load": LOAD_RULE,
             "service": SERVICE_RULE,
             "percentile": NEAREST_RANK_RULE,
+            "closed_loop": CLOSED_RULE,
         },
         "loads": [_row(declared, load, services) for load in declared.loads],
     }

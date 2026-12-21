@@ -8,7 +8,9 @@ them in the one-server queue with the recorded service times, and gives:
   sojourn time, with a mark on each percentile that is only the maximum,
 - the simulated mean wait beside the M/G/1 mean wait, when ``rho < 1``,
 - the count of requests that waited, the most requests in the system and
-  the busy fraction of the server over the run.
+  the busy fraction of the server over the run,
+- a closed-loop sender on the same schedule: its late sends, the latency
+  that it records from each send and the latency from the intended send.
 
 A closed-loop test at concurrency 1 sees the service time only. The
 sojourn time is what an open-loop client sees. The report makes no new
@@ -19,6 +21,7 @@ from __future__ import annotations
 
 from fractions import Fraction
 
+from .arrivals_closed import CLOSED_RULE, closed_loop_block, run_closed_loop
 from .arrivals_config import ArrivalsConfig
 from .arrivals_draws import DRAW_RULE, arrival_times
 from .arrivals_load import LOAD_RULE, mean, pk_mean_wait, probability_for_load
@@ -87,6 +90,9 @@ def load_row(
         "max_in_system": max(run.in_system) + 1,
         "busy_fraction": decimal_text(Fraction(run.busy_ns, run.span_ns), 6),
         "percentiles": percentiles,
+        "closed_loop": closed_loop_block(
+            run_closed_loop(arrivals, services), config.percentiles
+        ),
     }
     return row, run
 
@@ -107,6 +113,7 @@ def build_report(config: ArrivalsConfig, payload: bytes) -> dict[str, object]:
             "load": LOAD_RULE,
             "service": SERVICE_RULE,
             "percentile": NEAREST_RANK_RULE,
+            "closed_loop": CLOSED_RULE,
         },
         "loads": [load_row(config, load, services)[0] for load in config.loads],
     }

@@ -3281,10 +3281,10 @@ jobs:
           ai-journey-arrivals report --config "$GITHUB_WORKSPACE/config/arrivals.json" --output "$RUNNER_TEMP/arrivals-evidence/arrivals.json" > "$RUNNER_TEMP/arrivals-evidence/report.txt"
           cat "$RUNNER_TEMP/arrivals-evidence/report.txt"
           grep -Fx "arrivals load=0.8 waited=328 max_in_system=12 mean_wait_ns=2376226.8 pk_mean_wait_ns=2333160.4 p99 service_ns=1746167 sojourn_ns=11175459" "$RUNNER_TEMP/arrivals-evidence/report.txt"
-          grep -Fx "arrivals=5a21b0753dc6b696be01e0cae20d85a438b4099f2b83760425a3a4b9acc1ffa1 loads=4 requests=400 steady_loads=3 new_measurement=false" "$RUNNER_TEMP/arrivals-evidence/report.txt"
+          grep -Fx "arrivals=15565fa4193d0920b799c2bad460c6e4a70d9e299cfdd4e7960df25f707a7c5c loads=4 requests=400 steady_loads=3 new_measurement=false" "$RUNNER_TEMP/arrivals-evidence/report.txt"
           ai-journey-arrivals verify --config "$GITHUB_WORKSPACE/config/arrivals.json" --report "$RUNNER_TEMP/arrivals-evidence/arrivals.json" > "$RUNNER_TEMP/arrivals-evidence/verify.txt"
           cat "$RUNNER_TEMP/arrivals-evidence/verify.txt"
-          grep -Fx "verified_arrivals=5a21b0753dc6b696be01e0cae20d85a438b4099f2b83760425a3a4b9acc1ffa1 loads=4 requests=400 steady_loads=3" "$RUNNER_TEMP/arrivals-evidence/verify.txt"
+          grep -Fx "verified_arrivals=15565fa4193d0920b799c2bad460c6e4a70d9e299cfdd4e7960df25f707a7c5c loads=4 requests=400 steady_loads=3" "$RUNNER_TEMP/arrivals-evidence/verify.txt"
       - name: Retain the report, the verify line, the test results and the package
         if: always()
         uses: actions/upload-artifact@v4
