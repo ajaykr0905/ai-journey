@@ -50,6 +50,11 @@ def test_the_verifier_accepts_the_built_report():
         lambda r: r["loads"][1]["connections"].pop(),
         lambda r: r["loads"][0]["connections"][1].update(connections=3),
         lambda r: r["rules"].update(connections="each connection sends on time"),
+        lambda r: r["fixed_concurrency"][5].update(requests_per_s="32206.720"),
+        lambda r: r["fixed_concurrency"][3].update(latency_ns=1746167),
+        lambda r: r["fixed_concurrency"][0].update(mean_latency_ns="0.0"),
+        lambda r: r.pop("fixed_concurrency"),
+        lambda r: r["rules"].update(fixed_concurrency="one request at a time"),
     ],
 )
 def test_a_changed_report_is_refused_even_with_a_new_seal(change):
