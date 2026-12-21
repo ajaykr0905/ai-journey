@@ -47,6 +47,11 @@ FIGURES = (
         "of 1746167 ns. The p99 from the intended send time is 15913581 ns.",
         "| 0.95 | 374 | 388 | 17029040 | 1746167 | 15913581 | 14167414 |",
     ),
+    (
+        "With 32 connections, the sender still hides 2484084 ns of the p99 at the "
+        "load 1.1.",
+        "| 1.1 | 38 | 32586286 | 31146078 | 28575369 | 25118495 | 17667953 | 2484084 |",
+    ),
 )
 
 
@@ -132,5 +137,6 @@ def test_the_progress_milestone_keeps_the_real_load_test_pending():
         "](docs/open-loop-arrivals-lab.md)",
         "A closed-loop sender on the same schedule records the service time only.",
         "This is coordinated omission.",
+        "More connections hide less of the wait.",
     ):
         assert words in milestone, words

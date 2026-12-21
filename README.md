@@ -2937,6 +2937,8 @@ The report seal is
 - At the load 1.1, 399 of 400 requests wait.
 - At the load 0.95, a closed-loop sender on the same schedule records a
   p99 of 1746167 ns. The p99 from the intended send time is 15913581 ns.
+- With 32 connections, the sender still hides 2484084 ns of the p99 at
+  the load 1.1.
 
 The commands exit 0 on success, and `verify` exits 1 for a report that
 fails verification. They exit 2 for bad input or a file that the command
