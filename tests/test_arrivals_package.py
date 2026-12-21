@@ -79,7 +79,7 @@ def test_console_script_builds_and_verifies_the_pinned_report_without_torch(
 
     assert built.returncode == arrivals_cli.EXIT_OK, built.stderr
     lines = built.stdout.splitlines()
-    assert len(lines) == 5
+    assert len(lines) == 9
     assert lines[-1] == (
         f"arrivals={PINNED_SHA256} loads=4 requests=400 steady_loads=3 "
         "new_measurement=false"
