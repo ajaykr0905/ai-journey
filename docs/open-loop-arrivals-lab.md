@@ -39,9 +39,11 @@ The parser uses the program name `ai-journey-arrivals`. An install of the
 package adds a console script of that name, and it runs the same commands.
 From a source checkout, the commands run the module.
 
-- `report` builds the sealed report. It prints one line for each load and
-  the seal. With `--output`, it checks the report with the verifier and
-  then writes the file. A refused output prints no line.
+- `report` builds the sealed report. It prints three lines for each load,
+  one fixed-concurrency line and the seal. The three lines of a load are
+  the open-loop line, the closed-loop line and the connection sweep. With
+  `--output`, it checks the report with the verifier and then writes the
+  file. A refused output prints no line.
 - `verify` checks a report file against the config and the source report.
   It rebuilds each number with code of its own and compares the canonical
   bytes. A report file that is not canonical JSON fails.

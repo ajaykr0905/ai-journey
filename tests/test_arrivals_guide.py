@@ -6,7 +6,7 @@ from pathlib import Path
 
 from ai_journey import arrivals_cli
 from ai_journey.arrivals_config import load_config
-from ai_journey.arrivals_report import EVIDENCE_BOUNDARY, sealed_report
+from ai_journey.arrivals_report import EVIDENCE_BOUNDARY, sealed_report, summary_lines
 
 ROOT = Path(__file__).resolve().parents[1]
 GUIDE = ROOT / "docs/open-loop-arrivals-lab.md"
@@ -189,6 +189,19 @@ def test_the_fixed_concurrency_facts_match_the_report():
         in text
     )
     assert "Little's law" in text
+
+
+def test_the_guide_states_the_lines_that_report_prints():
+    lines = summary_lines(REPORT)
+    kinds = [line.split()[0] for line in lines]
+
+    assert len(lines) == 3 * len(REPORT["loads"]) + 2
+    assert kinds.count("fixed_concurrency") == 1
+    assert kinds[-1].startswith("arrivals=")
+    assert (
+        "It prints three lines for each load, one fixed-concurrency line and "
+        "the seal." in flat(guide())
+    )
 
 
 def test_the_commands_parse_and_name_real_files():
