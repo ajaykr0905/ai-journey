@@ -38,6 +38,13 @@ def test_the_verifier_accepts_the_built_report():
         lambda r: r["evidence_boundary"].update(server_ran=True),
         lambda r: r["rules"].update(queue="last in first out"),
         lambda r: r.update(kind="other"),
+        lambda r: r["loads"][2]["closed_loop"]["percentiles"][2].update(
+            recorded_ns=15913581, hidden_ns=0
+        ),
+        lambda r: r["loads"][3]["closed_loop"].update(sent_by_schedule_end=400),
+        lambda r: r["loads"][1]["closed_loop"].update(max_send_lag_ns=0),
+        lambda r: r["loads"][0].pop("closed_loop"),
+        lambda r: r["rules"].update(closed_loop="send on time"),
     ],
 )
 def test_a_changed_report_is_refused_even_with_a_new_seal(change):
