@@ -87,3 +87,36 @@ def test_a_closed_loop_block_on_time_hides_nothing() -> None:
     assert block["delayed_sends"] == 0
     assert block["max_send_lag_ns"] == 0
     assert {item["hidden_ns"] for item in block["percentiles"]} == {0}
+
+
+def test_a_second_connection_sends_before_the_first_response_arrives() -> None:
+    run = run_closed_loop((0, 10, 20, 100), (25, 5, 5, 5), connections=2)
+
+    assert run.sends == (0, 10, 25, 100)
+    assert run.finishes == (25, 30, 35, 105)
+    assert run.recorded == (25, 20, 10, 5)
+    assert run.lags == (0, 0, 5, 0)
+
+
+def test_more_connections_record_more_of_the_wait_but_finish_at_the_same_times() -> (
+    None
+):
+    intended = (0, 3, 4, 9, 30, 31, 32, 60)
+    services = (7, 2, 9, 1, 4, 4, 4, 2)
+    queue = run_queue(intended, services)
+    previous = None
+    for connections in range(1, 10):
+        run = run_closed_loop(intended, services, connections=connections)
+        assert run.finishes == queue.finishes
+        assert run.corrected == queue.sojourns
+        if previous is not None:
+            assert all(a >= b for a, b in zip(run.recorded, previous.recorded))
+        previous = run
+    assert previous.sends == intended
+    assert previous.recorded == queue.sojourns
+
+
+def test_the_connection_count_is_an_integer_of_at_least_one() -> None:
+    for bad in (0, -1, True, 1.0, "2"):
+        with pytest.raises(ArrivalsError, match="connections"):
+            run_closed_loop((0, 1), (1, 1), connections=bad)

@@ -14,6 +14,7 @@ sojourn time of :func:`ai_journey.arrivals_queue.run_queue`.
 
 from __future__ import annotations
 
+import heapq
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -82,8 +83,14 @@ def _times(values: object, label: str) -> tuple[int, ...]:
     return found
 
 
-def run_closed_loop(intended: Sequence[int], services: Sequence[int]) -> ClosedRun:
-    """Send each request at its intended time or at the previous response."""
+def run_closed_loop(
+    intended: Sequence[int], services: Sequence[int], *, connections: int = 1
+) -> ClosedRun:
+    """Send each request at its intended time or when a connection is free.
+
+    A connection is free again when its response arrives. The one server
+    serves the requests in the order that they were sent.
+    """
 
     intended = _times(intended, "intended send times")
     services = _times(services, "services")
@@ -93,13 +100,17 @@ def run_closed_loop(intended: Sequence[int], services: Sequence[int]) -> ClosedR
         raise ArrivalsError("intended send times must not decrease")
     if any(service == 0 for service in services):
         raise ArrivalsError("each service time must be at least 1 ns")
+    if type(connections) is not int or connections < 1:
+        raise ArrivalsError("connections must be an integer >= 1")
+    free = [intended[0]] * connections
     sends, finishes = [], []
-    response = None
+    server = intended[0]
     for when, service in zip(intended, services):
-        send = when if response is None else max(when, response)
-        response = send + service
+        send = max(when, heapq.heappop(free))
+        server = max(send, server) + service
+        heapq.heappush(free, server)
         sends.append(send)
-        finishes.append(response)
+        finishes.append(server)
     return ClosedRun(intended, services, tuple(sends), tuple(finishes))
 
 
