@@ -1,0 +1,61 @@
+from __future__ import annotations
+
+import pytest
+
+from ai_journey.arrivals_closed import CLOSED_RULE, run_closed_loop
+from ai_journey.arrivals_draws import ArrivalsError
+from ai_journey.arrivals_queue import run_queue
+
+
+def test_a_sender_that_waits_for_each_response_starts_late_after_a_slow_one() -> None:
+    run = run_closed_loop((0, 10, 20, 100), (25, 5, 5, 5))
+
+    assert run.sends == (0, 25, 30, 100)
+    assert run.finishes == (25, 30, 35, 105)
+    assert run.lags == (0, 15, 10, 0)
+    assert run.delayed_sends == 2
+    assert run.max_lag_ns == 15
+
+
+def test_the_recorded_latency_is_the_service_time_only() -> None:
+    run = run_closed_loop((0, 10, 20, 100), (25, 5, 5, 5))
+
+    assert run.recorded == (25, 5, 5, 5)
+    assert run.recorded == run.services
+
+
+def test_the_corrected_latency_is_the_open_loop_sojourn() -> None:
+    intended = (0, 3, 4, 9, 30, 31, 32, 60)
+    services = (7, 2, 9, 1, 4, 4, 4, 2)
+    run = run_closed_loop(intended, services)
+
+    assert run.corrected == (7, 6, 14, 10, 4, 7, 10, 2)
+    assert run.corrected == run_queue(intended, services).sojourns
+    assert all(
+        corrected == recorded + lag
+        for corrected, recorded, lag in zip(run.corrected, run.recorded, run.lags)
+    )
+
+
+def test_a_sender_behind_the_schedule_sends_less_before_the_schedule_ends() -> None:
+    run = run_closed_loop((0, 1, 2, 3), (10, 10, 10, 10))
+
+    assert run.sends == (0, 10, 20, 30)
+    assert run.sent_by_schedule_end == 1
+    assert run_closed_loop((0, 20, 40), (5, 5, 5)).sent_by_schedule_end == 3
+
+
+def test_closed_loop_inputs_follow_the_queue_rules() -> None:
+    with pytest.raises(ArrivalsError, match="one service time"):
+        run_closed_loop((0, 1), (1,))
+    with pytest.raises(ArrivalsError, match="must not decrease"):
+        run_closed_loop((5, 1), (1, 1))
+    with pytest.raises(ArrivalsError, match="at least 1 ns"):
+        run_closed_loop((0, 1), (1, 0))
+    with pytest.raises(ArrivalsError, match="integers >= 0"):
+        run_closed_loop((0, True), (1, 1))
+
+
+def test_the_closed_loop_rule_names_the_send_and_both_latencies() -> None:
+    for word in ("previous response", "send", "intended", "corrected", "recorded"):
+        assert word in CLOSED_RULE

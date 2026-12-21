@@ -1,0 +1,102 @@
+"""A closed-loop sender on the same schedule as the open-loop arrivals.
+
+A load test tool with one connection has an intended send time for each
+request. It cannot send a request before the previous response arrives,
+so a slow response makes the next sends late. When the tool measures each
+latency from its own late send, it records the service time only. That is
+coordinated omission: the tool and the server agree to leave out the
+time that the requests spent behind the slow one.
+
+This module models the sender side only. It does not call the queue
+model, so the test can compare the corrected latency with the open-loop
+sojourn time of :func:`ai_journey.arrivals_queue.run_queue`.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from .arrivals_draws import ArrivalsError
+
+CLOSED_RULE = (
+    "send = max(intended send time, time of the previous response); "
+    "recorded latency = response time - send; "
+    "corrected latency = response time - intended send time"
+)
+
+
+@dataclass(frozen=True)
+class ClosedRun:
+    """The per-request times of one closed-loop run, in nanoseconds."""
+
+    intended: tuple[int, ...]
+    services: tuple[int, ...]
+    sends: tuple[int, ...]
+    finishes: tuple[int, ...]
+
+    @property
+    def recorded(self) -> tuple[int, ...]:
+        """The latency that a tool which measures from its send records."""
+
+        return tuple(finish - send for send, finish in zip(self.sends, self.finishes))
+
+    @property
+    def corrected(self) -> tuple[int, ...]:
+        """The latency from the intended send time."""
+
+        return tuple(
+            finish - intended for intended, finish in zip(self.intended, self.finishes)
+        )
+
+    @property
+    def lags(self) -> tuple[int, ...]:
+        """How late each request left the sender."""
+
+        return tuple(
+            send - intended for intended, send in zip(self.intended, self.sends)
+        )
+
+    @property
+    def delayed_sends(self) -> int:
+        return sum(1 for lag in self.lags if lag > 0)
+
+    @property
+    def max_lag_ns(self) -> int:
+        return max(self.lags)
+
+    @property
+    def sent_by_schedule_end(self) -> int:
+        """The requests that left by the last intended send time."""
+
+        return sum(1 for send in self.sends if send <= self.intended[-1])
+
+
+def _times(values: object, label: str) -> tuple[int, ...]:
+    if not isinstance(values, Sequence) or isinstance(values, (str, bytes)):
+        raise ArrivalsError(f"{label} must be a sequence of integers")
+    found = tuple(values)
+    if not found or any(type(value) is not int or value < 0 for value in found):
+        raise ArrivalsError(f"{label} must be integers >= 0, at least one")
+    return found
+
+
+def run_closed_loop(intended: Sequence[int], services: Sequence[int]) -> ClosedRun:
+    """Send each request at its intended time or at the previous response."""
+
+    intended = _times(intended, "intended send times")
+    services = _times(services, "services")
+    if len(intended) != len(services):
+        raise ArrivalsError("each intended send needs one service time")
+    if list(intended) != sorted(intended):
+        raise ArrivalsError("intended send times must not decrease")
+    if any(service == 0 for service in services):
+        raise ArrivalsError("each service time must be at least 1 ns")
+    sends, finishes = [], []
+    response = None
+    for when, service in zip(intended, services):
+        send = when if response is None else max(when, response)
+        response = send + service
+        sends.append(send)
+        finishes.append(response)
+    return ClosedRun(intended, services, tuple(sends), tuple(finishes))
