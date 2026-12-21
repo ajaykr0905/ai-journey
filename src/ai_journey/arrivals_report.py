@@ -163,7 +163,7 @@ def sealed_report(config: ArrivalsConfig, payload: bytes) -> dict[str, object]:
 def summary_lines(report: dict[str, object]) -> list[str]:
     """For each load, one open-loop, one closed-loop and one sweep line.
 
-    The seal line comes last.
+    Then one fixed-concurrency line. The seal line comes last.
     """
 
     lines = []
@@ -194,6 +194,13 @@ def summary_lines(report: dict[str, object]) -> list[str]:
             f"connections load={row['load']} p{sweep[0]['percentile']} "
             f"hidden_ns={hidden}"
         )
+    fixed = report["fixed_concurrency"]
+    rates = {row["requests_per_s"] for row in fixed}
+    latency = ",".join(f"{row['connections']}:{row['latency_ns']}" for row in fixed)
+    lines.append(
+        f"fixed_concurrency requests_per_s={'/'.join(sorted(rates))} "
+        f"p{fixed[0]['percentile']} latency_ns={latency}"
+    )
     steady = sum(row["steady_state"] for row in report["loads"])
     lines.append(
         f"arrivals={report[DIGEST_FIELD]} loads={len(report['loads'])} "

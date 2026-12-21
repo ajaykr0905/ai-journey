@@ -88,7 +88,7 @@ def test_the_busy_fraction_is_near_the_offered_load():
 def test_the_summary_lines():
     lines = summary_lines(report())
 
-    assert len(lines) == 13
+    assert len(lines) == 14
     assert lines[1] == (
         "arrivals load=0.8 waited=328 max_in_system=12 mean_wait_ns=2376226.8 "
         "pk_mean_wait_ns=2333160.4 p99 service_ns=1746167 sojourn_ns=11175459"
@@ -101,6 +101,10 @@ def test_the_summary_lines():
     assert lines[11] == (
         "connections load=1.1 p99 hidden_ns=1:32586286,2:31146078,4:28575369,"
         "8:25118495,16:17667953,32:2484084"
+    )
+    assert lines[12] == (
+        "fixed_concurrency requests_per_s=1006.420 p99 latency_ns=1:1746167,"
+        "2:3186375,4:5757084,8:9213958,16:16664500,32:33031541"
     )
     assert lines[-1] == (
         f"arrivals={PINNED_SHA256} loads=4 requests=400 steady_loads=3 "
