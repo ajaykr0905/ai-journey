@@ -177,6 +177,35 @@ count. `Most in system` is from the first table:
   full load, the queue grows during the whole run. Thus the number of
   connections that hides nothing grows with the length of the run.
 
+## Fixed concurrency
+
+A fixed-concurrency test keeps the same number of requests in flight,
+with no send schedule. Each connection sends its next request when its
+response arrives. With one server, the server never waits for work. The
+report runs this test with the same service times and connection counts
+as the sweep above. The latencies are in nanoseconds:
+
+| Connections | Requests per second | Mean latency | p99 latency |
+|---|---|---|---|
+| 1 | 1006.420 | 993620.9 | 1746167 |
+| 2 | 1006.420 | 1985546.5 | 3186375 |
+| 4 | 1006.420 | 3963332.3 | 5757084 |
+| 8 | 1006.420 | 7876772.2 | 9213958 |
+| 16 | 1006.420 | 15583338.8 | 16664500 |
+| 32 | 1006.420 | 30544904.8 | 33031541 |
+
+- The throughput is 1006.420 requests per second at each count. More
+  connections do not make the server faster. They only add requests that
+  wait.
+- With 32 connections, the mean latency is 30544904.8 ns, near 32 times
+  the mean service time. Little's law gives this value: the mean latency
+  is the requests in flight divided by the throughput. The value is a
+  little lower, because the first requests have fewer requests in front
+  of them.
+- A fixed-concurrency test thus sets its own load, and the server is
+  always busy. Its latency shows the connection count, not the latency
+  at a request rate.
+
 ## What this changes for a load test
 
 A closed-loop load test reports the service time. When the real arrivals

@@ -161,6 +161,36 @@ def test_the_connection_facts_match_the_report():
     )
 
 
+FIXED_HEADER = "| Connections | Requests per second | Mean latency | p99 latency |"
+
+
+def test_the_fixed_concurrency_table_matches_the_report():
+    expected = [
+        [
+            str(row["connections"]),
+            row["requests_per_s"],
+            row["mean_latency_ns"],
+            str(row["latency_ns"]),
+        ]
+        for row in REPORT["fixed_concurrency"]
+    ]
+
+    assert table(FIXED_HEADER) == expected
+
+
+def test_the_fixed_concurrency_facts_match_the_report():
+    text = flat(guide())
+    rows = REPORT["fixed_concurrency"]
+    (rate,) = {row["requests_per_s"] for row in rows}
+
+    assert f"The throughput is {rate} requests per second at each count." in text
+    assert (
+        f"With 32 connections, the mean latency is {rows[-1]['mean_latency_ns']} ns"
+        in text
+    )
+    assert "Little's law" in text
+
+
 def test_the_commands_parse_and_name_real_files():
     text = guide()
     block = text.split("```bash\n", 1)[1].split("```", 1)[0]
