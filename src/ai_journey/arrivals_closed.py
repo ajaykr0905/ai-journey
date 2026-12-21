@@ -18,6 +18,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from .arrivals_draws import ArrivalsError
+from .latency_tails_quantiles import nearest_rank
 
 CLOSED_RULE = (
     "send = max(intended send time, time of the previous response); "
@@ -100,3 +101,30 @@ def run_closed_loop(intended: Sequence[int], services: Sequence[int]) -> ClosedR
         sends.append(send)
         finishes.append(response)
     return ClosedRun(intended, services, tuple(sends), tuple(finishes))
+
+
+def closed_loop_block(run: ClosedRun, percentiles: Sequence[str]) -> dict[str, object]:
+    """What the closed-loop tool records, and the time that it leaves out.
+
+    ``hidden_ns`` is the corrected percentile minus the recorded percentile.
+    It is a difference of two percentiles, not a percentile of differences.
+    """
+
+    rows = []
+    for item in percentiles:
+        recorded = nearest_rank(run.recorded, item)
+        corrected = nearest_rank(run.corrected, item)
+        rows.append(
+            {
+                "percentile": item,
+                "recorded_ns": recorded,
+                "corrected_ns": corrected,
+                "hidden_ns": corrected - recorded,
+            }
+        )
+    return {
+        "delayed_sends": run.delayed_sends,
+        "max_send_lag_ns": run.max_lag_ns,
+        "sent_by_schedule_end": run.sent_by_schedule_end,
+        "percentiles": rows,
+    }

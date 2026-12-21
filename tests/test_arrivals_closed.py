@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from ai_journey.arrivals_closed import CLOSED_RULE, run_closed_loop
+from ai_journey.arrivals_closed import CLOSED_RULE, closed_loop_block, run_closed_loop
 from ai_journey.arrivals_draws import ArrivalsError
 from ai_journey.arrivals_queue import run_queue
 
@@ -59,3 +59,31 @@ def test_closed_loop_inputs_follow_the_queue_rules() -> None:
 def test_the_closed_loop_rule_names_the_send_and_both_latencies() -> None:
     for word in ("previous response", "send", "intended", "corrected", "recorded"):
         assert word in CLOSED_RULE
+
+
+def test_the_closed_loop_block_gives_what_the_tool_records_and_what_it_hides() -> None:
+    run = run_closed_loop((0, 10, 20, 100), (25, 5, 5, 5))
+
+    assert closed_loop_block(run, ("50", "100")) == {
+        "delayed_sends": 2,
+        "max_send_lag_ns": 15,
+        "sent_by_schedule_end": 4,
+        "percentiles": [
+            {"percentile": "50", "recorded_ns": 5, "corrected_ns": 15, "hidden_ns": 10},
+            {
+                "percentile": "100",
+                "recorded_ns": 25,
+                "corrected_ns": 25,
+                "hidden_ns": 0,
+            },
+        ],
+    }
+
+
+def test_a_closed_loop_block_on_time_hides_nothing() -> None:
+    run = run_closed_loop((0, 20, 40), (5, 6, 7))
+    block = closed_loop_block(run, ("50", "99"))
+
+    assert block["delayed_sends"] == 0
+    assert block["max_send_lag_ns"] == 0
+    assert {item["hidden_ns"] for item in block["percentiles"]} == {0}
