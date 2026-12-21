@@ -10,7 +10,11 @@ them in the one-server queue with the recorded service times, and gives:
 - the count of requests that waited, the most requests in the system and
   the busy fraction of the server over the run,
 - a closed-loop sender on the same schedule: its late sends, the latency
-  that it records from each send and the latency from the intended send.
+  that it records from each send and the latency from the intended send,
+- a sweep of the closed-loop sender over 1 to 32 connections.
+
+Beside the loads, the report gives a fixed-concurrency test with the same
+connection counts and no send schedule.
 
 A closed-loop test at concurrency 1 sees the service time only. The
 sojourn time is what an open-loop client sees. The report makes no new
