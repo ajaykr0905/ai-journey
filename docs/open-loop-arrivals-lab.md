@@ -116,6 +116,42 @@ Read the tables with these facts:
 - At the load 1.1, the server cannot keep up. 399 of 400 requests wait,
   and the wait grows during the whole run.
 
+## A closed-loop sender on the same schedule
+
+A load test tool with one connection has an intended send time for each
+request. In this lab, that time is the arrival time of the open-loop run.
+The tool cannot send a request before the previous response arrives.
+After a slow response, the next sends are late. The tool measures each
+latency from its own late send, so it records the service time only.
+This is coordinated omission. The tool leaves out the time that the
+requests spent behind the slow one.
+
+The corrected latency starts at the intended send time. With one server
+and one connection, the corrected latency is the open-loop sojourn time.
+The verifier uses this fact and gets the closed-loop numbers from its own
+queue loop. The times are in nanoseconds:
+
+| Load | Delayed sends | Sent by schedule end | Largest send lag | p99 recorded | p99 corrected | p99 hidden |
+|---|---|---|---|---|---|---|
+| 0.5 | 194 | 400 | 4125833 | 1746167 | 3958124 | 2211957 |
+| 0.8 | 328 | 397 | 11035667 | 1746167 | 11175459 | 9429292 |
+| 0.95 | 374 | 388 | 17029040 | 1746167 | 15913581 | 14167414 |
+| 1.1 | 399 | 369 | 35269702 | 1746167 | 34332453 | 32586286 |
+
+Read the table with these facts:
+
+- `Delayed sends` counts the requests that left after their intended
+  send time. It is the same count as `Waited`.
+- `Sent by schedule end` counts the requests that left by the last
+  intended send time. At the load 1.1, only 369 of 400 requests left on
+  schedule. The tool sends less than the schedule asks for, and its
+  latency report does not show this.
+- `p99 hidden` is the p99 corrected latency minus the p99 recorded
+  latency. It is a difference of two percentiles, not a percentile of the
+  differences.
+- At the load 0.95, the tool records a p99 of 1746167 ns. The p99 from
+  the intended send time is 15913581 ns, more than nine times as large.
+
 ## What this changes for a load test
 
 A closed-loop load test reports the service time. When the real arrivals
@@ -132,6 +168,9 @@ serve`:
    value that is not a steady state.
 4. Keep the per-request send times and finish times, so that a test can
    split the latency into the wait and the service.
+5. Measure each latency from the intended send time of the request, not
+   from the time that the tool sent it. A tool that waits for each
+   response hides the wait also when it follows a fixed rate.
 
 A batching server does not serve one request at a time. This model thus
 does not predict the latency of vLLM. It shows only how a closed loop

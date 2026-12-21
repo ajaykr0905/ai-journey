@@ -18,6 +18,10 @@ LOAD_HEADER = (
     "M/G/1 mean wait | Busy fraction |"
 )
 TAIL_HEADER = "| Load | Percentile | Service | Wait | Sojourn |"
+CLOSED_HEADER = (
+    "| Load | Delayed sends | Sent by schedule end | Largest send lag | "
+    "p99 recorded | p99 corrected | p99 hidden |"
+)
 
 
 def guide():
@@ -89,6 +93,44 @@ def test_the_facts_in_the_text_match_the_report():
     assert not any(
         item["is_maximum"] for row in rows.values() for item in row["percentiles"]
     )
+
+
+def test_the_closed_loop_table_matches_the_report():
+    expected = []
+    for row in REPORT["loads"]:
+        closed = row["closed_loop"]
+        tail = closed["percentiles"][-1]
+        assert tail["percentile"] == "99"
+        expected.append(
+            [
+                row["load"],
+                str(closed["delayed_sends"]),
+                str(closed["sent_by_schedule_end"]),
+                str(closed["max_send_lag_ns"]),
+                str(tail["recorded_ns"]),
+                str(tail["corrected_ns"]),
+                str(tail["hidden_ns"]),
+            ]
+        )
+
+    assert table(CLOSED_HEADER) == expected
+
+
+def test_the_closed_loop_facts_match_the_report():
+    text = flat(guide())
+    rows = {row["load"]: row for row in REPORT["loads"]}
+    late = rows["1.1"]["closed_loop"]["sent_by_schedule_end"]
+    near = rows["0.95"]["closed_loop"]["percentiles"][-1]
+
+    assert f"At the load 1.1, only {late} of 400 requests left on schedule." in text
+    assert f"the tool records a p99 of {near['recorded_ns']} ns." in text
+    assert f"The p99 from the intended send time is {near['corrected_ns']} ns" in text
+    assert near["corrected_ns"] > 9 * near["recorded_ns"]
+    assert all(
+        row["closed_loop"]["delayed_sends"] == row["waited"] for row in REPORT["loads"]
+    )
+    assert "It is the same count as `Waited`." in text
+    assert "not a percentile of the differences" in text
 
 
 def test_the_commands_parse_and_name_real_files():
