@@ -14,7 +14,7 @@ from fractions import Fraction
 from hashlib import sha256
 from math import ceil
 
-from .arrivals_closed import CLOSED_RULE, CONNECTIONS, CONNECTIONS_RULE
+from .arrivals_closed import CLOSED_RULE, CONNECTIONS, CONNECTIONS_RULE, FIXED_RULE
 from .arrivals_config import ArrivalsConfig, parse_config
 from .arrivals_draws import DRAW_RULE, ArrivalsError
 from .arrivals_load import LOAD_RULE
@@ -170,6 +170,26 @@ def _connections(
     }
 
 
+def _fixed(services: list[int], count: int, percentile: str) -> dict[str, object]:
+    # The server is busy from time 0, so request i finishes at the sum of the
+    # first i + 1 service times. Its connection sent it when the request
+    # ``count`` places before finished.
+    done = [0]
+    for service in services:
+        done.append(done[-1] + service)
+    latencies = [
+        done[index + 1] - done[max(0, index + 1 - count)]
+        for index in range(len(services))
+    ]
+    return {
+        "connections": count,
+        "requests_per_s": _decimal(Fraction(len(services) * 10**9, done[-1]), 3),
+        "mean_latency_ns": _decimal(Fraction(sum(latencies), len(services)), 1),
+        "percentile": percentile,
+        "latency_ns": _rank(latencies, percentile),
+    }
+
+
 def verify_report(
     report: object, source_payload: bytes, *, config: ArrivalsConfig | None = None
 ) -> dict[str, object]:
@@ -212,8 +232,12 @@ def verify_report(
             "percentile": NEAREST_RANK_RULE,
             "closed_loop": CLOSED_RULE,
             "connections": CONNECTIONS_RULE,
+            "fixed_concurrency": FIXED_RULE,
         },
         "loads": [_row(declared, load, services) for load in declared.loads],
+        "fixed_concurrency": [
+            _fixed(services, count, declared.percentiles[-1]) for count in CONNECTIONS
+        ],
     }
     seal = sha256(_canonical(expected)).hexdigest()
     _require(report.get(DIGEST_FIELD) == seal, "the report seal does not match")

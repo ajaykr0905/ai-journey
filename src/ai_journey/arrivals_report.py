@@ -23,10 +23,13 @@ from fractions import Fraction
 
 from .arrivals_closed import (
     CLOSED_RULE,
+    CONNECTIONS,
     CONNECTIONS_RULE,
+    FIXED_RULE,
     closed_loop_block,
     connection_rows,
     run_closed_loop,
+    run_fixed_concurrency,
 )
 from .arrivals_config import ArrivalsConfig
 from .arrivals_draws import DRAW_RULE, arrival_times
@@ -104,6 +107,30 @@ def load_row(
     return row, run
 
 
+def fixed_concurrency_rows(
+    services: tuple[int, ...], percentile: str
+) -> list[dict[str, object]]:
+    """The throughput and the latency of a fixed-concurrency test."""
+
+    rows = []
+    for count in CONNECTIONS:
+        run = run_fixed_concurrency(services, connections=count)
+        rows.append(
+            {
+                "connections": count,
+                "requests_per_s": decimal_text(
+                    Fraction(len(services) * 10**9, run.finishes[-1]), 3
+                ),
+                "mean_latency_ns": decimal_text(
+                    Fraction(sum(run.recorded), len(services)), 1
+                ),
+                "percentile": percentile,
+                "latency_ns": nearest_rank(run.recorded, percentile),
+            }
+        )
+    return rows
+
+
 def build_report(config: ArrivalsConfig, payload: bytes) -> dict[str, object]:
     """Every row of the report, before the seal."""
 
@@ -122,8 +149,10 @@ def build_report(config: ArrivalsConfig, payload: bytes) -> dict[str, object]:
             "percentile": NEAREST_RANK_RULE,
             "closed_loop": CLOSED_RULE,
             "connections": CONNECTIONS_RULE,
+            "fixed_concurrency": FIXED_RULE,
         },
         "loads": [load_row(config, load, services)[0] for load in config.loads],
+        "fixed_concurrency": fixed_concurrency_rows(services, config.percentiles[-1]),
     }
 
 

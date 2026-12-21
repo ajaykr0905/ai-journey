@@ -1,8 +1,14 @@
 """Tests of the sealed report of the open-loop arrivals lab."""
 
+from fractions import Fraction
 from pathlib import Path
 
-from ai_journey.arrivals_closed import CLOSED_RULE, CONNECTIONS, CONNECTIONS_RULE
+from ai_journey.arrivals_closed import (
+    CLOSED_RULE,
+    CONNECTIONS,
+    CONNECTIONS_RULE,
+    FIXED_RULE,
+)
 from ai_journey.arrivals_config import load_config
 from ai_journey.arrivals_report import (
     EVIDENCE_BOUNDARY,
@@ -16,7 +22,7 @@ from ai_journey.memory_access_report import report_digest
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = load_config(ROOT / "config/arrivals.json")
 SOURCE = (ROOT / CONFIG.source_path).read_bytes()
-PINNED_SHA256 = "92b8ee87543429994cf9cc971dfe1d6581ce69604c302cb88e08cd39778f3a6b"
+PINNED_SHA256 = "502af04cf3ec15e31ba710b8ae578d79a02377917aff87aed311067c4abce85f"
 
 
 def report():
@@ -159,3 +165,26 @@ def test_more_connections_hide_less_and_enough_of_them_hide_nothing():
         "hidden_ns": 2484084,
     }
     assert report["rules"]["connections"] == CONNECTIONS_RULE
+
+
+def test_more_fixed_concurrency_adds_latency_but_no_throughput():
+    report = build_report(CONFIG, SOURCE)
+    rows = report["fixed_concurrency"]
+    mean_service = Fraction(report["loads"][0]["mean_service_ns"])
+
+    assert [row["connections"] for row in rows] == list(CONNECTIONS)
+    assert {row["requests_per_s"] for row in rows} == {"1006.420"}
+    assert rows[0]["mean_latency_ns"] == report["loads"][0]["mean_service_ns"]
+    for row in rows:
+        mean_latency = Fraction(row["mean_latency_ns"])
+        assert mean_latency <= row["connections"] * mean_service
+        assert mean_latency > Fraction(95, 100) * row["connections"] * mean_service
+    assert [row["latency_ns"] for row in rows] == [
+        1746167,
+        3186375,
+        5757084,
+        9213958,
+        16664500,
+        33031541,
+    ]
+    assert report["rules"]["fixed_concurrency"] == FIXED_RULE

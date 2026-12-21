@@ -34,6 +34,12 @@ CONNECTIONS_RULE = (
     "the requests in send order"
 )
 
+FIXED_RULE = (
+    "fixed concurrency: c connections and no send schedule; each connection "
+    "sends its next request when its response arrives; the server is busy "
+    "from time 0"
+)
+
 
 @dataclass(frozen=True)
 class ClosedRun:
