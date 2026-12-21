@@ -2939,6 +2939,9 @@ The report seal is
   p99 of 1746167 ns. The p99 from the intended send time is 15913581 ns.
 - With 32 connections, the sender still hides 2484084 ns of the p99 at
   the load 1.1.
+- A fixed-concurrency test gives 1006.420 requests per second with 1 or
+  32 connections. Its mean latency grows from 993620.9 ns to 30544904.8
+  ns.
 
 The commands exit 0 on success, and `verify` exits 1 for a report that
 fails verification. They exit 2 for bad input or a file that the command

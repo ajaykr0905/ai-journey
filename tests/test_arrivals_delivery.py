@@ -52,6 +52,12 @@ FIGURES = (
         "load 1.1.",
         "| 1.1 | 38 | 32586286 | 31146078 | 28575369 | 25118495 | 17667953 | 2484084 |",
     ),
+    (
+        "A fixed-concurrency test gives 1006.420 requests per second with 1 or 32 "
+        "connections. Its mean latency grows from 993620.9 ns to 30544904.8 ns.",
+        "| 1 | 1006.420 | 993620.9 | 1746167 |",
+        "| 32 | 1006.420 | 30544904.8 | 33031541 |",
+    ),
 )
 
 
@@ -138,5 +144,6 @@ def test_the_progress_milestone_keeps_the_real_load_test_pending():
         "A closed-loop sender on the same schedule records the service time only.",
         "This is coordinated omission.",
         "More connections hide less of the wait.",
+        "A fixed-concurrency test sets its own load.",
     ):
         assert words in milestone, words
