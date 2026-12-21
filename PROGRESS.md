@@ -138,7 +138,12 @@ The open-loop arrivals lab serves seeded open-loop arrivals with the
 recorded service times of the Day 87 serve-load run, in a one-server
 queue model. It makes no new measurement. At the load 0.8, the p99 sojourn
 time is more than six times the p99 service time that a closed loop sees.
-At the load 0.95, 400 requests do not reach the steady state. A sealed
-report, an independent verifier, an installed command and a CI gate are
-present. A real load test with a request rate is pending. See
+At the load 0.95, 400 requests do not reach the steady state. A
+closed-loop sender on the same schedule records the service time only.
+This is coordinated omission. At the load 0.95, the p99 from the intended
+send time is more than nine times the p99 that this sender records. More
+connections hide less of the wait. A fixed-concurrency test sets its own
+load. More connections add latency but no throughput. A
+sealed report, an independent verifier, an installed command and a CI
+gate are present. A real load test with a request rate is pending. See
 [the open-loop arrivals guide](docs/open-loop-arrivals-lab.md).

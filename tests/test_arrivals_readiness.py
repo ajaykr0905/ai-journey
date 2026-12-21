@@ -34,6 +34,7 @@ def test_readiness_requires_every_arrivals_file():
     assert {
         "src/ai_journey/arrivals_draws.py",
         "src/ai_journey/arrivals_queue.py",
+        "src/ai_journey/arrivals_closed.py",
         "src/ai_journey/arrivals_report.py",
         "src/ai_journey/arrivals_verify.py",
         "src/ai_journey/arrivals_cli.py",

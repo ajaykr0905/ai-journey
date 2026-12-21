@@ -38,6 +38,23 @@ def test_the_verifier_accepts_the_built_report():
         lambda r: r["evidence_boundary"].update(server_ran=True),
         lambda r: r["rules"].update(queue="last in first out"),
         lambda r: r.update(kind="other"),
+        lambda r: r["loads"][2]["closed_loop"]["percentiles"][2].update(
+            recorded_ns=15913581, hidden_ns=0
+        ),
+        lambda r: r["loads"][3]["closed_loop"].update(sent_by_schedule_end=400),
+        lambda r: r["loads"][1]["closed_loop"].update(max_send_lag_ns=0),
+        lambda r: r["loads"][0].pop("closed_loop"),
+        lambda r: r["rules"].update(closed_loop="send on time"),
+        lambda r: r["loads"][3]["connections"][5].update(hidden_ns=0),
+        lambda r: r["loads"][2]["connections"][4].update(delayed_sends=0),
+        lambda r: r["loads"][1]["connections"].pop(),
+        lambda r: r["loads"][0]["connections"][1].update(connections=3),
+        lambda r: r["rules"].update(connections="each connection sends on time"),
+        lambda r: r["fixed_concurrency"][5].update(requests_per_s="32206.720"),
+        lambda r: r["fixed_concurrency"][3].update(latency_ns=1746167),
+        lambda r: r["fixed_concurrency"][0].update(mean_latency_ns="0.0"),
+        lambda r: r.pop("fixed_concurrency"),
+        lambda r: r["rules"].update(fixed_concurrency="one request at a time"),
     ],
 )
 def test_a_changed_report_is_refused_even_with_a_new_seal(change):

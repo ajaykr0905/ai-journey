@@ -3281,10 +3281,13 @@ jobs:
           ai-journey-arrivals report --config "$GITHUB_WORKSPACE/config/arrivals.json" --output "$RUNNER_TEMP/arrivals-evidence/arrivals.json" > "$RUNNER_TEMP/arrivals-evidence/report.txt"
           cat "$RUNNER_TEMP/arrivals-evidence/report.txt"
           grep -Fx "arrivals load=0.8 waited=328 max_in_system=12 mean_wait_ns=2376226.8 pk_mean_wait_ns=2333160.4 p99 service_ns=1746167 sojourn_ns=11175459" "$RUNNER_TEMP/arrivals-evidence/report.txt"
-          grep -Fx "arrivals=5a21b0753dc6b696be01e0cae20d85a438b4099f2b83760425a3a4b9acc1ffa1 loads=4 requests=400 steady_loads=3 new_measurement=false" "$RUNNER_TEMP/arrivals-evidence/report.txt"
+          grep -Fx "closed_loop load=0.95 delayed_sends=374 sent_by_schedule_end=388 max_send_lag_ns=17029040 p99 recorded_ns=1746167 corrected_ns=15913581 hidden_ns=14167414" "$RUNNER_TEMP/arrivals-evidence/report.txt"
+          grep -Fx "connections load=1.1 p99 hidden_ns=1:32586286,2:31146078,4:28575369,8:25118495,16:17667953,32:2484084" "$RUNNER_TEMP/arrivals-evidence/report.txt"
+          grep -Fx "fixed_concurrency requests_per_s=1006.420 p99 latency_ns=1:1746167,2:3186375,4:5757084,8:9213958,16:16664500,32:33031541" "$RUNNER_TEMP/arrivals-evidence/report.txt"
+          grep -Fx "arrivals=502af04cf3ec15e31ba710b8ae578d79a02377917aff87aed311067c4abce85f loads=4 requests=400 steady_loads=3 new_measurement=false" "$RUNNER_TEMP/arrivals-evidence/report.txt"
           ai-journey-arrivals verify --config "$GITHUB_WORKSPACE/config/arrivals.json" --report "$RUNNER_TEMP/arrivals-evidence/arrivals.json" > "$RUNNER_TEMP/arrivals-evidence/verify.txt"
           cat "$RUNNER_TEMP/arrivals-evidence/verify.txt"
-          grep -Fx "verified_arrivals=5a21b0753dc6b696be01e0cae20d85a438b4099f2b83760425a3a4b9acc1ffa1 loads=4 requests=400 steady_loads=3" "$RUNNER_TEMP/arrivals-evidence/verify.txt"
+          grep -Fx "verified_arrivals=502af04cf3ec15e31ba710b8ae578d79a02377917aff87aed311067c4abce85f loads=4 requests=400 steady_loads=3" "$RUNNER_TEMP/arrivals-evidence/verify.txt"
       - name: Retain the report, the verify line, the test results and the package
         if: always()
         uses: actions/upload-artifact@v4

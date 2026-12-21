@@ -1,8 +1,10 @@
 """Report and verify an open-loop arrivals model of the Day 87 service times.
 
 ``report`` reads the config and its source report, serves the open-loop
-arrivals of each offered load in a one-server queue, and prints one line
-for each load and the seal. With ``--output``, it first checks the report
+arrivals of each offered load in a one-server queue, and prints three
+lines for each load: the open-loop queue, the closed-loop sender on the
+same schedule and the connection sweep. Then it prints one line for the
+fixed-concurrency test and the seal. With ``--output``, it first checks the report
 with the independent verifier and writes it atomically, never over the
 config or the source. ``verify`` rebuilds a report from its config and
 source with code of its own.
@@ -47,7 +49,9 @@ def build_parser() -> argparse.ArgumentParser:
         prog=PROG,
         description=(
             "Open-loop arrivals served with the recorded Day 87 service times: "
-            "queue wait, sojourn tails and the M/G/1 mean wait at each load."
+            "queue wait, sojourn tails and the M/G/1 mean wait at each load, "
+            "the latency that a closed-loop sender hides, a connection sweep "
+            "and a fixed concurrency test."
         ),
         allow_abbrev=False,
     )

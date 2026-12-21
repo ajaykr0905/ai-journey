@@ -39,9 +39,11 @@ The parser uses the program name `ai-journey-arrivals`. An install of the
 package adds a console script of that name, and it runs the same commands.
 From a source checkout, the commands run the module.
 
-- `report` builds the sealed report. It prints one line for each load and
-  the seal. With `--output`, it checks the report with the verifier and
-  then writes the file. A refused output prints no line.
+- `report` builds the sealed report. It prints three lines for each load,
+  one fixed-concurrency line and the seal. The three lines of a load are
+  the open-loop line, the closed-loop line and the connection sweep. With
+  `--output`, it checks the report with the verifier and then writes the
+  file. A refused output prints no line.
 - `verify` checks a report file against the config and the source report.
   It rebuilds each number with code of its own and compares the canonical
   bytes. A report file that is not canonical JSON fails.
@@ -66,6 +68,17 @@ interrupt.
   At `rho >= 1`, no steady state exists, and the report gives no value.
 - Percentiles: the nearest rank, as in the latency tails lab. With 400
   samples, no percentile of this report is the maximum.
+- Closed loop: the sender sends each request at its intended send time or
+  at the previous response, whichever is later. The recorded latency is
+  the response time minus the send. The corrected latency uses the
+  intended send time: `corrected latency = response time - intended send
+  time`.
+- Connections: with `c` connections, a request leaves at its intended
+  send time or at the response of the request `c` places before,
+  whichever is later. The one server serves the requests in send order.
+- Fixed concurrency: `c` connections and no send schedule. The server is
+  busy from time 0, so request `i` finishes at the sum of the first
+  `i + 1` service times.
 
 All four loads use the same seed. A slot that holds an arrival at a low
 load also holds one at a higher load, so the runs are coupled.
@@ -116,6 +129,96 @@ Read the tables with these facts:
 - At the load 1.1, the server cannot keep up. 399 of 400 requests wait,
   and the wait grows during the whole run.
 
+## A closed-loop sender on the same schedule
+
+A load test tool with one connection has an intended send time for each
+request. In this lab, that time is the arrival time of the open-loop run.
+The tool cannot send a request before the previous response arrives.
+After a slow response, the next sends are late. The tool measures each
+latency from its own late send, so it records the service time only.
+This is coordinated omission. The tool leaves out the time that the
+requests spent behind the slow one.
+
+The corrected latency starts at the intended send time. With one server
+and one connection, the corrected latency is the open-loop sojourn time.
+The verifier uses this fact and gets the closed-loop numbers from its own
+queue loop. The times are in nanoseconds:
+
+| Load | Delayed sends | Sent by schedule end | Largest send lag | p99 recorded | p99 corrected | p99 hidden |
+|---|---|---|---|---|---|---|
+| 0.5 | 194 | 400 | 4125833 | 1746167 | 3958124 | 2211957 |
+| 0.8 | 328 | 397 | 11035667 | 1746167 | 11175459 | 9429292 |
+| 0.95 | 374 | 388 | 17029040 | 1746167 | 15913581 | 14167414 |
+| 1.1 | 399 | 369 | 35269702 | 1746167 | 34332453 | 32586286 |
+
+Read the table with these facts:
+
+- `Delayed sends` counts the requests that left after their intended
+  send time. It is the same count as `Waited`.
+- `Sent by schedule end` counts the requests that left by the last
+  intended send time. At the load 1.1, only 369 of 400 requests left on
+  schedule. The tool sends less than the schedule asks for, and its
+  latency report does not show this.
+- `p99 hidden` is the p99 corrected latency minus the p99 recorded
+  latency. It is a difference of two percentiles, not a percentile of the
+  differences.
+- At the load 0.95, the tool records a p99 of 1746167 ns. The p99 from
+  the intended send time is 15913581 ns, more than nine times as large.
+
+## More connections
+
+A sender with more connections can have more requests in flight. It
+sends a request when any connection is free. The server still finishes
+each request at the same time, so the corrected latency does not change.
+The sender records more of the wait, and it hides less. With `c`
+connections, a request leaves at its intended time or at the response of
+the request `c` places before. The verifier uses this formula.
+
+The table gives the hidden p99 time in nanoseconds for each connection
+count. `Most in system` is from the first table:
+
+| Load | Most in system | 1 | 2 | 4 | 8 | 16 | 32 |
+|---|---|---|---|---|---|---|---|
+| 0.5 | 5 | 2211957 | 938457 | 19749 | 0 | 0 | 0 |
+| 0.8 | 12 | 9429292 | 7989084 | 6003625 | 2111709 | 0 | 0 |
+| 0.95 | 20 | 14167414 | 12727206 | 10156497 | 6759790 | 596916 | 0 |
+| 1.1 | 38 | 32586286 | 31146078 | 28575369 | 25118495 | 17667953 | 2484084 |
+
+- At the load 0.5, 8 connections hide nothing. When the connections are
+  at least the most requests in the system, no send is late.
+- At the load 1.1, 32 connections still hide 2484084 ns at p99. Above
+  full load, the queue grows during the whole run. Thus the number of
+  connections that hides nothing grows with the length of the run.
+
+## Fixed concurrency
+
+A fixed-concurrency test keeps the same number of requests in flight,
+with no send schedule. Each connection sends its next request when its
+response arrives. With one server, the server never waits for work. The
+report runs this test with the same service times and connection counts
+as the sweep above. The latencies are in nanoseconds:
+
+| Connections | Requests per second | Mean latency | p99 latency |
+|---|---|---|---|
+| 1 | 1006.420 | 993620.9 | 1746167 |
+| 2 | 1006.420 | 1985546.5 | 3186375 |
+| 4 | 1006.420 | 3963332.3 | 5757084 |
+| 8 | 1006.420 | 7876772.2 | 9213958 |
+| 16 | 1006.420 | 15583338.8 | 16664500 |
+| 32 | 1006.420 | 30544904.8 | 33031541 |
+
+- The throughput is 1006.420 requests per second at each count. More
+  connections do not make the server faster. They only add requests that
+  wait.
+- With 32 connections, the mean latency is 30544904.8 ns, near 32 times
+  the mean service time. Little's law gives this value: the mean latency
+  is the requests in flight divided by the throughput. The value is a
+  little lower, because the first requests have fewer requests in front
+  of them.
+- A fixed-concurrency test thus sets its own load, and the server is
+  always busy. Its latency shows the connection count, not the latency
+  at a request rate.
+
 ## What this changes for a load test
 
 A closed-loop load test reports the service time. When the real arrivals
@@ -132,6 +235,12 @@ serve`:
    value that is not a steady state.
 4. Keep the per-request send times and finish times, so that a test can
    split the latency into the wait and the service.
+5. Measure each latency from the intended send time of the request, not
+   from the time that the tool sent it. A tool that waits for each
+   response hides the wait also when it follows a fixed rate.
+6. When the tool has a fixed number of connections, give that number
+   beside the result. Fewer connections than requests in the system hide
+   part of the wait.
 
 A batching server does not serve one request at a time. This model thus
 does not predict the latency of vLLM. It shows only how a closed loop
@@ -146,6 +255,6 @@ hides the queue.
 ## Pinned seal
 
 The report of `config/arrivals.json` has the seal
-`5a21b0753dc6b696be01e0cae20d85a438b4099f2b83760425a3a4b9acc1ffa1`. The
+`502af04cf3ec15e31ba710b8ae578d79a02377917aff87aed311067c4abce85f`. The
 seal is the SHA-256 of the canonical JSON of the report without its
 `report_sha256` field. It finds drift and changes. It is not a signature.

@@ -34,7 +34,7 @@ def test_report_prints_each_load_and_writes_a_verified_file(capsys, tmp_path):
     )
 
     assert code == EXIT_OK
-    assert len(out) == 5
+    assert len(out) == 14
     assert out[-1].startswith(f"arrivals={PINNED_SHA256} ")
     code, out, _ = run(
         capsys, "verify", "--config", str(CONFIG), "--report", str(output)
@@ -97,3 +97,13 @@ def test_the_parser_uses_the_command_name_and_no_abbreviations():
     assert parser.prog == PROG == "ai-journey-arrivals"
     with pytest.raises(SystemExit):
         parser.parse_args(["report", "--conf", str(CONFIG)])
+
+
+def test_the_help_names_each_part_of_the_report(capsys):
+    with pytest.raises(SystemExit) as stopped:
+        main(["--help"])
+
+    assert stopped.value.code == 0
+    text = " ".join(capsys.readouterr().out.split()).replace("- ", "-")
+    for words in ("closed-loop sender", "connection sweep", "fixed concurrency"):
+        assert words in text, words

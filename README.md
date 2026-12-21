@@ -2910,6 +2910,9 @@ measurement, and no server ran for it. The installed command
 - `report` draws seeded open-loop arrivals for each load and serves them
   in a one-server queue. It gives the percentiles of the service time, the
   wait and the sojourn time, and the mean wait beside the M/G/1 formula.
+  It also runs a closed-loop sender on the same schedule. It gives the
+  latency that this sender records beside the latency from the intended
+  send time.
 - `verify` computes each number again with code of its own.
 
 The guide shows the same commands in the form
@@ -2924,7 +2927,7 @@ ai-journey-arrivals verify --config config/arrivals.json \
 ```
 
 The report seal is
-`5a21b0753dc6b696be01e0cae20d85a438b4099f2b83760425a3a4b9acc1ffa1`.
+`502af04cf3ec15e31ba710b8ae578d79a02377917aff87aed311067c4abce85f`.
 
 - The mean service time is 993620.9 ns.
 - At the load 0.8, the p99 sojourn time is 11175459 ns. The p99 service
@@ -2932,6 +2935,13 @@ The report seal is
 - At the load 0.95, the simulated mean wait is 4993858.1 ns. The M/G/1
   value is 11082511.9 ns, so 400 requests do not reach the steady state.
 - At the load 1.1, 399 of 400 requests wait.
+- At the load 0.95, a closed-loop sender on the same schedule records a
+  p99 of 1746167 ns. The p99 from the intended send time is 15913581 ns.
+- With 32 connections, the sender still hides 2484084 ns of the p99 at
+  the load 1.1.
+- A fixed-concurrency test gives 1006.420 requests per second with 1 or
+  32 connections. Its mean latency grows from 993620.9 ns to 30544904.8
+  ns.
 
 The commands exit 0 on success, and `verify` exits 1 for a report that
 fails verification. They exit 2 for bad input or a file that the command

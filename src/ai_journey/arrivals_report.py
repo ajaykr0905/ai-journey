@@ -8,7 +8,13 @@ them in the one-server queue with the recorded service times, and gives:
   sojourn time, with a mark on each percentile that is only the maximum,
 - the simulated mean wait beside the M/G/1 mean wait, when ``rho < 1``,
 - the count of requests that waited, the most requests in the system and
-  the busy fraction of the server over the run.
+  the busy fraction of the server over the run,
+- a closed-loop sender on the same schedule: its late sends, the latency
+  that it records from each send and the latency from the intended send,
+- a sweep of the closed-loop sender over 1 to 32 connections.
+
+Beside the loads, the report gives a fixed-concurrency test with the same
+connection counts and no send schedule.
 
 A closed-loop test at concurrency 1 sees the service time only. The
 sojourn time is what an open-loop client sees. The report makes no new
@@ -19,6 +25,16 @@ from __future__ import annotations
 
 from fractions import Fraction
 
+from .arrivals_closed import (
+    CLOSED_RULE,
+    CONNECTIONS,
+    CONNECTIONS_RULE,
+    FIXED_RULE,
+    closed_loop_block,
+    connection_rows,
+    run_closed_loop,
+    run_fixed_concurrency,
+)
 from .arrivals_config import ArrivalsConfig
 from .arrivals_draws import DRAW_RULE, arrival_times
 from .arrivals_load import LOAD_RULE, mean, pk_mean_wait, probability_for_load
@@ -87,8 +103,36 @@ def load_row(
         "max_in_system": max(run.in_system) + 1,
         "busy_fraction": decimal_text(Fraction(run.busy_ns, run.span_ns), 6),
         "percentiles": percentiles,
+        "closed_loop": closed_loop_block(
+            run_closed_loop(arrivals, services), config.percentiles
+        ),
+        "connections": connection_rows(arrivals, services, config.percentiles[-1]),
     }
     return row, run
+
+
+def fixed_concurrency_rows(
+    services: tuple[int, ...], percentile: str
+) -> list[dict[str, object]]:
+    """The throughput and the latency of a fixed-concurrency test."""
+
+    rows = []
+    for count in CONNECTIONS:
+        run = run_fixed_concurrency(services, connections=count)
+        rows.append(
+            {
+                "connections": count,
+                "requests_per_s": decimal_text(
+                    Fraction(len(services) * 10**9, run.finishes[-1]), 3
+                ),
+                "mean_latency_ns": decimal_text(
+                    Fraction(sum(run.recorded), len(services)), 1
+                ),
+                "percentile": percentile,
+                "latency_ns": nearest_rank(run.recorded, percentile),
+            }
+        )
+    return rows
 
 
 def build_report(config: ArrivalsConfig, payload: bytes) -> dict[str, object]:
@@ -107,8 +151,12 @@ def build_report(config: ArrivalsConfig, payload: bytes) -> dict[str, object]:
             "load": LOAD_RULE,
             "service": SERVICE_RULE,
             "percentile": NEAREST_RANK_RULE,
+            "closed_loop": CLOSED_RULE,
+            "connections": CONNECTIONS_RULE,
+            "fixed_concurrency": FIXED_RULE,
         },
         "loads": [load_row(config, load, services)[0] for load in config.loads],
+        "fixed_concurrency": fixed_concurrency_rows(services, config.percentiles[-1]),
     }
 
 
@@ -117,7 +165,10 @@ def sealed_report(config: ArrivalsConfig, payload: bytes) -> dict[str, object]:
 
 
 def summary_lines(report: dict[str, object]) -> list[str]:
-    """One line for each load, then the seal line."""
+    """For each load, one open-loop, one closed-loop and one sweep line.
+
+    Then one fixed-concurrency line. The seal line comes last.
+    """
 
     lines = []
     for row in report["loads"]:
@@ -128,6 +179,32 @@ def summary_lines(report: dict[str, object]) -> list[str]:
             f"pk_mean_wait_ns={row['pk_mean_wait_ns']} p{tail['percentile']} "
             f"service_ns={tail['service_ns']} sojourn_ns={tail['sojourn_ns']}"
         )
+    for row in report["loads"]:
+        closed = row["closed_loop"]
+        tail = closed["percentiles"][-1]
+        lines.append(
+            f"closed_loop load={row['load']} delayed_sends={closed['delayed_sends']} "
+            f"sent_by_schedule_end={closed['sent_by_schedule_end']} "
+            f"max_send_lag_ns={closed['max_send_lag_ns']} p{tail['percentile']} "
+            f"recorded_ns={tail['recorded_ns']} corrected_ns={tail['corrected_ns']} "
+            f"hidden_ns={tail['hidden_ns']}"
+        )
+    for row in report["loads"]:
+        sweep = row["connections"]
+        hidden = ",".join(
+            f"{item['connections']}:{item['hidden_ns']}" for item in sweep
+        )
+        lines.append(
+            f"connections load={row['load']} p{sweep[0]['percentile']} "
+            f"hidden_ns={hidden}"
+        )
+    fixed = report["fixed_concurrency"]
+    rates = {row["requests_per_s"] for row in fixed}
+    latency = ",".join(f"{row['connections']}:{row['latency_ns']}" for row in fixed)
+    lines.append(
+        f"fixed_concurrency requests_per_s={'/'.join(sorted(rates))} "
+        f"p{fixed[0]['percentile']} latency_ns={latency}"
+    )
     steady = sum(row["steady_state"] for row in report["loads"])
     lines.append(
         f"arrivals={report[DIGEST_FIELD]} loads={len(report['loads'])} "

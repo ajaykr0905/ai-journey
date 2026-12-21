@@ -23,7 +23,7 @@ COMMAND = "ai-journey-arrivals"
 PINNED = ROOT / "config/arrivals.json"
 # The report seal of the pinned config: the report_sha256 field, the SHA-256
 # of the canonical JSON of the report without that field.
-PINNED_SHA256 = "5a21b0753dc6b696be01e0cae20d85a438b4099f2b83760425a3a4b9acc1ffa1"
+PINNED_SHA256 = "502af04cf3ec15e31ba710b8ae578d79a02377917aff87aed311067c4abce85f"
 # A None entry in sys.modules makes every import of that name fail.
 BLOCKED = ("torch", "matplotlib", "triton")
 WITHOUT = """
@@ -79,7 +79,7 @@ def test_console_script_builds_and_verifies_the_pinned_report_without_torch(
 
     assert built.returncode == arrivals_cli.EXIT_OK, built.stderr
     lines = built.stdout.splitlines()
-    assert len(lines) == 5
+    assert len(lines) == 14
     assert lines[-1] == (
         f"arrivals={PINNED_SHA256} loads=4 requests=400 steady_loads=3 "
         "new_measurement=false"
