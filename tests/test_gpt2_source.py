@@ -3,8 +3,11 @@ from __future__ import annotations
 import json
 from hashlib import sha256
 from pathlib import Path
+import pickle
 
 import pytest
+
+from ai_journey import gpt2_source as gpt2_source_module
 
 from ai_journey.gpt2_source import (
     GPT2Source,
@@ -222,10 +225,37 @@ def test_loads_legacy_checkpoint_without_weakening_the_weights_only_boundary(
         {"weight": torch.arange(3).float()},
         legacy_serialization=True,
     )
+    weights_path = tmp_path / source.weights_filename
+    try:
+        torch.load(weights_path, map_location="cpu", weights_only=True)
+    except pickle.UnpicklingError:
+        # PyTorch 2.16 refuses a legacy non-zip file under weights_only. The
+        # loader must then refuse it too, and never use the full unpickler.
+        with pytest.raises(GPT2SourceError, match="legacy non-zip checkpoint"):
+            load_checkpoint_state_dict(source, tmp_path)
+        return
 
     _, state = load_checkpoint_state_dict(source, tmp_path)
 
     torch.testing.assert_close(state["weight"], torch.arange(3).float())
+
+
+def test_a_weights_only_refusal_is_a_source_error_with_no_full_unpickler(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    torch = pytest.importorskip("torch")
+    source = _write_torch_checkpoint(tmp_path, {"weight": torch.ones(1)})
+    calls = []
+
+    def refuse(*args: object, **kwargs: object) -> object:
+        calls.append(kwargs["weights_only"])
+        raise pickle.UnpicklingError("not in the zipfile format")
+
+    monkeypatch.setattr(gpt2_source_module.torch, "load", refuse)
+
+    with pytest.raises(GPT2SourceError, match="legacy non-zip checkpoint"):
+        load_checkpoint_state_dict(source, tmp_path)
+    assert calls == [True]
 
 
 def test_rejects_non_tensor_checkpoint_values_and_tensor_count_overflow(
