@@ -167,3 +167,14 @@ def connection_rows(
             }
         )
     return rows
+
+
+def run_fixed_concurrency(services: Sequence[int], *, connections: int) -> ClosedRun:
+    """A test that keeps ``connections`` requests in flight, with no schedule.
+
+    Each connection sends its next request when its response arrives. This
+    is a closed loop whose intended send times are all zero.
+    """
+
+    found = _times(services, "services")
+    return run_closed_loop((0,) * len(found), found, connections=connections)

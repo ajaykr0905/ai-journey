@@ -2,7 +2,12 @@ from __future__ import annotations
 
 import pytest
 
-from ai_journey.arrivals_closed import CLOSED_RULE, closed_loop_block, run_closed_loop
+from ai_journey.arrivals_closed import (
+    CLOSED_RULE,
+    closed_loop_block,
+    run_closed_loop,
+    run_fixed_concurrency,
+)
 from ai_journey.arrivals_draws import ArrivalsError
 from ai_journey.arrivals_queue import run_queue
 
@@ -120,3 +125,28 @@ def test_the_connection_count_is_an_integer_of_at_least_one() -> None:
     for bad in (0, -1, True, 1.0, "2"):
         with pytest.raises(ArrivalsError, match="connections"):
             run_closed_loop((0, 1), (1, 1), connections=bad)
+
+
+def test_a_fixed_concurrency_test_keeps_the_server_busy_from_the_start() -> None:
+    run = run_fixed_concurrency((4, 2, 6, 1, 3), connections=2)
+
+    assert run.sends == (0, 0, 4, 6, 12)
+    assert run.finishes == (4, 6, 12, 13, 16)
+    assert run.recorded == (4, 6, 8, 7, 4)
+
+
+def test_fixed_concurrency_latency_is_the_sum_of_the_last_services() -> None:
+    services = (7, 2, 9, 1, 4, 4, 4, 2, 5, 3)
+    for connections in (1, 2, 3, 5):
+        run = run_fixed_concurrency(services, connections=connections)
+        assert run.finishes[-1] == sum(services)
+        for index, latency in enumerate(run.recorded):
+            first = max(0, index - connections + 1)
+            assert latency == sum(services[first : index + 1])
+
+
+def test_fixed_concurrency_needs_services_and_connections() -> None:
+    with pytest.raises(ArrivalsError, match="at least 1 ns"):
+        run_fixed_concurrency((1, 0), connections=1)
+    with pytest.raises(ArrivalsError, match="connections"):
+        run_fixed_concurrency((1, 1), connections=0)
