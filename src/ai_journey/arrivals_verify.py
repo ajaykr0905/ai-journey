@@ -14,7 +14,7 @@ from fractions import Fraction
 from hashlib import sha256
 from math import ceil
 
-from .arrivals_closed import CLOSED_RULE
+from .arrivals_closed import CLOSED_RULE, CONNECTIONS, CONNECTIONS_RULE
 from .arrivals_config import ArrivalsConfig, parse_config
 from .arrivals_draws import DRAW_RULE, ArrivalsError
 from .arrivals_load import LOAD_RULE
@@ -70,6 +70,7 @@ def _arrivals(seed: int, count: int, slot_ns: int, p: Fraction) -> list[int]:
 
 def _row(config: ArrivalsConfig, load: str, services: list[int]) -> dict[str, object]:
     count = len(services)
+    tail = config.percentiles[-1]
     mean = Fraction(sum(services), count)
     rho = Fraction(load)
     p = rho * config.slot_ns / mean
@@ -135,6 +136,37 @@ def _row(config: ArrivalsConfig, load: str, services: list[int]) -> dict[str, ob
                 for item in config.percentiles
             ],
         },
+        "connections": [
+            _connections(arrivals, services, finishes, sojourns, count, tail)
+            for count in CONNECTIONS
+        ],
+    }
+
+
+def _connections(
+    arrivals: list[int],
+    services: list[int],
+    finishes: list[int],
+    sojourns: list[int],
+    count: int,
+    percentile: str,
+) -> dict[str, object]:
+    # The server finishes in send order, so the first connection to be free
+    # is the one of the request ``count`` places before. The finish times do
+    # not depend on the connection count.
+    sends = [
+        arrival if index < count else max(arrival, finishes[index - count])
+        for index, arrival in enumerate(arrivals)
+    ]
+    recorded = [finish - send for send, finish in zip(sends, finishes)]
+    return {
+        "connections": count,
+        "delayed_sends": sum(
+            1 for send, arrival in zip(sends, arrivals) if send > arrival
+        ),
+        "percentile": percentile,
+        "recorded_ns": _rank(recorded, percentile),
+        "hidden_ns": _rank(sojourns, percentile) - _rank(recorded, percentile),
     }
 
 
@@ -179,6 +211,7 @@ def verify_report(
             "service": SERVICE_RULE,
             "percentile": NEAREST_RANK_RULE,
             "closed_loop": CLOSED_RULE,
+            "connections": CONNECTIONS_RULE,
         },
         "loads": [_row(declared, load, services) for load in declared.loads],
     }

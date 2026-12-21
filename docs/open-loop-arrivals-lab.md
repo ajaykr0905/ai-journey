@@ -185,6 +185,6 @@ hides the queue.
 ## Pinned seal
 
 The report of `config/arrivals.json` has the seal
-`15565fa4193d0920b799c2bad460c6e4a70d9e299cfdd4e7960df25f707a7c5c`. The
+`92b8ee87543429994cf9cc971dfe1d6581ce69604c302cb88e08cd39778f3a6b`. The
 seal is the SHA-256 of the canonical JSON of the report without its
 `report_sha256` field. It finds drift and changes. It is not a signature.

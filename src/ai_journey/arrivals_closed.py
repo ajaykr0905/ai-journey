@@ -27,6 +27,13 @@ CLOSED_RULE = (
     "corrected latency = response time - intended send time"
 )
 
+CONNECTIONS = (1, 2, 4, 8, 16, 32)
+CONNECTIONS_RULE = (
+    "a sender with c connections sends when one of them is free; a "
+    "connection is free when its response arrives; the one server serves "
+    "the requests in send order"
+)
+
 
 @dataclass(frozen=True)
 class ClosedRun:
@@ -139,3 +146,24 @@ def closed_loop_block(run: ClosedRun, percentiles: Sequence[str]) -> dict[str, o
         "sent_by_schedule_end": run.sent_by_schedule_end,
         "percentiles": rows,
     }
+
+
+def connection_rows(
+    intended: Sequence[int], services: Sequence[int], percentile: str
+) -> list[dict[str, object]]:
+    """The recorded and the hidden latency for each connection count."""
+
+    rows = []
+    for count in CONNECTIONS:
+        run = run_closed_loop(intended, services, connections=count)
+        recorded = nearest_rank(run.recorded, percentile)
+        rows.append(
+            {
+                "connections": count,
+                "delayed_sends": run.delayed_sends,
+                "percentile": percentile,
+                "recorded_ns": recorded,
+                "hidden_ns": nearest_rank(run.corrected, percentile) - recorded,
+            }
+        )
+    return rows

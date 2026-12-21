@@ -21,7 +21,13 @@ from __future__ import annotations
 
 from fractions import Fraction
 
-from .arrivals_closed import CLOSED_RULE, closed_loop_block, run_closed_loop
+from .arrivals_closed import (
+    CLOSED_RULE,
+    CONNECTIONS_RULE,
+    closed_loop_block,
+    connection_rows,
+    run_closed_loop,
+)
 from .arrivals_config import ArrivalsConfig
 from .arrivals_draws import DRAW_RULE, arrival_times
 from .arrivals_load import LOAD_RULE, mean, pk_mean_wait, probability_for_load
@@ -93,6 +99,7 @@ def load_row(
         "closed_loop": closed_loop_block(
             run_closed_loop(arrivals, services), config.percentiles
         ),
+        "connections": connection_rows(arrivals, services, config.percentiles[-1]),
     }
     return row, run
 
@@ -114,6 +121,7 @@ def build_report(config: ArrivalsConfig, payload: bytes) -> dict[str, object]:
             "service": SERVICE_RULE,
             "percentile": NEAREST_RANK_RULE,
             "closed_loop": CLOSED_RULE,
+            "connections": CONNECTIONS_RULE,
         },
         "loads": [load_row(config, load, services)[0] for load in config.loads],
     }

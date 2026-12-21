@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from ai_journey.arrivals_closed import CLOSED_RULE
+from ai_journey.arrivals_closed import CLOSED_RULE, CONNECTIONS, CONNECTIONS_RULE
 from ai_journey.arrivals_config import load_config
 from ai_journey.arrivals_report import (
     EVIDENCE_BOUNDARY,
@@ -16,7 +16,7 @@ from ai_journey.memory_access_report import report_digest
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = load_config(ROOT / "config/arrivals.json")
 SOURCE = (ROOT / CONFIG.source_path).read_bytes()
-PINNED_SHA256 = "15565fa4193d0920b799c2bad460c6e4a70d9e299cfdd4e7960df25f707a7c5c"
+PINNED_SHA256 = "92b8ee87543429994cf9cc971dfe1d6581ce69604c302cb88e08cd39778f3a6b"
 
 
 def report():
@@ -121,3 +121,37 @@ def test_the_closed_loop_tool_records_the_service_time_and_hides_the_wait():
         369,
     ]
     assert report["rules"]["closed_loop"] == CLOSED_RULE
+
+
+def test_more_connections_hide_less_and_enough_of_them_hide_nothing():
+    report = build_report(CONFIG, SOURCE)
+
+    for row in report["loads"]:
+        sweep = row["connections"]
+        assert [item["connections"] for item in sweep] == list(CONNECTIONS)
+        assert (
+            sweep[0]["recorded_ns"]
+            == row["closed_loop"]["percentiles"][-1]["recorded_ns"]
+        )
+        hidden = [item["hidden_ns"] for item in sweep]
+        assert hidden == sorted(hidden, reverse=True)
+        for item in sweep:
+            if item["connections"] >= row["max_in_system"]:
+                assert (item["delayed_sends"], item["hidden_ns"]) == (0, 0)
+    by_load = {row["load"]: row["connections"] for row in report["loads"]}
+    assert [item["hidden_ns"] for item in by_load["0.95"]] == [
+        14167414,
+        12727206,
+        10156497,
+        6759790,
+        596916,
+        0,
+    ]
+    assert by_load["1.1"][-1] == {
+        "connections": 32,
+        "delayed_sends": 17,
+        "percentile": "99",
+        "recorded_ns": 31848369,
+        "hidden_ns": 2484084,
+    }
+    assert report["rules"]["connections"] == CONNECTIONS_RULE
