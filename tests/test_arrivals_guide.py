@@ -1,0 +1,125 @@
+"""Tests that the open-loop arrivals guide states what the sealed report holds."""
+
+import re
+import shlex
+from pathlib import Path
+
+from ai_journey import arrivals_cli
+from ai_journey.arrivals_config import load_config
+from ai_journey.arrivals_report import EVIDENCE_BOUNDARY, sealed_report
+
+ROOT = Path(__file__).resolve().parents[1]
+GUIDE = ROOT / "docs/open-loop-arrivals-lab.md"
+PATH = ROOT / "config/arrivals.json"
+CONFIG = load_config(PATH)
+REPORT = sealed_report(CONFIG, (ROOT / CONFIG.source_path).read_bytes())
+LOAD_HEADER = (
+    "| Load | Slot probability | Waited | Most in system | Mean wait | "
+    "M/G/1 mean wait | Busy fraction |"
+)
+TAIL_HEADER = "| Load | Percentile | Service | Wait | Sojourn |"
+
+
+def guide():
+    return GUIDE.read_text(encoding="utf-8")
+
+
+def flat(text):
+    return " ".join(text.split())
+
+
+def table(header):
+    lines = guide().splitlines()
+    start = lines.index(header) + 2
+    rows = []
+    for line in lines[start:]:
+        if not line.startswith("|"):
+            break
+        rows.append([cell.strip() for cell in line.strip("|").split("|")])
+    return rows
+
+
+def test_the_load_table_matches_the_report():
+    expected = [
+        [
+            row["load"],
+            row["slot_probability"],
+            str(row["waited"]),
+            str(row["max_in_system"]),
+            row["mean_wait_ns"],
+            row["pk_mean_wait_ns"] or "none",
+            row["busy_fraction"],
+        ]
+        for row in REPORT["loads"]
+    ]
+
+    assert table(LOAD_HEADER) == expected
+
+
+def test_the_tail_table_matches_the_report():
+    expected = [
+        [
+            row["load"],
+            f"p{item['percentile']}",
+            str(item["service_ns"]),
+            str(item["wait_ns"]),
+            str(item["sojourn_ns"]),
+        ]
+        for row in REPORT["loads"]
+        for item in row["percentiles"]
+    ]
+
+    assert table(TAIL_HEADER) == expected
+
+
+def test_the_facts_in_the_text_match_the_report():
+    rows = {row["load"]: row for row in REPORT["loads"]}
+    text = flat(guide())
+
+    assert f"The mean service time is {rows['0.5']['mean_service_ns']} ns." in text
+    assert f"At the load 0.5, {rows['0.5']['waited']} of 400 requests wait." in text
+    assert f"{rows['1.1']['waited']} of 400 requests wait, and the wait grows" in text
+    p99 = {load: row["percentiles"][-1] for load, row in rows.items()}
+    assert p99["0.5"]["sojourn_ns"] > 2 * p99["0.5"]["service_ns"]
+    assert p99["0.8"]["sojourn_ns"] > 6 * p99["0.8"]["service_ns"]
+    assert f"the p99 sojourn time is {p99['0.8']['sojourn_ns']} ns" in text
+    low = rows["0.95"]
+    assert 2 * float(low["mean_wait_ns"]) < float(low["pk_mean_wait_ns"])
+    assert f"the simulated mean wait is {low['mean_wait_ns']} ns" in text
+    assert not any(
+        item["is_maximum"] for row in rows.values() for item in row["percentiles"]
+    )
+
+
+def test_the_commands_parse_and_name_real_files():
+    text = guide()
+    block = text.split("```bash\n", 1)[1].split("```", 1)[0]
+    commands = [shlex.split(line) for line in block.replace("\\\n", " ").splitlines()]
+
+    assert len(commands) == 2
+    for argv in commands:
+        assert argv[:4] == ["PYTHONPATH=src", "python", "-m", "ai_journey.arrivals_cli"]
+        args = arrivals_cli.build_parser().parse_args(argv[4:])
+        assert (ROOT / args.config).resolve() == PATH
+    assert f"`{arrivals_cli.PROG}`" in text
+
+
+def test_the_guide_names_the_seal_and_the_boundary():
+    text = flat(guide())
+
+    assert f"`{REPORT['report_sha256']}`" in text
+    for key, value in EVIDENCE_BOUNDARY.items():
+        if type(value) is bool:
+            assert f"`{key}`" in text, key
+    assert "`new_measurement` and `server_ran` are false." in text
+
+
+def test_the_guide_is_ascii_and_narrow_outside_its_tables():
+    text = guide()
+
+    assert text.isascii()
+    assert all(
+        len(line) <= 82 for line in text.splitlines() if not line.startswith("|")
+    )
+    assert "/Users/" not in text
+    assert re.search(r"[\w.+-]+@[\w-]+\.[\w.-]+", text) is None
