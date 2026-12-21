@@ -204,6 +204,21 @@ def test_the_guide_states_the_lines_that_report_prints():
     )
 
 
+def test_the_rules_section_gives_each_closed_loop_rule():
+    rules = flat(guide().split("\n## Rules\n", 1)[1].split("\n## ", 1)[0])
+
+    for key, label in (
+        ("closed_loop", "- Closed loop:"),
+        ("connections", "- Connections:"),
+        ("fixed_concurrency", "- Fixed concurrency:"),
+    ):
+        assert key in REPORT["rules"], key
+        assert label in rules, label
+    assert "corrected latency = response time - intended send time" in rules
+    assert "request `c` places before" in rules
+    assert "sum of the first `i + 1` service times" in rules
+
+
 def test_the_commands_parse_and_name_real_files():
     text = guide()
     block = text.split("```bash\n", 1)[1].split("```", 1)[0]

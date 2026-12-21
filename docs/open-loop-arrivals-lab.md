@@ -68,6 +68,17 @@ interrupt.
   At `rho >= 1`, no steady state exists, and the report gives no value.
 - Percentiles: the nearest rank, as in the latency tails lab. With 400
   samples, no percentile of this report is the maximum.
+- Closed loop: the sender sends each request at its intended send time or
+  at the previous response, whichever is later. The recorded latency is
+  the response time minus the send. The corrected latency uses the
+  intended send time: `corrected latency = response time - intended send
+  time`.
+- Connections: with `c` connections, a request leaves at its intended
+  send time or at the response of the request `c` places before,
+  whichever is later. The one server serves the requests in send order.
+- Fixed concurrency: `c` connections and no send schedule. The server is
+  busy from time 0, so request `i` finishes at the sum of the first
+  `i + 1` service times.
 
 All four loads use the same seed. A slot that holds an arrival at a low
 load also holds one at a higher load, so the runs are coupled.
