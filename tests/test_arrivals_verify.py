@@ -45,6 +45,11 @@ def test_the_verifier_accepts_the_built_report():
         lambda r: r["loads"][1]["closed_loop"].update(max_send_lag_ns=0),
         lambda r: r["loads"][0].pop("closed_loop"),
         lambda r: r["rules"].update(closed_loop="send on time"),
+        lambda r: r["loads"][3]["connections"][5].update(hidden_ns=0),
+        lambda r: r["loads"][2]["connections"][4].update(delayed_sends=0),
+        lambda r: r["loads"][1]["connections"].pop(),
+        lambda r: r["loads"][0]["connections"][1].update(connections=3),
+        lambda r: r["rules"].update(connections="each connection sends on time"),
     ],
 )
 def test_a_changed_report_is_refused_even_with_a_new_seal(change):
