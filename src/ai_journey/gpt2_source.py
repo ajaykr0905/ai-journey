@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 import json
 from pathlib import Path
+import pickle
 import re
 from typing import Any
 
@@ -186,6 +187,13 @@ def load_checkpoint_state_dict(
                 weights_only=True,
                 mmap=False,
             )
+    except pickle.UnpicklingError as exc:
+        # Newer PyTorch refuses a legacy, non-zip checkpoint under weights_only.
+        # The loader never falls back to the full unpickler.
+        raise GPT2SourceError(
+            "weights artifact is a legacy non-zip checkpoint that this PyTorch "
+            "does not load with weights_only=True"
+        ) from exc
     except (OSError, RuntimeError, TypeError, ValueError) as exc:
         raise GPT2SourceError(
             "weights artifact is not a supported tensor archive"

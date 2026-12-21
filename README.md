@@ -2898,6 +2898,59 @@ each concurrency, and keep the per-request latencies. See the
 [latency tails guide](docs/latency-tails-lab.md) for the rules, the tables
 and the evaluation plan.
 
+## Serve open-loop arrivals with the recorded service times
+
+A closed-loop load test at concurrency 1 sends a request only when the
+last one returns, so no request waits in a queue. This lab serves
+open-loop arrivals with the recorded service times of the serve-load run,
+at four offered loads, and shows the queue wait. It makes no new
+measurement, and no server ran for it. The installed command
+`ai-journey-arrivals` has two commands:
+
+- `report` draws seeded open-loop arrivals for each load and serves them
+  in a one-server queue. It gives the percentiles of the service time, the
+  wait and the sojourn time, and the mean wait beside the M/G/1 formula.
+- `verify` computes each number again with code of its own.
+
+The guide shows the same commands in the form
+`python -m ai_journey.arrivals_cli`. These commands build the report of the
+pinned config and verify it:
+
+```bash
+ai-journey-arrivals report --config config/arrivals.json \
+  --output /tmp/arrivals.json
+ai-journey-arrivals verify --config config/arrivals.json \
+  --report /tmp/arrivals.json
+```
+
+The report seal is
+`5a21b0753dc6b696be01e0cae20d85a438b4099f2b83760425a3a4b9acc1ffa1`.
+
+- The mean service time is 993620.9 ns.
+- At the load 0.8, the p99 sojourn time is 11175459 ns. The p99 service
+  time is 1746167 ns.
+- At the load 0.95, the simulated mean wait is 4993858.1 ns. The M/G/1
+  value is 11082511.9 ns, so 400 requests do not reach the steady state.
+- At the load 1.1, 399 of 400 requests wait.
+
+The commands exit 0 on success, and `verify` exits 1 for a report that
+fails verification. They exit 2 for bad input or a file that the command
+cannot read. They exit 130 after an interrupt.
+
+Evidence boundary: the queue is a model with one server. Its service times
+are the recorded end-to-end latencies of one side of the Day 87 run on one
+Apple host. A batching server does not serve one request at a time, so the
+model does not predict the latency of vLLM.
+
+CI job `arrivals-contracts` runs the lab tests on Linux without torch, and
+it fails when a test skips. The installed `report` and `verify` must print
+the seal of the pinned config.
+
+Ajay must still run the real Day 87 load test with a request rate, and give
+the offered load beside each latency percentile. See the
+[open-loop arrivals guide](docs/open-loop-arrivals-lab.md) for the rules,
+the tables and the steps.
+
 ## Project 1 release status
 
 The flagship is a decoder-only transformer training and serving lab with

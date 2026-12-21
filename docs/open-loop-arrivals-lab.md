@@ -1,0 +1,151 @@
+# Open-loop arrivals: the queue wait that a closed-loop test hides
+
+The Day 87 load test is a closed loop. At concurrency 1, it sends a request
+only when the last one returns, so no request waits in a queue. A real
+client does not wait for the server. Requests arrive at their own times,
+and when the server is busy, they wait. This lab shows that wait. It serves
+open-loop arrivals with the recorded service times of the Day 87 run, at
+four offered loads.
+
+The lab does these steps:
+
+1. It reads the recorded Day 87 report and checks it with the Day 87
+   verifier.
+2. It takes the end-to-end latencies of the CPU side at batch size 1 as
+   the service times: 24 samples, used in order for 400 requests.
+3. For each offered load, it draws 400 open-loop arrival times from seeded
+   slots, with integers only.
+4. It serves the arrivals in a queue with one server, first in, first out.
+5. It gives the percentiles of the service time, the queue wait and the
+   sojourn time, and the mean wait beside the M/G/1 formula.
+6. It seals one report, and an independent verifier checks the report.
+
+The lab makes no new measurement, and no server ran for it. The queue is a
+model. The service times are recorded values from one Apple host. No
+NVIDIA GPU or vLLM ran for this lab.
+
+## Commands
+
+```bash
+PYTHONPATH=src python -m ai_journey.arrivals_cli report \
+  --config config/arrivals.json \
+  --output /tmp/arrivals.json
+PYTHONPATH=src python -m ai_journey.arrivals_cli verify \
+  --config config/arrivals.json \
+  --report /tmp/arrivals.json
+```
+
+The parser uses the program name `ai-journey-arrivals`. An install of the
+package adds a console script of that name, and it runs the same commands.
+From a source checkout, the commands run the module.
+
+- `report` builds the sealed report. It prints one line for each load and
+  the seal. With `--output`, it checks the report with the verifier and
+  then writes the file. A refused output prints no line.
+- `verify` checks a report file against the config and the source report.
+  It rebuilds each number with code of its own and compares the canonical
+  bytes. A report file that is not canonical JSON fails.
+
+The exit code is 0 for a pass and 1 for a report that fails its check. It
+is 2 for bad input or a file that the command cannot read, and 130 for an
+interrupt.
+
+## Rules
+
+- Arrivals: time is cut into slots of 10000 ns. Each slot holds one
+  arrival with the probability `p`, from one SHA-256 draw over the seed
+  and the slot index. The gaps are geometric, the discrete form of the
+  exponential gaps of a Poisson process.
+- Offered load: `rho = (p / slot_ns) * mean(S)`. The lab picks `p` so that
+  `rho` is the declared load exactly.
+- Queue: one server, first in, first out. Each request starts at its
+  arrival or at the finish of the request before it, whichever is later.
+  The wait is the start minus the arrival. The sojourn time is the wait
+  plus the service time.
+- M/G/1 mean wait: `lambda * mean(S**2) / (2 * (1 - rho))` for `rho < 1`.
+  At `rho >= 1`, no steady state exists, and the report gives no value.
+- Percentiles: the nearest rank, as in the latency tails lab. With 400
+  samples, no percentile of this report is the maximum.
+
+All four loads use the same seed. A slot that holds an arrival at a low
+load also holds one at a higher load, so the runs are coupled.
+
+## Results
+
+The mean service time is 993620.9 ns. `Waited` counts the requests with a
+wait above zero. `Most in system` counts the requests in the system just
+after an arrival, with that arrival. The waits are in nanoseconds.
+
+| Load | Slot probability | Waited | Most in system | Mean wait | M/G/1 mean wait | Busy fraction |
+|---|---|---|---|---|---|---|
+| 0.5 | 2000000/397448369 | 194 | 5 | 511973.1 | 583290.1 | 0.501691 |
+| 0.8 | 3200000/397448369 | 328 | 12 | 2376226.8 | 2333160.4 | 0.828341 |
+| 0.95 | 3800000/397448369 | 374 | 20 | 4993858.1 | 11082511.9 | 0.947158 |
+| 1.1 | 4400000/397448369 | 399 | 38 | 21200015.2 | none | 1.000000 |
+
+The percentiles of the three times are in nanoseconds:
+
+| Load | Percentile | Service | Wait | Sojourn |
+|---|---|---|---|---|
+| 0.5 | p50 | 991250 | 0 | 1314709 |
+| 0.5 | p90 | 1579459 | 1645459 | 2783084 |
+| 0.5 | p99 | 1746167 | 3137875 | 3958124 |
+| 0.8 | p50 | 991250 | 1596291 | 2617041 |
+| 0.8 | p90 | 1579459 | 5872250 | 6762167 |
+| 0.8 | p99 | 1746167 | 10022125 | 11175459 |
+| 0.95 | p50 | 991250 | 4049707 | 5113958 |
+| 0.95 | p90 | 1579459 | 10196207 | 11375998 |
+| 0.95 | p99 | 1746167 | 15124540 | 15913581 |
+| 1.1 | p50 | 991250 | 22859371 | 23997580 |
+| 1.1 | p90 | 1579459 | 28620329 | 29586370 |
+| 1.1 | p99 | 1746167 | 33336453 | 34332453 |
+
+Read the tables with these facts:
+
+- The service percentiles are the same at each load. A closed-loop test
+  at concurrency 1 sees these values only.
+- At the load 0.5, 194 of 400 requests wait. The p99 sojourn time is
+  3958124 ns, more than twice the p99 service time of 1746167 ns.
+- At the load 0.8, the p99 sojourn time is 11175459 ns, more than six
+  times the p99 service time. The simulated mean wait of 2376226.8 ns is
+  near the M/G/1 value of 2333160.4 ns.
+- At the load 0.95, the simulated mean wait is 4993858.1 ns, less than
+  half of the M/G/1 value of 11082511.9 ns. Near full load, the queue
+  needs many more than 400 requests to reach its steady state. Thus 400
+  requests do not measure the steady-state wait at this load.
+- At the load 1.1, the server cannot keep up. 399 of 400 requests wait,
+  and the wait grows during the whole run.
+
+## What this changes for a load test
+
+A closed-loop load test reports the service time. When the real arrivals
+do not wait for the server, the latency that a client sees includes the
+queue wait. Near full load, that wait is much larger than the service
+time. Use these steps for the real Day 87 load test with `vllm bench
+serve`:
+
+1. Run the test with a request rate, not only with a fixed concurrency.
+   An open-loop rate shows the queue wait.
+2. Give the offered load or the request rate beside each latency
+   percentile.
+3. Near full load, send many more requests, or give the result as a
+   value that is not a steady state.
+4. Keep the per-request send times and finish times, so that a test can
+   split the latency into the wait and the service.
+
+A batching server does not serve one request at a time. This model thus
+does not predict the latency of vLLM. It shows only how a closed loop
+hides the queue.
+
+## Evidence boundary
+
+- `new_measurement` and `server_ran` are false.
+- `queue_model` and `service_times_recorded` are true.
+- `gpu_nvidia`, `vllm` and `production_claim` are false.
+
+## Pinned seal
+
+The report of `config/arrivals.json` has the seal
+`5a21b0753dc6b696be01e0cae20d85a438b4099f2b83760425a3a4b9acc1ffa1`. The
+seal is the SHA-256 of the canonical JSON of the report without its
+`report_sha256` field. It finds drift and changes. It is not a signature.
