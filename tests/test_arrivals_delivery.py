@@ -42,6 +42,11 @@ FIGURES = (
         "At the load 1.1, 399 of 400 requests wait.",
         "399 of 400 requests wait, and the wait grows during the whole run.",
     ),
+    (
+        "At the load 0.95, a closed-loop sender on the same schedule records a p99 "
+        "of 1746167 ns. The p99 from the intended send time is 15913581 ns.",
+        "| 0.95 | 374 | 388 | 17029040 | 1746167 | 15913581 | 14167414 |",
+    ),
 )
 
 
@@ -125,5 +130,7 @@ def test_the_progress_milestone_keeps_the_real_load_test_pending():
         "At the load 0.95, 400 requests do not reach the steady state.",
         "A real load test with a request rate is pending.",
         "](docs/open-loop-arrivals-lab.md)",
+        "A closed-loop sender on the same schedule records the service time only.",
+        "This is coordinated omission.",
     ):
         assert words in milestone, words

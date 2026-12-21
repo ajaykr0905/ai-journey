@@ -2910,6 +2910,9 @@ measurement, and no server ran for it. The installed command
 - `report` draws seeded open-loop arrivals for each load and serves them
   in a one-server queue. It gives the percentiles of the service time, the
   wait and the sojourn time, and the mean wait beside the M/G/1 formula.
+  It also runs a closed-loop sender on the same schedule. It gives the
+  latency that this sender records beside the latency from the intended
+  send time.
 - `verify` computes each number again with code of its own.
 
 The guide shows the same commands in the form
@@ -2932,6 +2935,8 @@ The report seal is
 - At the load 0.95, the simulated mean wait is 4993858.1 ns. The M/G/1
   value is 11082511.9 ns, so 400 requests do not reach the steady state.
 - At the load 1.1, 399 of 400 requests wait.
+- At the load 0.95, a closed-loop sender on the same schedule records a
+  p99 of 1746167 ns. The p99 from the intended send time is 15913581 ns.
 
 The commands exit 0 on success, and `verify` exits 1 for a report that
 fails verification. They exit 2 for bad input or a file that the command
