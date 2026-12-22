@@ -11,6 +11,7 @@ from ai_journey import dispatch_verify
 from ai_journey.dispatch_config import load_config
 from ai_journey.dispatch_replicas import POLICIES
 from ai_journey.dispatch_report import sealed_report
+from ai_journey.dispatch_stale import STALE_POLICIES
 from ai_journey.dispatch_verify import DispatchVerificationError, verify_report
 from ai_journey.memory_access_report import report_digest
 
@@ -42,6 +43,7 @@ def test_the_verifier_imports_rules_and_checks_but_no_builder_code():
     }
 
     assert dispatch_verify.ORDER == POLICIES
+    assert dispatch_verify.STALE_ORDER == STALE_POLICIES
     assert not imported & {
         "arrival_times",
         "build_report",
@@ -50,7 +52,9 @@ def test_the_verifier_imports_rules_and_checks_but_no_builder_code():
         "erlang_c",
         "run_central",
         "run_dispatch",
+        "run_stale",
         "sample_index",
+        "stale_blocks",
         "sealed_report",
         "service_times",
         "split_mean_wait",
@@ -81,6 +85,18 @@ def test_the_verifier_imports_rules_and_checks_but_no_builder_code():
         lambda r: r["rows"][1].update(slot_probability="1/2"),
         lambda r: r["rows"].pop(),
         lambda r: r["rows"][11]["policies"].pop(),
+        lambda r: r["rows"][10]["stale"][2]["policies"][0].update(largest_herd=1),
+        lambda r: r["rows"][10]["stale"][2]["policies"][3].update(mean_wait_ns="0.0"),
+        lambda r: r["rows"][4]["stale"][0]["policies"][1]["percentiles"][2].update(
+            sojourn_ns=1
+        ),
+        lambda r: r["rows"][7]["stale"][1].update(refresh_ns=1000),
+        lambda r: r["rows"][5]["stale"].pop(),
+        lambda r: r["rows"][0]["stale"].append({"refresh_ns": 100000}),
+        lambda r: r["rules"]["stale_policies"].update(
+            **{"counted-two-choices": "one random choice"}
+        ),
+        lambda r: r["rules"].update(board="the board reads at each arrival"),
         lambda r: r["service"].update(drawn_mean_ns="992399.3"),
         lambda r: r["evidence_boundary"].update(server_ran=True),
         lambda r: r["rules"]["policies"].update(random="request i goes to replica 0"),

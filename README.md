@@ -2988,7 +2988,7 @@ ai-journey-dispatch verify --config config/dispatch.json \
 ```
 
 The report seal is
-`4c53d3105fc6586be104e4b92b7d40658a2dd4cd8b68e42adc37a46cc23c2785`.
+`684d8b7576bf1f8f4a32adbddf72ba78a03a99695167b65c96dedf59da759cf2`.
 
 - Each request gets a seeded draw of the 24 recorded samples. The samples
   have a mean of 992399.3 ns.

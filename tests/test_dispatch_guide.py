@@ -245,6 +245,8 @@ def test_the_rules_section_gives_each_rule_and_policy():
         "service",
         "dispatch",
         "policies",
+        "board",
+        "stale_policies",
         "central",
         "model",
         "percentile",

@@ -242,6 +242,6 @@ the latency of vLLM behind a load balancer.
 ## Pinned seal
 
 The report of `config/dispatch.json` has the seal
-`4c53d3105fc6586be104e4b92b7d40658a2dd4cd8b68e42adc37a46cc23c2785`. The
+`684d8b7576bf1f8f4a32adbddf72ba78a03a99695167b65c96dedf59da759cf2`. The
 seal is the SHA-256 of the canonical JSON of the report without its
 `report_sha256` field. It finds drift and changes. It is not a signature.
