@@ -12,7 +12,13 @@ SERVICES = (6, 2, 5, 1, 4, 7, 3, 2)
 
 def test_each_policy_has_a_rule():
     assert set(POLICY_RULES) == set(POLICIES)
-    assert POLICIES[:4] == ("random", "round-robin", "shortest-queue", "two-choices")
+    assert POLICIES == (
+        "random",
+        "round-robin",
+        "shortest-queue",
+        "two-choices",
+        "least-work",
+    )
 
 
 def seen(run, index, replica):
@@ -96,6 +102,42 @@ def test_two_choices_over_two_replicas_never_takes_the_longer_queue():
 
     for index, replica in enumerate(run.assigned):
         assert seen(run, index, replica) <= seen(run, index, 1 - replica)
+
+
+def test_least_work_by_hand():
+    run = run_dispatch(ARRIVALS, SERVICES, 2, "least-work")
+
+    # Request 2 finds 4 ns of work at replica 0 and 1 ns at replica 1.
+    # Request 6 finds 2 ns at replica 0 and 6 ns at replica 1, so it does not
+    # wait behind the long request 5 as with the shortest queue.
+    assert run.assigned == (0, 1, 1, 0, 0, 1, 0, 0)
+    assert run.starts == (0, 1, 3, 6, 10, 11, 14, 30)
+    assert run.waits == (0, 0, 1, 3, 0, 0, 2, 0)
+    assert run.finishes == (6, 3, 8, 7, 14, 18, 17, 32)
+    assert run.in_replica == (0, 0, 1, 1, 0, 0, 1, 0)
+
+
+def test_least_work_takes_the_lowest_replica_that_frees_first():
+    arrivals = sorted(ARRIVALS * 3)
+    run = run_dispatch(arrivals, SERVICES * 3, 3, "least-work")
+
+    for index, replica in enumerate(run.assigned):
+        work = []
+        for other in range(3):
+            mine = [
+                earlier for earlier in range(index) if run.assigned[earlier] == other
+            ]
+            free = run.finishes[mine[-1]] if mine else 0
+            work.append(max(0, free - arrivals[index]))
+        assert replica == work.index(min(work))
+        assert run.waits[index] == min(work)
+
+
+def test_least_work_looks_at_the_service_times():
+    one = run_dispatch(ARRIVALS, SERVICES, 2, "least-work")
+    other = run_dispatch(ARRIVALS, tuple(reversed(SERVICES)), 2, "least-work")
+
+    assert one.assigned != other.assigned
 
 
 @pytest.mark.parametrize("policy", ["random", "round-robin"])

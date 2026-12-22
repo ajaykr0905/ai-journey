@@ -23,6 +23,11 @@ in service, when the request arrives:
 - ``two-choices`` looks at two different seeded replicas only and sends
   the request to the one with fewer requests, or to the first on a tie.
 
+The ``least-work`` policy knows the service time of each request that a
+replica holds. It sends the request to the replica whose work frees first,
+and to the lowest such index on a tie. Its wait is then the least work
+left over all replicas.
+
 A request that arrives at the time when another one finishes sees that
 replica without it. Requests at one time arrive in index order. Nothing
 here imports torch or numpy.
@@ -54,6 +59,10 @@ POLICY_RULES = {
         "request i looks at the two choices of request i only and goes to the "
         "one with fewer requests that have finish > a[i], or to the first on "
         "a tie"
+    ),
+    "least-work": (
+        "request i goes to the lowest replica index with the least work left "
+        "max(0, free - a[i]), with free the finish of its last request or 0"
     ),
 }
 POLICIES = tuple(POLICY_RULES)
@@ -100,7 +109,12 @@ def _times(values: object, label: str) -> tuple[int, ...]:
 
 
 def _pick(
-    policy: str, seed: int, request: int, replicas: int, counts: list[int]
+    policy: str,
+    seed: int,
+    request: int,
+    replicas: int,
+    counts: list[int],
+    work: list[int],
 ) -> int:
     if policy == "random":
         return choice(seed, request, 0, replicas)
@@ -108,6 +122,8 @@ def _pick(
         return request % replicas
     if policy == "shortest-queue":
         return counts.index(min(counts))
+    if policy == "least-work":
+        return work.index(min(work))
     first, second = two_choices(seed, request, replicas)
     return second if counts[second] < counts[first] else first
 
@@ -144,7 +160,8 @@ def run_dispatch(
             while queue and queue[0] <= arrival:
                 queue.popleft()
         counts = [len(queue) for queue in pending]
-        replica = _pick(policy, seed, request, replicas, counts)
+        work = [max(0, finish - arrival) for finish in free]
+        replica = _pick(policy, seed, request, replicas, counts, work)
         start = max(arrival, free[replica])
         finish = start + service
         assigned.append(replica)
