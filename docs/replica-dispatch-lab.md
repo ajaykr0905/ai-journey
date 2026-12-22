@@ -52,7 +52,8 @@ From a source checkout, the commands run the module.
   refused output prints no line.
 - `verify` checks a report file against the config and the source report.
   It rebuilds each number with code of its own and compares the canonical
-  bytes. A report file that is not canonical JSON fails.
+  bytes. A report file that is not canonical JSON fails. A pass prints one
+  line with the seal, the counts and the number of stale blocks.
 
 The exit code is 0 for a pass and 1 for a report that fails its check. It
 is 2 for bad input or a file that the command cannot read, and 130 for an

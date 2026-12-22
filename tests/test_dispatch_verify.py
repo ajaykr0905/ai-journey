@@ -30,6 +30,7 @@ def test_the_verifier_accepts_the_built_report():
         "requests": 1000,
         "policies": 5,
         "least_work_matches_central": 12,
+        "stale_blocks": 27,
     }
 
 

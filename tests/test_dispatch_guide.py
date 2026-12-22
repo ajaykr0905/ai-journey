@@ -243,6 +243,16 @@ def test_the_guide_states_the_lines_that_report_prints():
     )
 
 
+def test_the_guide_states_the_line_that_verify_prints():
+    stale = sum(len(row["stale"]) for row in report()["rows"])
+
+    assert stale == 27
+    assert (
+        "A pass prints one line with the seal, the counts and the number of "
+        "stale blocks." in flat(guide())
+    )
+
+
 def test_the_rules_section_gives_each_rule_and_policy():
     rules = flat(guide().split("\n## Rules\n", 1)[1].split("\n## ", 1)[0])
 

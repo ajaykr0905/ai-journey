@@ -175,7 +175,10 @@ def test_each_installed_command_prints_the_lines_that_the_job_requires(tmp_path)
     ]
     assert sealed.startswith(f"dispatch={PINNED_SHA256} ")
     (verified,) = required(f"{EVIDENCE}verify.txt")
-    assert verified.startswith(f"verified_dispatch={PINNED_SHA256} ")
+    assert verified == (
+        f"verified_dispatch={PINNED_SHA256} rows=12 requests=1000 policies=5 "
+        "least_work_matches_central=12 stale_blocks=27"
+    )
 
 
 def test_the_installed_verify_reads_the_report_that_the_job_builds():

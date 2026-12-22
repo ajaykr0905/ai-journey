@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "config/dispatch.json"
 VERIFIED = (
     f"verified_dispatch={PINNED_SHA256} rows=12 requests=1000 policies=5 "
-    "least_work_matches_central=12"
+    "least_work_matches_central=12 stale_blocks=27"
 )
 
 

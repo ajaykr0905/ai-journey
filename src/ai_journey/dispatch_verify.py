@@ -380,4 +380,5 @@ def verify_report(
         "least_work_matches_central": sum(
             row["least_work_matches_central"] for row in expected["rows"]
         ),
+        "stale_blocks": sum(len(row["stale"]) for row in expected["rows"]),
     }

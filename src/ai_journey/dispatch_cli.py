@@ -107,7 +107,8 @@ def _verify(args: argparse.Namespace) -> int:
     print(
         f"verified_dispatch={summary['report_sha256']} rows={summary['rows']} "
         f"requests={summary['requests']} policies={summary['policies']} "
-        f"least_work_matches_central={summary['least_work_matches_central']}"
+        f"least_work_matches_central={summary['least_work_matches_central']} "
+        f"stale_blocks={summary['stale_blocks']}"
     )
     return EXIT_OK
 

@@ -3341,7 +3341,7 @@ jobs:
           grep -Fx "dispatch=684d8b7576bf1f8f4a32adbddf72ba78a03a99695167b65c96dedf59da759cf2 rows=12 requests=1000 policies=5 least_work_matches_central=12 new_measurement=false" "$RUNNER_TEMP/dispatch-evidence/report.txt"
           ai-journey-dispatch verify --config "$GITHUB_WORKSPACE/config/dispatch.json" --report "$RUNNER_TEMP/dispatch-evidence/dispatch.json" > "$RUNNER_TEMP/dispatch-evidence/verify.txt"
           cat "$RUNNER_TEMP/dispatch-evidence/verify.txt"
-          grep -Fx "verified_dispatch=684d8b7576bf1f8f4a32adbddf72ba78a03a99695167b65c96dedf59da759cf2 rows=12 requests=1000 policies=5 least_work_matches_central=12" "$RUNNER_TEMP/dispatch-evidence/verify.txt"
+          grep -Fx "verified_dispatch=684d8b7576bf1f8f4a32adbddf72ba78a03a99695167b65c96dedf59da759cf2 rows=12 requests=1000 policies=5 least_work_matches_central=12 stale_blocks=27" "$RUNNER_TEMP/dispatch-evidence/verify.txt"
       - name: Retain the report, the verify line, the test results and the package
         if: always()
         uses: actions/upload-artifact@v4
