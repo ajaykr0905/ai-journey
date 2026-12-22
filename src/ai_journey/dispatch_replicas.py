@@ -9,11 +9,19 @@ arrivals lab on its own requests:
   at the same replica,
 - ``wait[i] = start[i] - a[i]`` and ``finish[i] = start[i] + s[i]``.
 
-A dispatch policy picks the replica of each request. This module has the
-two policies that do not look at the replicas:
+A dispatch policy picks the replica of each request. Two policies do not
+look at the replicas:
 
 - ``random`` sends request ``i`` to a seeded uniform choice,
 - ``round-robin`` sends request ``i`` to replica ``i mod n``.
+
+Two policies count the requests that each replica holds, in its queue or
+in service, when the request arrives:
+
+- ``shortest-queue`` sends the request to the replica with the fewest
+  requests, and to the lowest such index when two or more tie,
+- ``two-choices`` looks at two different seeded replicas only and sends
+  the request to the one with fewer requests, or to the first on a tie.
 
 A request that arrives at the time when another one finishes sees that
 replica without it. Requests at one time arrive in index order. Nothing
@@ -26,7 +34,7 @@ from collections import deque
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from .dispatch_draws import DispatchError, choice
+from .dispatch_draws import DispatchError, choice, two_choices
 
 MAX_REPLICAS = 64
 DISPATCH_RULE = (
@@ -38,6 +46,15 @@ DISPATCH_RULE = (
 POLICY_RULES = {
     "random": "request i goes to draw 0 of request i over the n replicas",
     "round-robin": "request i goes to replica i mod n",
+    "shortest-queue": (
+        "request i goes to the lowest replica index with the fewest requests "
+        "that have finish > a[i]"
+    ),
+    "two-choices": (
+        "request i looks at the two choices of request i only and goes to the "
+        "one with fewer requests that have finish > a[i], or to the first on "
+        "a tie"
+    ),
 }
 POLICIES = tuple(POLICY_RULES)
 
@@ -82,10 +99,17 @@ def _times(values: object, label: str) -> tuple[int, ...]:
     return found
 
 
-def _pick(policy: str, seed: int, request: int, replicas: int) -> int:
+def _pick(
+    policy: str, seed: int, request: int, replicas: int, counts: list[int]
+) -> int:
     if policy == "random":
         return choice(seed, request, 0, replicas)
-    return request % replicas
+    if policy == "round-robin":
+        return request % replicas
+    if policy == "shortest-queue":
+        return counts.index(min(counts))
+    first, second = two_choices(seed, request, replicas)
+    return second if counts[second] < counts[first] else first
 
 
 def run_dispatch(
@@ -119,7 +143,8 @@ def run_dispatch(
         for queue in pending:
             while queue and queue[0] <= arrival:
                 queue.popleft()
-        replica = _pick(policy, seed, request, replicas)
+        counts = [len(queue) for queue in pending]
+        replica = _pick(policy, seed, request, replicas, counts)
         start = max(arrival, free[replica])
         finish = start + service
         assigned.append(replica)
