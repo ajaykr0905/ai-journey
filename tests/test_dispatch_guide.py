@@ -1,0 +1,301 @@
+"""Tests that the replica dispatch guide states what the sealed report holds."""
+
+import re
+import shlex
+from fractions import Fraction
+from pathlib import Path
+
+from ai_journey import dispatch_cli
+from ai_journey.dispatch_config import load_config
+from ai_journey.dispatch_replicas import POLICIES, POLICY_RULES
+from ai_journey.dispatch_report import EVIDENCE_BOUNDARY, summary_lines
+from ai_journey.dispatch_services import service_samples
+from ai_journey.matmul_model_traffic import decimal_text
+from test_dispatch_report import report
+
+ROOT = Path(__file__).resolve().parents[1]
+GUIDE = ROOT / "docs/replica-dispatch-lab.md"
+PATH = ROOT / "config/dispatch.json"
+CONFIG = load_config(PATH)
+SOURCE = (ROOT / CONFIG.source_path).read_bytes()
+POLICY_HEADER = (
+    "| Replicas | Load | Random | Round-robin | Shortest queue | Two choices | "
+    "Least work | Central queue |"
+)
+MODEL_HEADER = (
+    "| Replicas | Load | Slot probability | Erlangs | Erlang C | Split model | "
+    "Central model | Most in central queue |"
+)
+BALANCE_HEADER = "| Policy | Waited | Most at one replica | Requests per replica |"
+
+
+def guide():
+    return GUIDE.read_text(encoding="utf-8")
+
+
+def flat(text):
+    return " ".join(text.split())
+
+
+def tables(header):
+    """Each table under ``header``, as lists of cells."""
+
+    lines = guide().splitlines()
+    found = []
+    for start in [index for index, line in enumerate(lines) if line == header]:
+        rows = []
+        for line in lines[start + 2 :]:
+            if not line.startswith("|"):
+                break
+            rows.append([cell.strip() for cell in line.strip("|").split("|")])
+        found.append(rows)
+    return found
+
+
+def rows():
+    return {(row["replicas"], row["load"]): row for row in report()["rows"]}
+
+
+def policies(row):
+    return {item["policy"]: item for item in row["policies"]}
+
+
+def test_the_mean_wait_and_tail_tables_match_the_report():
+    waits, tails = tables(POLICY_HEADER)
+
+    assert waits == [
+        [str(row["replicas"]), row["load"]]
+        + [item["mean_wait_ns"] for item in row["policies"]]
+        + [row["central"]["mean_wait_ns"]]
+        for row in report()["rows"]
+    ]
+    assert tails == [
+        [str(row["replicas"]), row["load"]]
+        + [str(item["percentiles"][-1]["sojourn_ns"]) for item in row["policies"]]
+        + [str(row["central"]["percentiles"][-1]["sojourn_ns"])]
+        for row in report()["rows"]
+    ]
+    assert not any(
+        item["is_maximum"]
+        for row in report()["rows"]
+        for block in [*row["policies"], row["central"]]
+        for item in block["percentiles"]
+    )
+
+
+def test_the_model_table_matches_the_report():
+    (found,) = tables(MODEL_HEADER)
+
+    assert found == [
+        [
+            str(row["replicas"]),
+            row["load"],
+            row["slot_probability"],
+            row["offered_erlangs"],
+            row["model"]["erlang_c"],
+            row["model"]["split_mean_wait_ns"],
+            row["model"]["central_mean_wait_ns"],
+            str(row["central"]["max_in_system"]),
+        ]
+        for row in report()["rows"]
+    ]
+
+
+def test_the_balance_table_matches_the_report():
+    (found,) = tables(BALANCE_HEADER)
+
+    assert found == [
+        [
+            item["policy"],
+            str(item["waited"]),
+            str(item["max_in_replica"]),
+            " ".join(str(value) for value in item["requests_per_replica"]),
+        ]
+        for item in rows()[(4, "0.8")]["policies"]
+    ]
+
+
+def test_the_service_facts_match_the_report():
+    service = report()["service"]
+    samples = service_samples(CONFIG, SOURCE)
+    mean = Fraction(sum(samples), len(samples))
+    second = Fraction(sum(value * value for value in samples), len(samples))
+    text = flat(guide())
+
+    assert (
+        f"The 24 samples have a mean of {service['sample_mean_ns']} ns, and the "
+        f"1000 drawn service times have a mean of {service['drawn_mean_ns']} ns."
+        in text
+    )
+    spread = decimal_text(second / mean / mean - 1, 4)
+    assert f"the samples is {spread}, so the service times have a small" in text
+    assert Fraction(spread) < Fraction(1, 4)
+    p50, p90, p99 = (item["service_ns"] for item in service["percentiles"])
+    assert f"are {p50}, {p90} and {p99} ns." in text
+
+
+def test_the_policy_facts_match_the_report():
+    text = flat(guide())
+    found = rows()
+
+    assert all(row["least_work_matches_central"] for row in found.values())
+    assert "In each of the 12 rows, the least-work policy gives each request" in text
+    random = policies(found[(8, "0.8")])["random"]
+    central = found[(8, "0.8")]["central"]
+    assert (
+        f"the random split waits {random['mean_wait_ns']} ns on average, and the "
+        f"central queue waits {central['mean_wait_ns']} ns." in text
+    )
+    for replicas in (4, 8):
+        for load in CONFIG.loads:
+            mean = {
+                name: Fraction(item["mean_wait_ns"])
+                for name, item in policies(found[(replicas, load)]).items()
+            }
+            order = sorted(mean, key=mean.get)
+            assert order[:2] == ["least-work", "shortest-queue"]
+            faster = mean["round-robin"] < mean["two-choices"]
+            assert faster == (load != "0.95"), (replicas, load)
+    assert "Shortest queue comes second to least work in each row with 4 or 8" in text
+    assert "At the loads 0.5 and 0.8 with 4 or 8 replicas, round-robin waits" in text
+    assert "At the load 0.95, two choices waits less." in text
+
+
+def test_the_tail_facts_match_the_report():
+    text = flat(guide())
+    found = rows()
+    low = policies(found[(8, "0.5")])["least-work"]
+    high = policies(found[(8, "0.95")])
+    pair = policies(found[(2, "0.95")])
+
+    assert (
+        low["percentiles"][-1]["sojourn_ns"]
+        == report()["service"]["percentiles"][-1]["service_ns"]
+    )
+    assert f"Only {low['waited']} of 1000 requests wait." in text
+    assert (
+        f"the random split gives a p99 of {high['random']['percentiles'][-1]['sojourn_ns']}"
+        f" ns, and least work gives {high['least-work']['percentiles'][-1]['sojourn_ns']}"
+        " ns." in text
+    )
+    assert (
+        pair["shortest-queue"]["percentiles"][-1]["sojourn_ns"]
+        < pair["least-work"]["percentiles"][-1]["sojourn_ns"]
+    )
+
+
+def test_the_model_facts_match_the_report():
+    text = flat(guide())
+    found = rows()
+    four = found[(4, "0.8")]
+    one = found[(1, "0.95")]
+
+    assert {found[(n, "0.8")]["model"]["split_mean_wait_ns"] for n in (1, 2, 4, 8)} == {
+        "2329449.4"
+    }
+    assert "the split model gives 2329449.4 ns for each replica count." in text
+    assert (
+        f"the central queue waits {four['central']['mean_wait_ns']} ns. The "
+        f"Allen-Cunneen value is {four['model']['central_mean_wait_ns']} ns." in text
+    )
+    assert (
+        f"the run waits {one['central']['mean_wait_ns']} ns and the M/G/1 value is "
+        f"{one['model']['split_mean_wait_ns']} ns." in text
+    )
+    assert 2 * Fraction(one["central"]["mean_wait_ns"]) < Fraction(
+        one["model"]["split_mean_wait_ns"]
+    )
+    assert "This is an approximation, not an exact M/G/n result." in text
+
+
+def test_the_balance_facts_match_the_report():
+    text = flat(guide())
+    found = policies(rows()[(4, "0.8")])
+
+    assert found["round-robin"]["requests_per_replica"] == [250] * 4
+    for name in ("shortest-queue", "least-work"):
+        counts = found[name]["requests_per_replica"]
+        assert counts[0] == max(counts), name
+    assert found["shortest-queue"]["waited"] == min(
+        item["waited"] for item in found.values()
+    )
+    assert Fraction(found["least-work"]["mean_wait_ns"]) < Fraction(
+        found["shortest-queue"]["mean_wait_ns"]
+    )
+    assert "Round-robin gives each replica 250 requests" in text
+    assert "Shortest queue has the fewest requests that wait" in text
+
+
+def test_the_guide_states_the_lines_that_report_prints():
+    lines = summary_lines(report())
+    kinds = [line.split()[0] for line in lines]
+
+    assert len(lines) == 2 * len(report()["rows"]) + 1
+    assert kinds.count("dispatch") == kinds.count("tail") == 12
+    assert kinds[-1].startswith("dispatch=")
+    assert "It prints two lines for each row and then the seal." in flat(guide())
+
+
+def test_the_rules_section_gives_each_rule_and_policy():
+    rules = flat(guide().split("\n## Rules\n", 1)[1].split("\n## ", 1)[0])
+
+    assert set(report()["rules"]) == {
+        "arrivals",
+        "choice",
+        "service",
+        "dispatch",
+        "policies",
+        "central",
+        "model",
+        "percentile",
+    }
+    for label in (
+        "- Arrivals:",
+        "- Load:",
+        "- Service:",
+        "- Replica choice:",
+        "- Dispatch:",
+        "- Central queue:",
+        "- Percentiles:",
+    ):
+        assert label in rules, label
+    for policy in POLICIES:
+        assert f"- `{policy}`:" in rules, policy
+    assert set(POLICY_RULES) == set(POLICIES)
+    assert "`rho * n * slot_ns / mean(S)`" in rules
+    assert "`max(a[i], f)`" in rules
+
+
+def test_the_commands_parse_and_name_real_files():
+    text = guide()
+    block = text.split("```bash\n", 1)[1].split("```", 1)[0]
+    commands = [shlex.split(line) for line in block.replace("\\\n", " ").splitlines()]
+
+    assert len(commands) == 2
+    for argv in commands:
+        assert argv[:4] == ["PYTHONPATH=src", "python", "-m", "ai_journey.dispatch_cli"]
+        args = dispatch_cli.build_parser().parse_args(argv[4:])
+        assert (ROOT / args.config).resolve() == PATH
+    assert f"`{dispatch_cli.PROG}`" in text
+
+
+def test_the_guide_names_the_seal_and_the_boundary():
+    text = flat(guide())
+
+    assert f"`{report()['report_sha256']}`" in text
+    for key, value in EVIDENCE_BOUNDARY.items():
+        if type(value) is bool:
+            assert f"`{key}`" in text, key
+    assert "`new_measurement` and `server_ran` are false." in text
+    assert "not as a measurement" in text
+
+
+def test_the_guide_is_ascii_and_narrow_outside_its_tables():
+    text = guide()
+
+    assert text.isascii()
+    assert all(
+        len(line) <= 82 for line in text.splitlines() if not line.startswith("|")
+    )
+    assert "/Users/" not in text
+    assert re.search(r"[\w.+-]+@[\w-]+\.[\w.-]+", text) is None
