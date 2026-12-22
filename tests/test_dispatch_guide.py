@@ -10,6 +10,7 @@ from ai_journey.dispatch_config import load_config
 from ai_journey.dispatch_replicas import POLICIES, POLICY_RULES
 from ai_journey.dispatch_report import EVIDENCE_BOUNDARY, summary_lines
 from ai_journey.dispatch_services import service_samples
+from ai_journey.dispatch_stale import STALE_POLICIES, STALE_POLICY_RULES
 from ai_journey.matmul_model_traffic import decimal_text
 from test_dispatch_report import report
 
@@ -275,12 +276,22 @@ def test_the_rules_section_gives_each_rule_and_policy():
         "- Replica choice:",
         "- Dispatch:",
         "- Central queue:",
+        "- Board:",
+        "- Largest herd:",
         "- Percentiles:",
     ):
         assert label in rules, label
-    for policy in POLICIES:
+    for policy in POLICIES + STALE_POLICIES:
         assert f"- `{policy}`:" in rules, policy
     assert set(POLICY_RULES) == set(POLICIES)
+    assert set(STALE_POLICY_RULES) == set(STALE_POLICIES)
+    periods = ", ".join(str(item) for item in CONFIG.refresh_ns[:-1])
+    assert f"{periods} and {CONFIG.refresh_ns[-1]} ns" in rules
+    assert "`b = k * refresh_ns`" in rules
+    assert "`max(0, free - b)`" in rules
+    for row in report()["rows"]:
+        assert bool(row["stale"]) == (row["replicas"] > 1)
+    assert "Each stale and counted policy runs only for 2, 4 and 8 replicas." in rules
     assert "`rho * n * slot_ns / mean(S)`" in rules
     assert "`max(a[i], f)`" in rules
 

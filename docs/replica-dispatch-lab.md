@@ -78,6 +78,13 @@ interrupt.
   replica.
 - Central queue: one FIFO queue for `n` servers. Request `i` starts at
   `max(a[i], f)`, with `f` the earliest time when a server is free.
+- Board: the board reads the replicas at the times `b = k * refresh_ns`,
+  with the read periods 100000, 1000000 and 10000000 ns. A request that
+  arrives in `[b, b + refresh_ns)` sees the board of time `b`. For each
+  replica, the board holds the count of the requests with `a < b` and
+  `finish > b`, and the work left `max(0, free - b)`.
+- Largest herd: the most requests that one read period sends to one
+  replica.
 - Percentiles: the nearest rank over the 1000 requests, as in the latency
   tails lab.
 
@@ -95,6 +102,22 @@ The five policies:
 The arrivals lab gives request `i` the sample `i mod 24`. Round-robin over
 2, 4 or 8 replicas would then send the same few samples to each replica
 every time, so this lab draws the samples.
+
+The five stale and counted policies:
+
+- `stale-shortest-queue`: the replica with the fewest requests on the
+  board of the period, and the lowest index on a tie.
+- `stale-two-choices`: the two choices of the request, and the one of the
+  two with fewer requests on the board. On a tie, the first.
+- `stale-least-work`: the replica with the least work left on the board,
+  and the lowest index on a tie.
+- `counted-shortest-queue`: as `stale-shortest-queue`, but each count adds
+  the requests that the balancer sent to that replica in the period.
+- `counted-two-choices`: as `stale-two-choices`, with the same added
+  counts.
+
+Each stale and counted policy runs only for 2, 4 and 8 replicas. With one
+replica, every policy gives the same queue.
 
 ## The service times
 
