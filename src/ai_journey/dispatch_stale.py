@@ -16,7 +16,11 @@ A board that reads at each slot of the slot arrivals is the fresh policy,
 because each slot holds one arrival at most. A board that never reads
 again shows empty replicas. The shortest-queue policy then sends each
 request to replica 0, and so does the least-work policy. The two-choices
-policy takes its first draw, as the random policy does. Each replica still serves its requests in arrival
+policy takes its first draw, as the random policy does.
+
+The counted policies add the requests that the balancer itself sent to
+each replica since the read. With a board that never reads again, those
+counts are the sends, so the counted shortest-queue policy is round-robin. Each replica still serves its requests in arrival
 order. Nothing here imports torch or numpy.
 """
 
@@ -50,15 +54,28 @@ STALE_POLICY_RULES = {
         "request i goes to the lowest replica index with the least work left "
         "on the board of its period"
     ),
+    "counted-shortest-queue": (
+        "request i goes to the lowest replica index with the fewest requests "
+        "on the board of its period plus the requests sent there in that "
+        "period before i"
+    ),
 }
 STALE_POLICIES = tuple(STALE_POLICY_RULES)
 
 
 def _pick(
-    policy: str, seed: int, request: int, board: list[int], work: list[int]
+    policy: str,
+    seed: int,
+    request: int,
+    board: list[int],
+    work: list[int],
+    sent: list[int],
 ) -> int:
     if policy == "stale-shortest-queue":
         return board.index(min(board))
+    if policy == "counted-shortest-queue":
+        counted = [shown + mine for shown, mine in zip(board, sent)]
+        return counted.index(min(counted))
     if policy == "stale-least-work":
         return work.index(min(work))
     first, second = two_choices(seed, request, len(board))
@@ -97,6 +114,7 @@ def run_stale(
     period = None
     board: list[int] = []
     work: list[int] = []
+    sent: list[int] = []
     assigned, starts, finishes, waits, in_replica = [], [], [], [], []
     for request, (arrival, service) in enumerate(zip(arrivals, services)):
         start_of_period = arrival - arrival % refresh_ns
@@ -105,10 +123,12 @@ def run_stale(
             period = start_of_period
             board = [len(times) - bisect_right(times, period) for times in done]
             work = [max(0, times[-1] - period) if times else 0 for times in done]
+            sent = [0] * replicas
         for queue in pending:
             while queue and queue[0] <= arrival:
                 queue.popleft()
-        replica = _pick(policy, seed, request, board, work)
+        replica = _pick(policy, seed, request, board, work, sent)
+        sent[replica] += 1
         free = done[replica][-1] if done[replica] else 0
         start = max(arrival, free)
         finish = start + service

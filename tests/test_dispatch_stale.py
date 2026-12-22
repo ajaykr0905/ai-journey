@@ -25,10 +25,11 @@ def seeded(replicas, count=600):
 
 def test_each_stale_policy_has_a_rule():
     assert set(STALE_POLICY_RULES) == set(STALE_POLICIES)
-    assert STALE_POLICIES[:3] == (
+    assert STALE_POLICIES[:4] == (
         "stale-shortest-queue",
         "stale-two-choices",
         "stale-least-work",
+        "counted-shortest-queue",
     )
 
 
@@ -120,6 +121,40 @@ def test_least_work_from_a_board_that_never_reads_again_uses_replica_0():
     run = run_stale(arrivals, times, 2, "stale-least-work", arrivals[-1] + 1).run
 
     assert set(run.assigned) == {0}
+
+
+def test_counted_shortest_queue_by_hand():
+    run = run_stale(ARRIVALS, SERVICES, 2, "counted-shortest-queue", 10).run
+
+    # The board of time 0 shows two empty replicas, but the balancer counts
+    # its own sends, so the first four requests alternate. The board of time
+    # 10 shows request 2 at replica 0. Request 6 then counts 1 + 1 requests
+    # at replica 0 and 0 + 1 at replica 1.
+    assert run.assigned == (0, 1, 0, 1, 1, 0, 1, 0)
+    assert run.starts == (0, 1, 6, 3, 10, 11, 14, 30)
+    assert run.waits == (0, 0, 4, 0, 0, 0, 2, 0)
+
+
+@pytest.mark.parametrize("replicas", [1, 2, 4, 8])
+def test_counted_shortest_queue_of_each_slot_is_the_fresh_policy(replicas):
+    arrivals, times = seeded(replicas)
+    stale = run_stale(arrivals, times, replicas, "counted-shortest-queue", SLOT).run
+    fresh = run_dispatch(arrivals, times, replicas, "shortest-queue")
+
+    assert stale.assigned == fresh.assigned
+
+
+@pytest.mark.parametrize("replicas", [2, 4, 8])
+def test_counted_shortest_queue_that_never_reads_again_is_round_robin(replicas):
+    # With an empty board, the counts are the sends, so the fewest sends go
+    # round the replicas in order.
+    arrivals, times = seeded(replicas)
+    span = arrivals[-1] + 1
+    run = run_stale(arrivals, times, replicas, "counted-shortest-queue", span).run
+    fresh = run_dispatch(arrivals, times, replicas, "round-robin")
+
+    assert run.assigned == fresh.assigned
+    assert run.waits == fresh.waits
 
 
 def test_a_staler_board_waits_longer_here():
