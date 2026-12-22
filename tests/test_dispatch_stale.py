@@ -1,0 +1,87 @@
+"""Tests of dispatch from a stale board of the replica state."""
+
+from fractions import Fraction
+
+import pytest
+
+from ai_journey.arrivals_draws import arrival_times
+from ai_journey.arrivals_queue import run_queue
+from ai_journey.dispatch_draws import DispatchError
+from ai_journey.dispatch_replicas import run_dispatch
+from ai_journey.dispatch_stale import STALE_POLICIES, STALE_POLICY_RULES, run_stale
+from test_dispatch_central import services
+
+ARRIVALS = (0, 1, 2, 3, 10, 11, 12, 30)
+SERVICES = (6, 2, 5, 1, 4, 7, 3, 2)
+SLOT = 100
+
+
+def seeded(replicas, count=600):
+    """Slot arrivals near the load 0.8 of each replica, and their services."""
+
+    p = Fraction(replicas, 25)
+    return arrival_times(17, count, SLOT, p), services(count)
+
+
+def test_each_stale_policy_has_a_rule():
+    assert set(STALE_POLICY_RULES) == set(STALE_POLICIES)
+    assert STALE_POLICIES[0] == "stale-shortest-queue"
+
+
+def test_a_board_of_10_ns_by_hand():
+    run = run_stale(ARRIVALS, SERVICES, 2, "stale-shortest-queue", 10).run
+
+    # The board of time 0 shows two empty replicas, so the first four
+    # requests go to replica 0. The board of time 10 shows two requests at
+    # replica 0, so the next three go to replica 1.
+    assert run.assigned == (0, 0, 0, 0, 1, 1, 1, 0)
+    assert run.starts == (0, 6, 8, 13, 10, 14, 21, 30)
+    assert run.waits == (0, 5, 6, 10, 0, 3, 9, 0)
+    assert run.finishes == (6, 8, 13, 14, 14, 21, 24, 32)
+    # The replica counts at each arrival are the true counts, not the board.
+    assert run.in_replica == (0, 1, 2, 3, 0, 1, 2, 0)
+
+
+@pytest.mark.parametrize("replicas", [1, 2, 4, 8])
+def test_a_board_that_reads_at_each_slot_is_the_fresh_policy(replicas):
+    arrivals, times = seeded(replicas)
+    stale = run_stale(arrivals, times, replicas, "stale-shortest-queue", SLOT).run
+    fresh = run_dispatch(arrivals, times, replicas, "shortest-queue")
+
+    assert stale.assigned == fresh.assigned
+    assert stale.waits == fresh.waits
+
+
+def test_a_board_that_never_reads_again_sends_each_request_to_replica_0():
+    arrivals, times = seeded(4)
+    span = arrivals[-1] + 1
+    run = run_stale(arrivals, times, 4, "stale-shortest-queue", span).run
+
+    assert set(run.assigned) == {0}
+    assert run.waits == run_queue(arrivals, times).waits
+
+
+def test_a_staler_board_waits_longer_here():
+    arrivals, times = seeded(4)
+    waits = [
+        sum(run_stale(arrivals, times, 4, "stale-shortest-queue", refresh).run.waits)
+        for refresh in (SLOT, 10 * SLOT, 100 * SLOT, 1000 * SLOT)
+    ]
+
+    assert waits == sorted(waits)
+    assert waits[-1] > 10 * waits[0]
+
+
+@pytest.mark.parametrize(
+    "replicas,policy,refresh",
+    [
+        (2, "stale-shortest-queue", 0),
+        (2, "stale-shortest-queue", True),
+        (2, "stale-shortest-queue", 1.5),
+        (2, "shortest-queue", 10),
+        (0, "stale-shortest-queue", 10),
+    ],
+)
+def test_bad_stale_inputs_are_refused(replicas, policy, refresh):
+    with pytest.raises(DispatchError):
+        run_stale(ARRIVALS, SERVICES, replicas, policy, refresh)
