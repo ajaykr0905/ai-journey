@@ -277,6 +277,17 @@ arrival.
 | 8 | 0.95 | 1000000 | 4307450.4 | 2231941.0 | 4247046.6 | 1273470.8 | 2018645.6 |
 | 8 | 0.95 | 10000000 | 34132721.2 | 4196881.4 | 34132721.2 | 1501089.4 | 2307517.0 |
 
+- In each of the 27 lines, stale shortest queue waits more than the fresh
+  shortest queue.
+- With the read period 10000000 ns, stale shortest queue waits more than
+  random in each of the 9 rows. At 8 replicas and the load 0.8, it waits
+  26310544.0 ns on average, and random waits 2194722.0 ns.
+- Counted shortest queue waits less than random in each of the 27 lines.
+  At 8 replicas and the load 0.8 with the read period 10000000 ns, it
+  waits 385397.2 ns.
+- With the read period 10000000 ns, counted two choices waits less than
+  stale two choices in each of the 9 rows.
+
 ## The largest herd
 
 Each value is the most requests that one read period sends to one replica.
@@ -310,6 +321,13 @@ Each value is the most requests that one read period sends to one replica.
 | 8 | 0.95 | 100000 | 4 | 4 | 4 | 2 | 3 |
 | 8 | 0.95 | 1000000 | 17 | 7 | 17 | 3 | 5 |
 | 8 | 0.95 | 10000000 | 102 | 28 | 102 | 14 | 14 |
+
+- Stale shortest queue and stale least work have the same largest herd
+  in each of the 27 lines. Each of the two sends all the requests of a
+  period to one replica, because the board does not change in the period.
+- At 8 replicas and the load 0.95 with the read period 10000000 ns, stale
+  shortest queue sends 102 requests of one period to one replica. The
+  largest herd of counted shortest queue is 15 or less in each line.
 
 ## What this changes for a load balancer
 

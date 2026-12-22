@@ -247,6 +247,81 @@ def test_the_balance_facts_match_the_report():
     assert "Shortest queue has the fewest requests that wait" in text
 
 
+def stale_lines(period=None):
+    """Each stale block with its row, for one read period or for all."""
+
+    return [
+        (row, {item["policy"]: item for item in block["policies"]})
+        for row in report()["rows"]
+        for block in row["stale"]
+        if period is None or block["refresh_ns"] == period
+    ]
+
+
+def wait(item):
+    return Fraction(item["mean_wait_ns"])
+
+
+def test_the_stale_facts_match_the_report():
+    text = flat(guide())
+    every, longest = stale_lines(), stale_lines(10_000_000)
+
+    assert len(every) == 27 and len(longest) == 9
+    for row, stale in every:
+        fresh = policies(row)
+        assert wait(stale["stale-shortest-queue"]) > wait(fresh["shortest-queue"])
+        assert wait(stale["counted-shortest-queue"]) < wait(fresh["random"])
+    for row, stale in longest:
+        fresh = policies(row)
+        assert wait(stale["stale-shortest-queue"]) > wait(fresh["random"])
+        assert wait(stale["counted-two-choices"]) < wait(stale["stale-two-choices"])
+    (eight,) = [
+        stale for row, stale in longest if (row["replicas"], row["load"]) == (8, "0.8")
+    ]
+    random = policies(rows()[(8, "0.8")])["random"]["mean_wait_ns"]
+    stale_wait = eight["stale-shortest-queue"]["mean_wait_ns"]
+    counted_wait = eight["counted-shortest-queue"]["mean_wait_ns"]
+    for sentence in (
+        "In each of the 27 lines, stale shortest queue waits more than the "
+        "fresh shortest queue.",
+        "With the read period 10000000 ns, stale shortest queue waits more than "
+        "random in each of the 9 rows.",
+        f"it waits {stale_wait} ns on average, and random waits {random} ns.",
+        "Counted shortest queue waits less than random in each of the 27 lines.",
+        f"with the read period 10000000 ns, it waits {counted_wait} ns.",
+        "counted two choices waits less than stale two choices in each of the "
+        "9 rows.",
+    ):
+        assert sentence in text, sentence
+
+
+def test_the_herd_facts_match_the_report():
+    text = flat(guide())
+    every = stale_lines()
+
+    for _, stale in every:
+        assert (
+            stale["stale-shortest-queue"]["largest_herd"]
+            == stale["stale-least-work"]["largest_herd"]
+        )
+    (last,) = [
+        stale
+        for row, stale in stale_lines(10_000_000)
+        if (row["replicas"], row["load"]) == (8, "0.95")
+    ]
+    herd = last["stale-shortest-queue"]["largest_herd"]
+    counted = max(stale["counted-shortest-queue"]["largest_herd"] for _, stale in every)
+    assert (herd, counted) == (102, 15)
+    for sentence in (
+        "Stale shortest queue and stale least work have the same largest herd "
+        "in each of the 27 lines.",
+        f"shortest queue sends {herd} requests of one period to one replica.",
+        f"The largest herd of counted shortest queue is {counted} or less in "
+        "each line.",
+    ):
+        assert sentence in text, sentence
+
+
 def test_the_guide_states_the_lines_that_report_prints():
     lines = summary_lines(report())
     kinds = [line.split()[0] for line in lines]
