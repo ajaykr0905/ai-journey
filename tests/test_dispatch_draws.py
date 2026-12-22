@@ -5,7 +5,7 @@ from hashlib import sha256
 
 import pytest
 
-from ai_journey.dispatch_draws import DispatchError, choice, two_choices
+from ai_journey.dispatch_draws import DispatchError, choice, sample_index, two_choices
 
 
 def by_hand(seed, request, draw, attempt):
@@ -63,6 +63,16 @@ def test_the_second_choice_skips_the_first():
         assert first == choice(9, request, 0, 6)
         lower = choice(9, request, 1, 5)
         assert second == (lower + 1 if lower >= first else lower)
+
+
+def test_a_sample_index_is_a_draw_of_its_own_stream():
+    for request in range(40):
+        material = f"5:service:{request}:0".encode("ascii")
+        value = int.from_bytes(sha256(material).digest()[:8], "big")
+        assert sample_index(5, request, 24) == value % 24
+    replicas = [choice(5, request, 0, 24) for request in range(40)]
+    samples = [sample_index(5, request, 24) for request in range(40)]
+    assert replicas != samples
 
 
 def test_other_seeds_give_other_choices():
