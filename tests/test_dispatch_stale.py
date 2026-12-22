@@ -6,7 +6,7 @@ import pytest
 
 from ai_journey.arrivals_draws import arrival_times
 from ai_journey.arrivals_queue import run_queue
-from ai_journey.dispatch_draws import DispatchError
+from ai_journey.dispatch_draws import DispatchError, choice
 from ai_journey.dispatch_replicas import run_dispatch
 from ai_journey.dispatch_stale import STALE_POLICIES, STALE_POLICY_RULES, run_stale
 from test_dispatch_central import services
@@ -25,7 +25,7 @@ def seeded(replicas, count=600):
 
 def test_each_stale_policy_has_a_rule():
     assert set(STALE_POLICY_RULES) == set(STALE_POLICIES)
-    assert STALE_POLICIES[0] == "stale-shortest-queue"
+    assert STALE_POLICIES[:2] == ("stale-shortest-queue", "stale-two-choices")
 
 
 def test_a_board_of_10_ns_by_hand():
@@ -59,6 +59,27 @@ def test_a_board_that_never_reads_again_sends_each_request_to_replica_0():
 
     assert set(run.assigned) == {0}
     assert run.waits == run_queue(arrivals, times).waits
+
+
+@pytest.mark.parametrize("replicas", [1, 2, 4, 8])
+def test_two_choices_from_a_board_of_each_slot_is_the_fresh_policy(replicas):
+    arrivals, times = seeded(replicas)
+    stale = run_stale(arrivals, times, replicas, "stale-two-choices", SLOT, seed=3).run
+    fresh = run_dispatch(arrivals, times, replicas, "two-choices", seed=3)
+
+    assert stale.assigned == fresh.assigned
+    assert stale.waits == fresh.waits
+
+
+def test_two_choices_from_a_board_that_never_reads_again_is_random():
+    # Each choice shows zero requests, so each request takes its first draw.
+    arrivals, times = seeded(4)
+    span = arrivals[-1] + 1
+    run = run_stale(arrivals, times, 4, "stale-two-choices", span, seed=5).run
+    fresh = run_dispatch(arrivals, times, 4, "random", seed=5)
+
+    assert run.assigned == tuple(choice(5, index, 0, 4) for index in range(600))
+    assert run.waits == fresh.waits
 
 
 def test_a_staler_board_waits_longer_here():

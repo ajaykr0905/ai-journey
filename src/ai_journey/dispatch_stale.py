@@ -13,8 +13,9 @@ in the period, and no policy uses a board of a period without arrivals.
 
 A board that reads at each slot of the slot arrivals is the fresh policy,
 because each slot holds one arrival at most. A board that never reads
-again shows empty replicas, so the shortest-queue policy sends each
-request to replica 0. Each replica still serves its requests in arrival
+again shows empty replicas. The shortest-queue policy then sends each
+request to replica 0, and the two-choices policy takes its first draw, as
+the random policy does. Each replica still serves its requests in arrival
 order. Nothing here imports torch or numpy.
 """
 
@@ -25,7 +26,7 @@ from collections import deque
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from .dispatch_draws import DispatchError
+from .dispatch_draws import DispatchError, two_choices
 from .dispatch_replicas import DispatchRun, checked_replicas, checked_requests
 
 BOARD_RULE = (
@@ -38,8 +39,20 @@ STALE_POLICY_RULES = {
         "request i goes to the lowest replica index with the fewest requests "
         "on the board of its period"
     ),
+    "stale-two-choices": (
+        "request i looks at the two choices of request i only and goes to the "
+        "one with fewer requests on the board of its period, or to the first "
+        "on a tie"
+    ),
 }
 STALE_POLICIES = tuple(STALE_POLICY_RULES)
+
+
+def _pick(policy: str, seed: int, request: int, board: list[int]) -> int:
+    if policy == "stale-shortest-queue":
+        return board.index(min(board))
+    first, second = two_choices(seed, request, len(board))
+    return second if board[second] < board[first] else first
 
 
 @dataclass(frozen=True)
@@ -74,7 +87,7 @@ def run_stale(
     period = None
     board: list[int] = []
     assigned, starts, finishes, waits, in_replica = [], [], [], [], []
-    for arrival, service in zip(arrivals, services):
+    for request, (arrival, service) in enumerate(zip(arrivals, services)):
         start_of_period = arrival - arrival % refresh_ns
         if start_of_period != period:
             # Each earlier request arrived in an earlier period, so before b.
@@ -83,7 +96,7 @@ def run_stale(
         for queue in pending:
             while queue and queue[0] <= arrival:
                 queue.popleft()
-        replica = board.index(min(board))
+        replica = _pick(policy, seed, request, board)
         free = done[replica][-1] if done[replica] else 0
         start = max(arrival, free)
         finish = start + service
