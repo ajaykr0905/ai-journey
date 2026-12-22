@@ -108,6 +108,30 @@ def _times(values: object, label: str) -> tuple[int, ...]:
     return found
 
 
+def checked_requests(
+    arrivals: object, services: object
+) -> tuple[tuple[int, ...], tuple[int, ...]]:
+    """The arrival and service times, after a check of each value."""
+
+    arrivals = _times(arrivals, "arrivals")
+    services = _times(services, "services")
+    if len(arrivals) != len(services):
+        raise DispatchError("each arrival needs one service time")
+    if list(arrivals) != sorted(arrivals):
+        raise DispatchError("arrivals must not decrease")
+    if any(service == 0 for service in services):
+        raise DispatchError("each service time must be at least 1 ns")
+    return arrivals, services
+
+
+def checked_replicas(value: object) -> int:
+    """A replica or server count in ``[1, MAX_REPLICAS]``."""
+
+    if type(value) is not int or not 1 <= value <= MAX_REPLICAS:
+        raise DispatchError(f"replicas must be an integer in [1, {MAX_REPLICAS}]")
+    return value
+
+
 def _pick(
     policy: str,
     seed: int,
@@ -138,16 +162,8 @@ def run_dispatch(
 ) -> DispatchRun:
     """Send each arrival to the replica that the policy picks."""
 
-    arrivals = _times(arrivals, "arrivals")
-    services = _times(services, "services")
-    if len(arrivals) != len(services):
-        raise DispatchError("each arrival needs one service time")
-    if list(arrivals) != sorted(arrivals):
-        raise DispatchError("arrivals must not decrease")
-    if any(service == 0 for service in services):
-        raise DispatchError("each service time must be at least 1 ns")
-    if type(replicas) is not int or not 1 <= replicas <= MAX_REPLICAS:
-        raise DispatchError(f"replicas must be an integer in [1, {MAX_REPLICAS}]")
+    arrivals, services = checked_requests(arrivals, services)
+    replicas = checked_replicas(replicas)
     if policy not in POLICY_RULES:
         raise DispatchError(f"the policy must be one of {POLICIES}")
     # Each replica keeps the finish times of its requests that can still be
