@@ -186,6 +186,34 @@ def test_counted_two_choices_that_never_reads_again_balances_the_sends():
     assert spread <= 3 < max(random.per_replica) - min(random.per_replica)
 
 
+def test_the_largest_herd_of_a_10_ns_board_by_hand():
+    stale = run_stale(ARRIVALS, SERVICES, 2, "stale-shortest-queue", 10)
+    counted = run_stale(ARRIVALS, SERVICES, 2, "counted-shortest-queue", 10)
+
+    # The stale board sends requests 0 to 3 to replica 0 in the period of 0.
+    assert stale.largest_herd == 4
+    # The counted board sends two of them to each replica.
+    assert counted.largest_herd == 2
+
+
+@pytest.mark.parametrize("policy", STALE_POLICIES)
+def test_a_board_of_each_slot_sends_one_request_in_each_period(policy):
+    arrivals, times = seeded(4)
+
+    assert run_stale(arrivals, times, 4, policy, SLOT, seed=1).largest_herd == 1
+
+
+def test_a_board_that_never_reads_again_herds_every_request():
+    arrivals, times = seeded(4)
+    span = arrivals[-1] + 1
+
+    assert run_stale(arrivals, times, 4, "stale-shortest-queue", span).largest_herd == (
+        600
+    )
+    counted = run_stale(arrivals, times, 4, "counted-shortest-queue", span)
+    assert counted.largest_herd == 150
+
+
 def test_a_staler_board_waits_longer_here():
     arrivals, times = seeded(4)
     waits = [

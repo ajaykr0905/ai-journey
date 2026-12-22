@@ -98,6 +98,16 @@ class StaleRun:
     refresh_ns: int
     run: DispatchRun
 
+    @property
+    def largest_herd(self) -> int:
+        """The most requests that one board period sent to one replica."""
+
+        herds: dict[tuple[int, int], int] = {}
+        for arrival, replica in zip(self.run.arrivals, self.run.assigned):
+            key = (arrival // self.refresh_ns, replica)
+            herds[key] = herds.get(key, 0) + 1
+        return max(herds.values())
+
 
 def run_stale(
     arrivals: Sequence[int],
