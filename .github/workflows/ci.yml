@@ -3297,3 +3297,56 @@ jobs:
             ${{ runner.temp }}/arrivals-evidence/
             ${{ runner.temp }}/arrivals-dist/
           if-no-files-found: warn
+  dispatch-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install replica dispatch lab contract tools and NumPy, without torch
+        run: |
+          python -m pip install "numpy>=1.24,<2"
+          python -m pip install -e . --no-deps
+          python -m pip install ruff==0.6.9 pytest==9.0.2 build==1.2.2.post1
+      - name: Check the choices, the replicas, the central queue, the models, the report and the verifier with NumPy only and no skip
+        run: |
+          ruff check src/ai_journey/dispatch_*.py tests/test_dispatch_*.py
+          ruff format --check src/ai_journey/dispatch_*.py tests/test_dispatch_*.py
+          python -m compileall -q src/ai_journey/dispatch_*.py tests/test_dispatch_*.py
+          python -c 'import importlib.util; found = [name for name in ("torch", "matplotlib", "triton") if importlib.util.find_spec(name) is not None]; assert not found, found'
+          mkdir -p "$RUNNER_TEMP/dispatch-evidence"
+          python -m pytest -q -rs --junitxml="$RUNNER_TEMP/dispatch-evidence/pytest.xml" tests/test_dispatch_*.py
+          python -c 'import sys, xml.etree.ElementTree as tree; suite = tree.parse(sys.argv[1]).getroot()[0]; assert suite.get("skipped") == "0", suite.attrib' "$RUNNER_TEMP/dispatch-evidence/pytest.xml"
+      - name: Build and install isolated replica dispatch lab wheel
+        run: |
+          python -m build --wheel --outdir "$RUNNER_TEMP/dispatch-dist"
+          python -m pip install --no-deps --target "$RUNNER_TEMP/dispatch-installed" "$RUNNER_TEMP"/dispatch-dist/*.whl
+      - name: Build and verify the pinned report with the installed command
+        working-directory: ${{ runner.temp }}
+        env:
+          PYTHONPATH: ${{ runner.temp }}/dispatch-installed
+        run: |
+          export PATH="$RUNNER_TEMP/dispatch-installed/bin:$PATH"
+          python -c 'import ai_journey, os; assert ai_journey.__file__.startswith(os.environ["RUNNER_TEMP"] + "/dispatch-installed/")'
+          ai-journey-dispatch report --config "$GITHUB_WORKSPACE/config/dispatch.json" --output "$RUNNER_TEMP/dispatch-evidence/dispatch.json" > "$RUNNER_TEMP/dispatch-evidence/report.txt"
+          cat "$RUNNER_TEMP/dispatch-evidence/report.txt"
+          grep -Fx "dispatch replicas=4 load=0.8 mean_wait_ns random=1966968.4 round-robin=621122.6 shortest-queue=542093.9 two-choices=730245.7 least-work=439701.5 central=439701.5 split_model=2329449.4 central_model=434174.8" "$RUNNER_TEMP/dispatch-evidence/report.txt"
+          grep -Fx "tail replicas=8 load=0.95 p99 sojourn_ns random=25825625 round-robin=8342082 shortest-queue=4932918 two-choices=6347873 least-work=3973871 central=3973871" "$RUNNER_TEMP/dispatch-evidence/report.txt"
+          grep -Fx "dispatch=4c53d3105fc6586be104e4b92b7d40658a2dd4cd8b68e42adc37a46cc23c2785 rows=12 requests=1000 policies=5 least_work_matches_central=12 new_measurement=false" "$RUNNER_TEMP/dispatch-evidence/report.txt"
+          ai-journey-dispatch verify --config "$GITHUB_WORKSPACE/config/dispatch.json" --report "$RUNNER_TEMP/dispatch-evidence/dispatch.json" > "$RUNNER_TEMP/dispatch-evidence/verify.txt"
+          cat "$RUNNER_TEMP/dispatch-evidence/verify.txt"
+          grep -Fx "verified_dispatch=4c53d3105fc6586be104e4b92b7d40658a2dd4cd8b68e42adc37a46cc23c2785 rows=12 requests=1000 policies=5 least_work_matches_central=12" "$RUNNER_TEMP/dispatch-evidence/verify.txt"
+      - name: Retain the report, the verify line, the test results and the package
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dispatch-contracts-evidence
+          path: |
+            ${{ runner.temp }}/dispatch-evidence/
+            ${{ runner.temp }}/dispatch-dist/
+          if-no-files-found: warn

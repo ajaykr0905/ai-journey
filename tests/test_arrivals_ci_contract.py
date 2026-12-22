@@ -23,6 +23,8 @@ ROOT = Path(__file__).resolve().parents[1]
 JOB = "arrivals-contracts"
 # The latency tails job comes right before this job.
 PREVIOUS = "latency-tails-contracts"
+# The replica dispatch job comes right after this job.
+NEXT = "dispatch-contracts"
 SOURCES = "src/ai_journey/arrivals_*.py"
 TESTS = "tests/test_arrivals_*.py"
 EVIDENCE = "$RUNNER_TEMP/arrivals-evidence/"
@@ -102,7 +104,7 @@ def without_libraries(arguments, evidence):
     )
 
 
-def test_the_arrivals_job_follows_the_latency_tails_job_as_the_last_job():
+def test_the_arrivals_job_follows_the_latency_tails_job():
     workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
     jobs = re.findall(
         r"^  ([a-z0-9-]+):$", workflow.split("\njobs:\n", 1)[1], flags=re.MULTILINE
@@ -110,7 +112,7 @@ def test_the_arrivals_job_follows_the_latency_tails_job_as_the_last_job():
 
     assert jobs.count(JOB) == 1
     assert jobs[jobs.index(JOB) - 1] == PREVIOUS
-    assert jobs[-1] == JOB
+    assert jobs[jobs.index(JOB) + 1] == NEXT
 
 
 def test_ci_gates_the_arrivals_lab_with_numpy_only_and_no_skip():

@@ -2961,6 +2961,67 @@ the offered load beside each latency percentile. See the
 [open-loop arrivals guide](docs/open-loop-arrivals-lab.md) for the rules,
 the tables and the steps.
 
+## Send open-loop arrivals to replicas with five dispatch policies
+
+A real service runs several replicas behind a load balancer, and the
+balancer picks one replica for each request. This lab sends open-loop
+arrivals to 1, 2, 4 and 8 replicas with five dispatch policies and to one
+central queue. It makes no new measurement, and no server ran for it. The
+installed command `ai-journey-dispatch` has two commands:
+
+- `report` draws seeded open-loop arrivals for each replica count and each
+  load of a replica. It sends them to the replicas with the random,
+  round-robin, shortest-queue, two-choices and least-work policies, and to
+  one central queue. It gives the mean wait and the wait and sojourn
+  percentiles beside the split and Erlang C model waits.
+- `verify` computes each number again with code of its own.
+
+The guide shows the same commands in the form
+`python -m ai_journey.dispatch_cli`. These commands build the report of the
+pinned config and verify it:
+
+```bash
+ai-journey-dispatch report --config config/dispatch.json \
+  --output /tmp/dispatch.json
+ai-journey-dispatch verify --config config/dispatch.json \
+  --report /tmp/dispatch.json
+```
+
+The report seal is
+`4c53d3105fc6586be104e4b92b7d40658a2dd4cd8b68e42adc37a46cc23c2785`.
+
+- Each request gets a seeded draw of the 24 recorded samples. The samples
+  have a mean of 992399.3 ns.
+- In each of the 12 rows, the least-work policy gives each request the
+  wait of the central queue.
+- With 8 replicas at the load 0.8, the random split waits 2194722.0 ns on
+  average, and the central queue waits 208370.0 ns.
+- At the loads 0.5 and 0.8 with 4 or 8 replicas, round-robin waits less
+  than two choices. At the load 0.95, two choices waits less.
+- At 4 replicas and the load 0.8, the central queue waits 439701.5 ns. The
+  Allen-Cunneen approximation gives 434174.8 ns.
+- With 8 replicas at the load 0.95, the random split gives a p99 sojourn
+  time of 25825625 ns, and least work gives 3973871 ns.
+
+The commands exit 0 on success, and `verify` exits 1 for a report that
+fails verification. They exit 2 for bad input or a file that the command
+cannot read. They exit 130 after an interrupt.
+
+Evidence boundary: the replicas are a model, and each replica serves one
+request at a time. The service times are seeded draws from the recorded
+end-to-end latencies of one side of the Day 87 run on one Apple host. A
+real load balancer sees the replica state late, so the model does not
+predict the latency of vLLM behind a load balancer.
+
+CI job `dispatch-contracts` runs the lab tests on Linux without torch, and
+it fails when a test skips. The installed `report` and `verify` must print
+the seal of the pinned config.
+
+Ajay must still run a real load test with several replicas behind a load
+balancer. That test must give the load of each replica beside each latency
+percentile. See the [replica dispatch guide](docs/replica-dispatch-lab.md)
+for the rules, the tables and the steps.
+
 ## Project 1 release status
 
 The flagship is a decoder-only transformer training and serving lab with
