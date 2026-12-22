@@ -147,5 +147,8 @@ def test_the_help_names_each_policy_and_model(capsys):
         "least-work",
         "central queue",
         "Erlang C",
+        "stale board",
+        "once in each period",
+        "largest herd",
     ):
         assert words in text, words

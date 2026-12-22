@@ -2,11 +2,14 @@
 
 ``report`` reads the config and its source report. For each replica count
 and each load of a replica, it sends the open-loop arrivals to the replicas
-with each dispatch policy and to one central queue. It prints a mean-wait
-line and a tail line for each row, then the seal. With ``--output``, it
-first checks the report with the independent verifier and writes it
-atomically, never over the config or the source. ``verify`` rebuilds a
-report from its config and source with code of its own.
+with each dispatch policy and to one central queue. It also sends them
+with the stale and counted policies, which read a board of the replicas
+once in each read period. It prints a mean-wait line and a tail line for
+each row, a stale line for each read period of each row with two or more
+replicas, then the seal. With ``--output``, it first checks the report
+with the independent verifier and writes it atomically, never over the
+config or the source. ``verify`` rebuilds a report from its config and
+source with code of its own.
 
 The source path in the config is relative to ``--root``. By default, the
 root is the parent of the folder of the config.
@@ -50,7 +53,9 @@ def build_parser() -> argparse.ArgumentParser:
             "Open-loop arrivals sent to replicas with the recorded Day 87 "
             "service times: the mean wait and the sojourn tail of the random, "
             "round-robin, shortest-queue, two-choices and least-work policies, "
-            "one central queue, and the split and Erlang C model waits."
+            "one central queue, and the split and Erlang C model waits. Then the "
+            "same policies with a stale board that reads the replicas once in "
+            "each period, with the largest herd of each one."
         ),
         allow_abbrev=False,
     )
