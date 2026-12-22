@@ -58,6 +58,25 @@ FIGURES = (
         "25825625 ns, and least work gives 3973871 ns.",
         "| 8 | 0.95 | 25825625 | 8342082 | 4932918 | 6347873 | 3973871 | 3973871 |",
     ),
+    (
+        "With the read period 10000000 ns, stale shortest queue waits more than "
+        "random in each of the 9 rows with two or more replicas.",
+        "With the read period 10000000 ns, stale shortest queue waits more than "
+        "random in each of the 9 rows.",
+    ),
+    (
+        "At 8 replicas and the load 0.8 with that read period, stale shortest "
+        "queue waits 26310544.0 ns on average. Counted shortest queue adds the "
+        "requests that it sent since the read, and it waits 385397.2 ns.",
+        "| 8 | 0.8 | 10000000 | 26310544.0 | 2465187.6 | 26310544.0 | 385397.2 | "
+        "787002.6 |",
+    ),
+    (
+        "Stale shortest queue sends up to 102 requests of one period to one "
+        "replica. The largest herd of counted shortest queue is 15 or less.",
+        "shortest queue sends 102 requests of one period to one replica.",
+        "The largest herd of counted shortest queue is 15 or less in each line.",
+    ),
 )
 
 
@@ -124,8 +143,11 @@ def test_the_section_names_the_exit_codes_the_ci_job_and_the_work_of_ajay():
         "balancer. That test must give the load of each replica beside each "
         "latency percentile.",
         "It makes no new measurement, and no server ran for it.",
+        "The stale board reads at fixed periods with no delay, and a real load "
+        "balancer reads at other times.",
     ):
         assert words in text, words
+    assert "sees the replica state late" not in text
     assert "](docs/replica-dispatch-lab.md)" in section()
 
 
@@ -152,8 +174,19 @@ def test_the_progress_milestone_keeps_the_real_load_test_pending():
         "Near full load, 1000 requests do not reach the steady state.",
         "A real load test with several replicas behind a load balancer is pending.",
         "](docs/replica-dispatch-lab.md)",
+        "With the 10000000 ns period, stale shortest queue waits more than random "
+        "in each row with two or more replicas.",
+        "keeps the largest herd at 15 or less.",
+        "The board is a model with no read delay.",
+        "A test that reads real replicas at real times is pending.",
     ):
         assert words in milestone, words
+    for words in (
+        "With the read period 10000000 ns, stale shortest queue waits more than "
+        "random in each of the 9 rows.",
+        "The largest herd of counted shortest queue is 15 or less in each line.",
+    ):
+        assert words in found, words
     for words in (
         "With one replica, each policy gives the same queue.",
         "The random split does not gain from more replicas.",

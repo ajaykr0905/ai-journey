@@ -24,6 +24,7 @@ def test_the_pinned_config_loads_and_maps_back():
     assert config.side == "cpu-batch-1" and config.metric == "e2e_ns"
     assert config.replicas == (1, 2, 4, 8)
     assert config.loads == ("0.5", "0.8", "0.95")
+    assert config.refresh_ns == (100000, 1000000, 10000000)
     assert config.requests == 1000
     assert config.to_mapping() == data()
     assert (ROOT / config.source_path).is_file()
@@ -63,6 +64,13 @@ def test_the_config_reads_the_source_and_the_slots_of_the_arrivals_lab():
         lambda d: d.update(loads=["0"]),
         lambda d: d.update(loads=["1"]),
         lambda d: d.update(loads=[0.5]),
+        lambda d: d.pop("refresh_ns"),
+        lambda d: d.update(refresh_ns=[]),
+        lambda d: d.update(refresh_ns=[0]),
+        lambda d: d.update(refresh_ns=[1000, 100]),
+        lambda d: d.update(refresh_ns=[True]),
+        lambda d: d.update(refresh_ns=[10**12 + 1]),
+        lambda d: d.update(refresh_ns="100000"),
         lambda d: d.update(percentiles=["100"]),
         lambda d: d.update(requests=1),
         lambda d: d.update(requests=True),

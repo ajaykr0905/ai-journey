@@ -42,14 +42,18 @@ The parser uses the program name `ai-journey-dispatch`. An install of the
 package adds a console script of that name, and it runs the same commands.
 From a source checkout, the commands run the module.
 
-- `report` builds the sealed report. It prints two lines for each row and
-  then the seal. The first line of a row gives the mean wait of each
-  policy, of the central queue and of the two models. The second line
-  gives the p99 sojourn time. With `--output`, it checks the report with
-  the verifier and then writes the file. A refused output prints no line.
+- `report` builds the sealed report. It prints two lines for each row. The
+  first line of a row gives the mean wait of each policy, of the central
+  queue and of the two models. The second line gives the p99 sojourn time.
+  Then it prints one stale line for each read period of each row with two
+  or more replicas, and the seal last. A stale line gives the mean wait
+  and the largest herd of each stale and counted policy. With `--output`,
+  it checks the report with the verifier and then writes the file. A
+  refused output prints no line.
 - `verify` checks a report file against the config and the source report.
   It rebuilds each number with code of its own and compares the canonical
-  bytes. A report file that is not canonical JSON fails.
+  bytes. A report file that is not canonical JSON fails. A pass prints one
+  line with the seal, the counts and the number of stale blocks.
 
 The exit code is 0 for a pass and 1 for a report that fails its check. It
 is 2 for bad input or a file that the command cannot read, and 130 for an
@@ -74,6 +78,13 @@ interrupt.
   replica.
 - Central queue: one FIFO queue for `n` servers. Request `i` starts at
   `max(a[i], f)`, with `f` the earliest time when a server is free.
+- Board: the board reads the replicas at the times `b = k * refresh_ns`,
+  with the read periods 100000, 1000000 and 10000000 ns. A request that
+  arrives in `[b, b + refresh_ns)` sees the board of time `b`. For each
+  replica, the board holds the count of the requests with `a < b` and
+  `finish > b`, and the work left `max(0, free - b)`.
+- Largest herd: the most requests that one read period sends to one
+  replica.
 - Percentiles: the nearest rank over the 1000 requests, as in the latency
   tails lab.
 
@@ -91,6 +102,22 @@ The five policies:
 The arrivals lab gives request `i` the sample `i mod 24`. Round-robin over
 2, 4 or 8 replicas would then send the same few samples to each replica
 every time, so this lab draws the samples.
+
+The five stale and counted policies:
+
+- `stale-shortest-queue`: the replica with the fewest requests on the
+  board of the period, and the lowest index on a tie.
+- `stale-two-choices`: the two choices of the request, and the one of the
+  two with fewer requests on the board. On a tie, the first.
+- `stale-least-work`: the replica with the least work left on the board,
+  and the lowest index on a tie.
+- `counted-shortest-queue`: as `stale-shortest-queue`, but each count adds
+  the requests that the balancer sent to that replica in the period.
+- `counted-two-choices`: as `stale-two-choices`, with the same added
+  counts.
+
+Each stale and counted policy runs only for 2, 4 and 8 replicas. With one
+replica, every policy gives the same queue.
 
 ## The service times
 
@@ -214,6 +241,94 @@ At 4 replicas and the load 0.8:
 - Shortest queue has the fewest requests that wait, but least work has
   the lower mean wait.
 
+## The stale board
+
+Each value is the mean wait in ns over the 1000 requests. The read period
+is in ns. The fresh policies of the tables above see the replicas at each
+arrival.
+
+| Replicas | Load | Read period | Stale shortest queue | Stale two choices | Stale least work | Counted shortest queue | Counted two choices |
+|---|---|---|---|---|---|---|---|
+| 2 | 0.5 | 100000 | 223566.5 | 210895.2 | 184357.1 | 200112.5 | 204587.7 |
+| 2 | 0.5 | 1000000 | 445232.0 | 347830.5 | 415719.9 | 205910.7 | 222787.6 |
+| 2 | 0.5 | 10000000 | 1587613.7 | 1361352.7 | 1587613.7 | 213020.6 | 258380.1 |
+| 2 | 0.8 | 100000 | 902831.7 | 888869.8 | 822596.8 | 869582.2 | 860092.7 |
+| 2 | 0.8 | 1000000 | 1138263.3 | 1032953.0 | 1102560.1 | 874658.5 | 871583.6 |
+| 2 | 0.8 | 10000000 | 3768017.0 | 3608268.7 | 3754531.2 | 879708.9 | 955290.2 |
+| 2 | 0.95 | 100000 | 4450936.1 | 4392313.8 | 4354401.4 | 4408601.7 | 4406094.1 |
+| 2 | 0.95 | 1000000 | 4672940.9 | 4601924.5 | 4655641.2 | 4409407.6 | 4415321.1 |
+| 2 | 0.95 | 10000000 | 7960594.5 | 7495744.1 | 7952128.8 | 4449960.3 | 4537330.3 |
+| 4 | 0.5 | 100000 | 154958.2 | 209545.2 | 129010.0 | 97487.0 | 194583.7 |
+| 4 | 0.5 | 1000000 | 765092.6 | 343409.1 | 758415.9 | 135171.0 | 221596.4 |
+| 4 | 0.5 | 10000000 | 5327344.3 | 832079.1 | 5327344.3 | 108295.7 | 277989.8 |
+| 4 | 0.8 | 100000 | 659521.7 | 748822.0 | 552488.9 | 553244.7 | 747935.0 |
+| 4 | 0.8 | 1000000 | 1626850.3 | 990678.6 | 1591678.8 | 595439.0 | 781079.6 |
+| 4 | 0.8 | 10000000 | 11435063.9 | 2652938.7 | 11435063.9 | 638134.8 | 877575.5 |
+| 4 | 0.95 | 100000 | 1485763.4 | 1704613.3 | 1342315.3 | 1368770.1 | 1704942.4 |
+| 4 | 0.95 | 1000000 | 2572010.4 | 1918209.3 | 2542674.1 | 1406648.0 | 1676142.7 |
+| 4 | 0.95 | 10000000 | 15065007.9 | 4513193.8 | 15065007.9 | 1500066.5 | 1905119.8 |
+| 8 | 0.5 | 100000 | 186750.5 | 186702.6 | 179718.2 | 21859.5 | 169166.8 |
+| 8 | 0.5 | 1000000 | 1739222.4 | 310205.5 | 1739222.4 | 55990.8 | 184853.3 |
+| 8 | 0.5 | 10000000 | 14725903.8 | 794387.9 | 14725903.8 | 44996.4 | 282488.7 |
+| 8 | 0.8 | 100000 | 498280.7 | 634140.1 | 436770.6 | 288335.5 | 637841.9 |
+| 8 | 0.8 | 1000000 | 2965728.3 | 778055.7 | 2949696.2 | 381194.6 | 639722.7 |
+| 8 | 0.8 | 10000000 | 26310544.0 | 2465187.6 | 26310544.0 | 385397.2 | 787002.6 |
+| 8 | 0.95 | 100000 | 1427071.3 | 1865131.4 | 1110934.6 | 1127727.5 | 1984177.1 |
+| 8 | 0.95 | 1000000 | 4307450.4 | 2231941.0 | 4247046.6 | 1273470.8 | 2018645.6 |
+| 8 | 0.95 | 10000000 | 34132721.2 | 4196881.4 | 34132721.2 | 1501089.4 | 2307517.0 |
+
+- In each of the 27 lines, stale shortest queue waits more than the fresh
+  shortest queue.
+- With the read period 10000000 ns, stale shortest queue waits more than
+  random in each of the 9 rows. At 8 replicas and the load 0.8, it waits
+  26310544.0 ns on average, and random waits 2194722.0 ns.
+- Counted shortest queue waits less than random in each of the 27 lines.
+  At 8 replicas and the load 0.8 with the read period 10000000 ns, it
+  waits 385397.2 ns.
+- With the read period 10000000 ns, counted two choices waits less than
+  stale two choices in each of the 9 rows.
+
+## The largest herd
+
+Each value is the most requests that one read period sends to one replica.
+
+| Replicas | Load | Read period | Stale shortest queue | Stale two choices | Stale least work | Counted shortest queue | Counted two choices |
+|---|---|---|---|---|---|---|---|
+| 2 | 0.5 | 100000 | 3 | 3 | 3 | 2 | 2 |
+| 2 | 0.5 | 1000000 | 6 | 6 | 6 | 3 | 3 |
+| 2 | 0.5 | 10000000 | 18 | 18 | 18 | 10 | 9 |
+| 2 | 0.8 | 100000 | 4 | 3 | 4 | 2 | 3 |
+| 2 | 0.8 | 1000000 | 5 | 5 | 5 | 4 | 3 |
+| 2 | 0.8 | 10000000 | 26 | 26 | 26 | 14 | 13 |
+| 2 | 0.95 | 100000 | 4 | 4 | 4 | 2 | 3 |
+| 2 | 0.95 | 1000000 | 7 | 7 | 7 | 4 | 4 |
+| 2 | 0.95 | 10000000 | 30 | 30 | 30 | 15 | 15 |
+| 4 | 0.5 | 100000 | 4 | 2 | 4 | 2 | 2 |
+| 4 | 0.5 | 1000000 | 7 | 6 | 7 | 3 | 3 |
+| 4 | 0.5 | 10000000 | 31 | 15 | 31 | 8 | 9 |
+| 4 | 0.8 | 100000 | 4 | 3 | 4 | 2 | 2 |
+| 4 | 0.8 | 1000000 | 9 | 7 | 9 | 3 | 4 |
+| 4 | 0.8 | 10000000 | 49 | 28 | 49 | 14 | 13 |
+| 4 | 0.95 | 100000 | 4 | 3 | 4 | 2 | 3 |
+| 4 | 0.95 | 1000000 | 10 | 6 | 10 | 3 | 4 |
+| 4 | 0.95 | 10000000 | 52 | 26 | 52 | 14 | 14 |
+| 8 | 0.5 | 100000 | 4 | 3 | 4 | 2 | 2 |
+| 8 | 0.5 | 1000000 | 10 | 5 | 10 | 2 | 3 |
+| 8 | 0.5 | 10000000 | 57 | 14 | 57 | 8 | 9 |
+| 8 | 0.8 | 100000 | 4 | 3 | 4 | 2 | 2 |
+| 8 | 0.8 | 1000000 | 14 | 6 | 14 | 3 | 4 |
+| 8 | 0.8 | 10000000 | 91 | 24 | 91 | 12 | 14 |
+| 8 | 0.95 | 100000 | 4 | 4 | 4 | 2 | 3 |
+| 8 | 0.95 | 1000000 | 17 | 7 | 17 | 3 | 5 |
+| 8 | 0.95 | 10000000 | 102 | 28 | 102 | 14 | 14 |
+
+- Stale shortest queue and stale least work have the same largest herd
+  in each of the 27 lines. Each of the two sends all the requests of a
+  period to one replica, because the board does not change in the period.
+- At 8 replicas and the load 0.95 with the read period 10000000 ns, stale
+  shortest queue sends 102 requests of one period to one replica. The
+  largest herd of counted shortest queue is 15 or less in each line.
+
 ## What this changes for a load balancer
 
 These results come from a model with recorded service times. Use them as
@@ -228,10 +343,16 @@ questions for a real test, not as a measurement:
    the order of the policies.
 4. Near full load, send many more requests, or give the result as a value
    that is not a steady state.
+5. Give the read period of the replica state beside each result of a
+   queue-aware policy. In this model, a stale shortest queue with a read
+   period of about 10 service times waits more than a random split.
+6. Count the requests that the balancer sent since its last read. In this
+   model, these counts keep the largest herd at 15 or less.
 
-A batching server does not serve one request at a time, and a real load
-balancer sees the replica state late. This model thus does not predict
-the latency of vLLM behind a load balancer.
+A batching server does not serve one request at a time. The stale board
+of this model reads at fixed periods with no delay, and a real load
+balancer reads at other times. This model thus does not predict the
+latency of vLLM behind a load balancer.
 
 ## Evidence boundary
 
@@ -242,6 +363,6 @@ the latency of vLLM behind a load balancer.
 ## Pinned seal
 
 The report of `config/dispatch.json` has the seal
-`4c53d3105fc6586be104e4b92b7d40658a2dd4cd8b68e42adc37a46cc23c2785`. The
+`684d8b7576bf1f8f4a32adbddf72ba78a03a99695167b65c96dedf59da759cf2`. The
 seal is the SHA-256 of the canonical JSON of the report without its
 `report_sha256` field. It finds drift and changes. It is not a signature.

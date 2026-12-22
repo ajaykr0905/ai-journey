@@ -14,6 +14,11 @@ Each row also gives the central queue with the same fields, the split and
 central model waits, and a check that the least-work policy gave each
 request the wait of the central queue.
 
+Each row with two or more replicas also gives a stale block. For each
+refresh period of the board, it gives the same fields for each stale and
+counted policy, and the largest herd of one board period. With one
+replica, each policy gives the same queue, so that row has no stale block.
+
 The report makes no new measurement: the replicas are a model, and the
 service times are seeded draws from recorded samples.
 """
@@ -37,6 +42,7 @@ from .dispatch_load import (
 )
 from .dispatch_replicas import DISPATCH_RULE, POLICIES, POLICY_RULES, run_dispatch
 from .dispatch_services import service_samples, service_times
+from .dispatch_stale import BOARD_RULE, STALE_POLICIES, STALE_POLICY_RULES, run_stale
 from .latency_tails_quantiles import NEAREST_RANK_RULE, is_maximum, nearest_rank
 from .matmul_model_traffic import decimal_text
 from .memory_access_report import DIGEST_FIELD, seal_report
@@ -54,8 +60,9 @@ EVIDENCE_BOUNDARY = {
         "The replicas are a model. Each replica serves one request at a time, "
         "and the service times are seeded draws from the recorded end-to-end "
         "latencies of one side of the Day 87 serve-load run on one Apple host. "
-        "A real load balancer sees the replica state late and adds its own "
-        "delay, and real replicas do not share one service time distribution."
+        "The stale board reads the replicas at fixed periods. A real load "
+        "balancer reads at other times and adds its own delay, and real "
+        "replicas do not share one service time distribution."
     ),
 }
 
@@ -86,6 +93,36 @@ def _block(
         "waited": sum(1 for wait in waits if wait > 0),
         "percentiles": _percentiles(waits, sojourns, percentiles),
     }
+
+
+def stale_blocks(
+    config: DispatchConfig,
+    replicas: int,
+    arrivals: tuple[int, ...],
+    services: tuple[int, ...],
+) -> list[dict[str, object]]:
+    """For each refresh period, each stale and counted policy of one row."""
+
+    if replicas == 1:
+        return []
+    blocks = []
+    for refresh in config.refresh_ns:
+        policies = []
+        for policy in STALE_POLICIES:
+            stale = run_stale(
+                arrivals, services, replicas, policy, refresh, seed=config.seed
+            )
+            run = stale.run
+            policies.append(
+                {
+                    "policy": policy,
+                    **_block(run.waits, run.sojourns, config.percentiles),
+                    "max_in_replica": max(run.in_replica) + 1,
+                    "largest_herd": stale.largest_herd,
+                }
+            )
+        blocks.append({"refresh_ns": refresh, "policies": policies})
+    return blocks
 
 
 def dispatch_row(
@@ -136,6 +173,7 @@ def dispatch_row(
         },
         "least_work_matches_central": matches,
         "policies": policies,
+        "stale": stale_blocks(config, replicas, arrivals, services),
     }
 
 
@@ -156,6 +194,8 @@ def build_report(config: DispatchConfig, payload: bytes) -> dict[str, object]:
             "service": SAMPLE_RULE,
             "dispatch": DISPATCH_RULE,
             "policies": dict(POLICY_RULES),
+            "board": BOARD_RULE,
+            "stale_policies": dict(STALE_POLICY_RULES),
             "central": CENTRAL_RULE,
             "model": MODEL_RULE,
             "percentile": NEAREST_RANK_RULE,
@@ -182,7 +222,11 @@ def sealed_report(config: DispatchConfig, payload: bytes) -> dict[str, object]:
 
 
 def summary_lines(report: dict[str, object]) -> list[str]:
-    """For each row, one mean-wait line and one tail line. The seal comes last."""
+    """For each row, one mean-wait line and one tail line.
+
+    Then one stale line for each read period of each row with a stale block.
+    The seal comes last.
+    """
 
     lines = []
     for row in report["rows"]:
@@ -206,6 +250,17 @@ def summary_lines(report: dict[str, object]) -> list[str]:
             f"tail {head} p{tail} sojourn_ns {sojourns} "
             f"central={row['central']['percentiles'][-1]['sojourn_ns']}"
         )
+    for row in report["rows"]:
+        for block in row["stale"]:
+            waits = " ".join(
+                f"{item['policy']}={item['mean_wait_ns']}" for item in block["policies"]
+            )
+            herds = "/".join(str(item["largest_herd"]) for item in block["policies"])
+            lines.append(
+                f"stale replicas={row['replicas']} load={row['load']} "
+                f"refresh_ns={block['refresh_ns']} mean_wait_ns {waits} "
+                f"largest_herd={herds}"
+            )
     matches = sum(row["least_work_matches_central"] for row in report["rows"])
     lines.append(
         f"dispatch={report[DIGEST_FIELD]} rows={len(report['rows'])} "

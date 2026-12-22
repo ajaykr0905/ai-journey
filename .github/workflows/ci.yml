@@ -3337,10 +3337,11 @@ jobs:
           cat "$RUNNER_TEMP/dispatch-evidence/report.txt"
           grep -Fx "dispatch replicas=4 load=0.8 mean_wait_ns random=1966968.4 round-robin=621122.6 shortest-queue=542093.9 two-choices=730245.7 least-work=439701.5 central=439701.5 split_model=2329449.4 central_model=434174.8" "$RUNNER_TEMP/dispatch-evidence/report.txt"
           grep -Fx "tail replicas=8 load=0.95 p99 sojourn_ns random=25825625 round-robin=8342082 shortest-queue=4932918 two-choices=6347873 least-work=3973871 central=3973871" "$RUNNER_TEMP/dispatch-evidence/report.txt"
-          grep -Fx "dispatch=4c53d3105fc6586be104e4b92b7d40658a2dd4cd8b68e42adc37a46cc23c2785 rows=12 requests=1000 policies=5 least_work_matches_central=12 new_measurement=false" "$RUNNER_TEMP/dispatch-evidence/report.txt"
+          grep -Fx "stale replicas=8 load=0.8 refresh_ns=10000000 mean_wait_ns stale-shortest-queue=26310544.0 stale-two-choices=2465187.6 stale-least-work=26310544.0 counted-shortest-queue=385397.2 counted-two-choices=787002.6 largest_herd=91/24/91/12/14" "$RUNNER_TEMP/dispatch-evidence/report.txt"
+          grep -Fx "dispatch=684d8b7576bf1f8f4a32adbddf72ba78a03a99695167b65c96dedf59da759cf2 rows=12 requests=1000 policies=5 least_work_matches_central=12 new_measurement=false" "$RUNNER_TEMP/dispatch-evidence/report.txt"
           ai-journey-dispatch verify --config "$GITHUB_WORKSPACE/config/dispatch.json" --report "$RUNNER_TEMP/dispatch-evidence/dispatch.json" > "$RUNNER_TEMP/dispatch-evidence/verify.txt"
           cat "$RUNNER_TEMP/dispatch-evidence/verify.txt"
-          grep -Fx "verified_dispatch=4c53d3105fc6586be104e4b92b7d40658a2dd4cd8b68e42adc37a46cc23c2785 rows=12 requests=1000 policies=5 least_work_matches_central=12" "$RUNNER_TEMP/dispatch-evidence/verify.txt"
+          grep -Fx "verified_dispatch=684d8b7576bf1f8f4a32adbddf72ba78a03a99695167b65c96dedf59da759cf2 rows=12 requests=1000 policies=5 least_work_matches_central=12 stale_blocks=27" "$RUNNER_TEMP/dispatch-evidence/verify.txt"
       - name: Retain the report, the verify line, the test results and the package
         if: always()
         uses: actions/upload-artifact@v4

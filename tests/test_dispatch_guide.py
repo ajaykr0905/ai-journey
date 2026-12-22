@@ -10,6 +10,7 @@ from ai_journey.dispatch_config import load_config
 from ai_journey.dispatch_replicas import POLICIES, POLICY_RULES
 from ai_journey.dispatch_report import EVIDENCE_BOUNDARY, summary_lines
 from ai_journey.dispatch_services import service_samples
+from ai_journey.dispatch_stale import STALE_POLICIES, STALE_POLICY_RULES
 from ai_journey.matmul_model_traffic import decimal_text
 from test_dispatch_report import report
 
@@ -27,6 +28,10 @@ MODEL_HEADER = (
     "Central model | Most in central queue |"
 )
 BALANCE_HEADER = "| Policy | Waited | Most at one replica | Requests per replica |"
+STALE_HEADER = (
+    "| Replicas | Load | Read period | Stale shortest queue | Stale two choices | "
+    "Stale least work | Counted shortest queue | Counted two choices |"
+)
 
 
 def guide():
@@ -113,6 +118,22 @@ def test_the_balance_table_matches_the_report():
         ]
         for item in rows()[(4, "0.8")]["policies"]
     ]
+
+
+def test_the_stale_and_herd_tables_match_the_report():
+    waits, herds = tables(STALE_HEADER)
+
+    for found, key in ((waits, "mean_wait_ns"), (herds, "largest_herd")):
+        assert found == [
+            [str(row["replicas"]), row["load"], str(block["refresh_ns"])]
+            + [str(item[key]) for item in block["policies"]]
+            for row in report()["rows"]
+            for block in row["stale"]
+        ]
+    assert len(waits) == len(herds) == 27
+    assert [
+        item["policy"] for item in report()["rows"][3]["stale"][0]["policies"]
+    ] == list(STALE_POLICIES)
 
 
 def test_the_service_facts_match_the_report():
@@ -226,14 +247,134 @@ def test_the_balance_facts_match_the_report():
     assert "Shortest queue has the fewest requests that wait" in text
 
 
+def stale_lines(period=None):
+    """Each stale block with its row, for one read period or for all."""
+
+    return [
+        (row, {item["policy"]: item for item in block["policies"]})
+        for row in report()["rows"]
+        for block in row["stale"]
+        if period is None or block["refresh_ns"] == period
+    ]
+
+
+def wait(item):
+    return Fraction(item["mean_wait_ns"])
+
+
+def test_the_stale_facts_match_the_report():
+    text = flat(guide())
+    every, longest = stale_lines(), stale_lines(10_000_000)
+
+    assert len(every) == 27 and len(longest) == 9
+    for row, stale in every:
+        fresh = policies(row)
+        assert wait(stale["stale-shortest-queue"]) > wait(fresh["shortest-queue"])
+        assert wait(stale["counted-shortest-queue"]) < wait(fresh["random"])
+    for row, stale in longest:
+        fresh = policies(row)
+        assert wait(stale["stale-shortest-queue"]) > wait(fresh["random"])
+        assert wait(stale["counted-two-choices"]) < wait(stale["stale-two-choices"])
+    (eight,) = [
+        stale for row, stale in longest if (row["replicas"], row["load"]) == (8, "0.8")
+    ]
+    random = policies(rows()[(8, "0.8")])["random"]["mean_wait_ns"]
+    stale_wait = eight["stale-shortest-queue"]["mean_wait_ns"]
+    counted_wait = eight["counted-shortest-queue"]["mean_wait_ns"]
+    for sentence in (
+        "In each of the 27 lines, stale shortest queue waits more than the "
+        "fresh shortest queue.",
+        "With the read period 10000000 ns, stale shortest queue waits more than "
+        "random in each of the 9 rows.",
+        f"it waits {stale_wait} ns on average, and random waits {random} ns.",
+        "Counted shortest queue waits less than random in each of the 27 lines.",
+        f"with the read period 10000000 ns, it waits {counted_wait} ns.",
+        "counted two choices waits less than stale two choices in each of the "
+        "9 rows.",
+    ):
+        assert sentence in text, sentence
+
+
+def test_the_herd_facts_match_the_report():
+    text = flat(guide())
+    every = stale_lines()
+
+    for _, stale in every:
+        assert (
+            stale["stale-shortest-queue"]["largest_herd"]
+            == stale["stale-least-work"]["largest_herd"]
+        )
+    (last,) = [
+        stale
+        for row, stale in stale_lines(10_000_000)
+        if (row["replicas"], row["load"]) == (8, "0.95")
+    ]
+    herd = last["stale-shortest-queue"]["largest_herd"]
+    counted = max(stale["counted-shortest-queue"]["largest_herd"] for _, stale in every)
+    assert (herd, counted) == (102, 15)
+    for sentence in (
+        "Stale shortest queue and stale least work have the same largest herd "
+        "in each of the 27 lines.",
+        f"shortest queue sends {herd} requests of one period to one replica.",
+        f"The largest herd of counted shortest queue is {counted} or less in "
+        "each line.",
+    ):
+        assert sentence in text, sentence
+
+
+def test_the_balancer_steps_follow_from_the_stale_facts():
+    section = guide().split("\n## What this changes for a load balancer\n", 1)[1]
+    text = flat(section.split("\n## ", 1)[0])
+    periods = Fraction(CONFIG.refresh_ns[-1]) / Fraction(
+        report()["service"]["sample_mean_ns"]
+    )
+    counted = max(
+        stale["counted-shortest-queue"]["largest_herd"] for _, stale in stale_lines()
+    )
+
+    assert 9 < periods < 11
+    assert all(
+        wait(stale["stale-shortest-queue"]) > wait(policies(row)["random"])
+        for row, stale in stale_lines(CONFIG.refresh_ns[-1])
+    )
+    for sentence in (
+        "5. Give the read period of the replica state beside each result",
+        "a stale shortest queue with a read period of about 10 service times "
+        "waits more than a random split.",
+        "6. Count the requests that the balancer sent since its last read.",
+        f"these counts keep the largest herd at {counted} or less.",
+        "The stale board of this model reads at fixed periods with no delay, "
+        "and a real load balancer reads at other times.",
+    ):
+        assert sentence in text, sentence
+    assert "sees the replica state late" not in text
+
+
 def test_the_guide_states_the_lines_that_report_prints():
     lines = summary_lines(report())
     kinds = [line.split()[0] for line in lines]
 
-    assert len(lines) == 2 * len(report()["rows"]) + 1
+    stale = sum(len(row["stale"]) for row in report()["rows"])
+    assert len(lines) == 2 * len(report()["rows"]) + stale + 1
     assert kinds.count("dispatch") == kinds.count("tail") == 12
+    assert kinds.count("stale") == stale == 27
     assert kinds[-1].startswith("dispatch=")
-    assert "It prints two lines for each row and then the seal." in flat(guide())
+    text = flat(guide())
+    assert "It prints two lines for each row." in text
+    assert (
+        "Then it prints one stale line for each read period of each row with two "
+        "or more replicas, and the seal last." in text
+    )
+
+
+def test_the_guide_states_the_line_that_verify_prints():
+    stale = sum(len(row["stale"]) for row in report()["rows"])
+
+    assert stale == 27
+    assert (
+        "A pass prints one line with the seal, the counts and the number of "
+        "stale blocks." in flat(guide())
+    )
 
 
 def test_the_rules_section_gives_each_rule_and_policy():
@@ -245,6 +386,8 @@ def test_the_rules_section_gives_each_rule_and_policy():
         "service",
         "dispatch",
         "policies",
+        "board",
+        "stale_policies",
         "central",
         "model",
         "percentile",
@@ -256,12 +399,22 @@ def test_the_rules_section_gives_each_rule_and_policy():
         "- Replica choice:",
         "- Dispatch:",
         "- Central queue:",
+        "- Board:",
+        "- Largest herd:",
         "- Percentiles:",
     ):
         assert label in rules, label
-    for policy in POLICIES:
+    for policy in POLICIES + STALE_POLICIES:
         assert f"- `{policy}`:" in rules, policy
     assert set(POLICY_RULES) == set(POLICIES)
+    assert set(STALE_POLICY_RULES) == set(STALE_POLICIES)
+    periods = ", ".join(str(item) for item in CONFIG.refresh_ns[:-1])
+    assert f"{periods} and {CONFIG.refresh_ns[-1]} ns" in rules
+    assert "`b = k * refresh_ns`" in rules
+    assert "`max(0, free - b)`" in rules
+    for row in report()["rows"]:
+        assert bool(row["stale"]) == (row["replicas"] > 1)
+    assert "Each stale and counted policy runs only for 2, 4 and 8 replicas." in rules
     assert "`rho * n * slot_ns / mean(S)`" in rules
     assert "`max(a[i], f)`" in rules
 

@@ -77,7 +77,7 @@ def test_console_script_builds_and_verifies_the_pinned_report_without_torch(
 
     assert built.returncode == dispatch_cli.EXIT_OK, built.stderr
     lines = built.stdout.splitlines()
-    assert len(lines) == 25
+    assert len(lines) == 52
     assert lines[-1] == (
         f"dispatch={PINNED_SHA256} rows=12 requests=1000 policies=5 "
         "least_work_matches_central=12 new_measurement=false"
@@ -85,7 +85,7 @@ def test_console_script_builds_and_verifies_the_pinned_report_without_torch(
     assert verified.returncode == dispatch_cli.EXIT_OK, verified.stderr
     assert verified.stdout == (
         f"verified_dispatch={PINNED_SHA256} rows=12 requests=1000 policies=5 "
-        "least_work_matches_central=12\n"
+        "least_work_matches_central=12 stale_blocks=27\n"
     )
 
 

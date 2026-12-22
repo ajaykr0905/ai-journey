@@ -162,3 +162,10 @@ load, 1000 requests do not reach the steady state. A sealed report, an
 independent verifier, an installed command and a CI gate are present. A
 real load test with several replicas behind a load balancer is pending.
 See [the replica dispatch guide](docs/replica-dispatch-lab.md).
+
+A stale board then reads the replicas once in each read period of
+100000, 1000000 or 10000000 ns. With the 10000000 ns period, stale
+shortest queue waits more than random in each row with two or more
+replicas. A count of the requests that the balancer sent since the read
+keeps the largest herd at 15 or less. The board is a model with no read
+delay. A test that reads real replicas at real times is pending.

@@ -15,13 +15,14 @@ from ai_journey.dispatch_report import (
     summary_lines,
 )
 from ai_journey.dispatch_services import service_times
+from ai_journey.dispatch_stale import STALE_POLICIES, run_stale
 from ai_journey.matmul_model_traffic import decimal_text
 from ai_journey.memory_access_report import report_digest
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = load_config(ROOT / "config/dispatch.json")
 SOURCE = (ROOT / CONFIG.source_path).read_bytes()
-PINNED_SHA256 = "4c53d3105fc6586be104e4b92b7d40658a2dd4cd8b68e42adc37a46cc23c2785"
+PINNED_SHA256 = "684d8b7576bf1f8f4a32adbddf72ba78a03a99695167b65c96dedf59da759cf2"
 
 
 @cache
@@ -139,7 +140,15 @@ def test_the_service_block_gives_the_drawn_and_recorded_means():
 def test_the_summary_gives_two_lines_for_each_row_and_the_seal_last():
     lines = summary_lines(report())
 
-    assert len(lines) == 2 * 12 + 1
+    # Two lines for each of 12 rows, one stale line for each of 3 periods of
+    # the 9 rows with two or more replicas, and the seal.
+    assert len(lines) == 2 * 12 + 9 * 3 + 1
+    assert lines[-2] == (
+        "stale replicas=8 load=0.95 refresh_ns=10000000 mean_wait_ns "
+        "stale-shortest-queue=34132721.2 stale-two-choices=4196881.4 "
+        "stale-least-work=34132721.2 counted-shortest-queue=1501089.4 "
+        "counted-two-choices=2307517.0 largest_herd=102/28/102/14/14"
+    )
     assert lines[14] == (
         "dispatch replicas=4 load=0.8 mean_wait_ns random=1966968.4 "
         "round-robin=621122.6 shortest-queue=542093.9 two-choices=730245.7 "
@@ -155,3 +164,48 @@ def test_the_summary_gives_two_lines_for_each_row_and_the_seal_last():
         f"dispatch={PINNED_SHA256} rows=12 requests=1000 policies=5 "
         "least_work_matches_central=12 new_measurement=false"
     )
+
+
+def test_each_row_with_two_or_more_replicas_has_a_stale_block():
+    for (replicas, _), row in rows().items():
+        if replicas == 1:
+            assert row["stale"] == []
+            continue
+        assert [block["refresh_ns"] for block in row["stale"]] == list(
+            CONFIG.refresh_ns
+        )
+        for block in row["stale"]:
+            assert [item["policy"] for item in block["policies"]] == list(
+                STALE_POLICIES
+            )
+    assert CONFIG.refresh_ns == (100000, 1000000, 10000000)
+
+
+def test_a_stale_block_states_its_runs():
+    row = rows()[(8, "0.8")]
+    p = Fraction(row["slot_probability"])
+    arrivals = arrival_times(CONFIG.seed, CONFIG.requests, CONFIG.slot_ns, p)
+    services = service_times(CONFIG, SOURCE)
+    block = row["stale"][-1]
+    for item in block["policies"]:
+        stale = run_stale(
+            arrivals, services, 8, item["policy"], 10000000, seed=CONFIG.seed
+        )
+        assert item["largest_herd"] == stale.largest_herd
+        assert item["max_in_replica"] == max(stale.run.in_replica) + 1
+        assert item["waited"] == sum(1 for wait in stale.run.waits if wait)
+
+
+def test_a_10_ms_board_herds_and_counting_the_own_sends_stops_it():
+    for (replicas, load), row in rows().items():
+        if replicas == 1:
+            continue
+        random = Fraction(policies(row)["random"]["mean_wait_ns"])
+        slowest = {item["policy"]: item for item in row["stale"][-1]["policies"]}
+        herded = slowest["stale-shortest-queue"]
+        counted = slowest["counted-shortest-queue"]
+        # The stale shortest queue waits longer than a random split, and the
+        # counted one waits less.
+        assert Fraction(herded["mean_wait_ns"]) > random, (replicas, load)
+        assert Fraction(counted["mean_wait_ns"]) < random, (replicas, load)
+        assert counted["largest_herd"] < herded["largest_herd"]

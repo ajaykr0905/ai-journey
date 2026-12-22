@@ -3,8 +3,9 @@
 The config names one recorded Day 87 serve-load report by its repository
 path and its SHA-256, the side and metric whose samples give the service
 times, the seed and slot of the arrivals, the request count, the replica
-counts, the load of each replica and the percentiles. Every field is
-required, and no other field is allowed.
+counts, the load of each replica, the refresh periods of the stale board
+and the percentiles. Every field is required, and no other field is
+allowed.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from .latency_tails_samples import METRICS
 
 CONFIG_LIMIT = 64 * 1024
 MAX_REQUESTS = 5000
+MAX_REFRESH_NS = 10**12
 FIELDS = {
     "schema_version",
     "name",
@@ -34,6 +36,7 @@ FIELDS = {
     "requests",
     "replicas",
     "loads",
+    "refresh_ns",
     "percentiles",
 }
 SOURCE_FIELDS = {"path", "sha256"}
@@ -92,6 +95,7 @@ class DispatchConfig:
     requests: int
     replicas: tuple[int, ...]
     loads: tuple[str, ...]
+    refresh_ns: tuple[int, ...]
     percentiles: tuple[str, ...]
     config_sha256: str
 
@@ -107,6 +111,7 @@ class DispatchConfig:
             "requests": self.requests,
             "replicas": list(self.replicas),
             "loads": list(self.loads),
+            "refresh_ns": list(self.refresh_ns),
             "percentiles": list(self.percentiles),
         }
 
@@ -163,6 +168,14 @@ def parse_config(value: object) -> DispatchConfig:
         all(0 < Fraction(item) < 1 for item in loads),
         "the load of each replica must be in (0, 1)",
     )
+    refresh = data["refresh_ns"]
+    _require(
+        type(refresh) is list
+        and refresh
+        and all(type(item) is int and 1 <= item <= MAX_REFRESH_NS for item in refresh),
+        f"refresh_ns must be a nonempty list of integers in [1, {MAX_REFRESH_NS}]",
+    )
+    _require(refresh == sorted(set(refresh)), "refresh_ns must be strictly increasing")
     percentiles = _decimals(data["percentiles"], "percentiles")
     try:
         _require(
@@ -183,6 +196,7 @@ def parse_config(value: object) -> DispatchConfig:
         requests=_integer(data["requests"], "requests", 2, MAX_REQUESTS),
         replicas=tuple(replicas),
         loads=loads,
+        refresh_ns=tuple(refresh),
         percentiles=percentiles,
         config_sha256=canonical_sha256(data),
     )

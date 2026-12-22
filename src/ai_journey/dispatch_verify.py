@@ -6,7 +6,9 @@ verifier first. Then it makes each SHA-256 draw, runs each policy and the
 central queue, writes Erlang C as a direct sum and writes each decimal with
 its own code. The replica counts use a binary search over the finish times
 of each replica, and the central queue keeps a sorted list of free times.
-It compares the canonical JSON bytes of the whole report and the seal.
+The stale board moves one pointer for each replica over its finish times,
+because the read times only increase. It compares the canonical JSON
+bytes of the whole report and the seal.
 """
 
 from __future__ import annotations
@@ -24,11 +26,19 @@ from .dispatch_draws import CHOICE_RULE, SAMPLE_RULE, DispatchError
 from .dispatch_load import MODEL_RULE
 from .dispatch_replicas import DISPATCH_RULE, POLICY_RULES
 from .dispatch_report import EVIDENCE_BOUNDARY, KIND
+from .dispatch_stale import BOARD_RULE, STALE_POLICY_RULES
 from .latency_tails_quantiles import NEAREST_RANK_RULE
 from .latency_tails_verify import LatencyTailsVerificationError, _samples
 
 DIGEST_FIELD = "report_sha256"
 ORDER = ("random", "round-robin", "shortest-queue", "two-choices", "least-work")
+STALE_ORDER = (
+    "stale-shortest-queue",
+    "stale-two-choices",
+    "stale-least-work",
+    "counted-shortest-queue",
+    "counted-two-choices",
+)
 
 
 class DispatchVerificationError(ValueError):
@@ -122,6 +132,65 @@ def _dispatch(
     return waits, held, chosen
 
 
+def _stale_replica(
+    policy: str,
+    seed: int,
+    index: int,
+    board: list[int],
+    work: list[int],
+    sent: list[int],
+) -> int:
+    n = len(board)
+    if policy == "stale-least-work":
+        return min(range(n), key=lambda replica: (work[replica], replica))
+    shown = board
+    if policy.startswith("counted-"):
+        shown = [board[replica] + sent[replica] for replica in range(n)]
+    if policy.endswith("shortest-queue"):
+        return min(range(n), key=lambda replica: (shown[replica], replica))
+    first = _draw(f"{seed}:replica:{index}:0", n)
+    if n == 1:
+        return first
+    second = _draw(f"{seed}:replica:{index}:1", n - 1)
+    second += 1 if second >= first else 0
+    return second if shown[second] < shown[first] else first
+
+
+def _stale(
+    arrivals: list[int],
+    services: list[int],
+    n: int,
+    policy: str,
+    refresh: int,
+    seed: int,
+) -> tuple[list[int], list[int], int]:
+    done: list[list[int]] = [[] for _ in range(n)]
+    gone = [0] * n
+    read = -1
+    board, work, sent = [0] * n, [0] * n, [0] * n
+    waits, held, herds = [], [], {}
+    for index, (arrival, service) in enumerate(zip(arrivals, services)):
+        period = arrival // refresh
+        if period != read:
+            read = period
+            at = period * refresh
+            for replica, times in enumerate(done):
+                while gone[replica] < len(times) and times[gone[replica]] <= at:
+                    gone[replica] += 1
+            board = [len(times) - gone[replica] for replica, times in enumerate(done)]
+            work = [max(0, times[-1] - at) if times else 0 for times in done]
+            sent = [0] * n
+        replica = _stale_replica(policy, seed, index, board, work, sent)
+        sent[replica] += 1
+        herds[(period, replica)] = herds.get((period, replica), 0) + 1
+        times = done[replica]
+        start = max(arrival, times[-1]) if times else arrival
+        waits.append(start - arrival)
+        held.append(len(times) - bisect_right(times, arrival))
+        times.append(start + service)
+    return waits, held, max(herds.values())
+
+
 def _central(
     arrivals: list[int], services: list[int], n: int
 ) -> tuple[list[int], list[int]]:
@@ -191,6 +260,22 @@ def _row(
             matches = waits == central_waits
     probability = _erlang_c(n, erlangs)
     rho = erlangs / n
+    stale = []
+    for refresh in config.refresh_ns if n > 1 else ():
+        items = []
+        for policy in STALE_ORDER:
+            waits, held, herd = _stale(
+                arrivals, services, n, policy, refresh, config.seed
+            )
+            items.append(
+                {
+                    "policy": policy,
+                    **_block(waits, services, config.percentiles),
+                    "max_in_replica": max(held) + 1,
+                    "largest_herd": herd,
+                }
+            )
+        stale.append({"refresh_ns": refresh, "policies": items})
     return {
         "replicas": n,
         "load": load,
@@ -212,6 +297,7 @@ def _row(
         },
         "least_work_matches_central": matches,
         "policies": policies,
+        "stale": stale,
     }
 
 
@@ -258,6 +344,8 @@ def verify_report(
             "service": SAMPLE_RULE,
             "dispatch": DISPATCH_RULE,
             "policies": dict(POLICY_RULES),
+            "board": BOARD_RULE,
+            "stale_policies": dict(STALE_POLICY_RULES),
             "central": CENTRAL_RULE,
             "model": MODEL_RULE,
             "percentile": NEAREST_RANK_RULE,
@@ -292,4 +380,5 @@ def verify_report(
         "least_work_matches_central": sum(
             row["least_work_matches_central"] for row in expected["rows"]
         ),
+        "stale_blocks": sum(len(row["stale"]) for row in expected["rows"]),
     }

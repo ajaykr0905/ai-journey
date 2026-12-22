@@ -2292,6 +2292,7 @@
     "src/ai_journey/dispatch_report.py",
     "src/ai_journey/dispatch_verify.py",
     "src/ai_journey/dispatch_cli.py",
+    "src/ai_journey/dispatch_stale.py",
     "tests/test_dispatch_draws.py",
     "tests/test_dispatch_replicas.py",
     "tests/test_dispatch_central.py",
@@ -2305,7 +2306,8 @@
     "tests/test_dispatch_package.py",
     "tests/test_dispatch_ci_contract.py",
     "tests/test_dispatch_readiness.py",
-    "tests/test_dispatch_delivery.py"
+    "tests/test_dispatch_delivery.py",
+    "tests/test_dispatch_stale.py"
   ],
   "required_directories": [
     "days",

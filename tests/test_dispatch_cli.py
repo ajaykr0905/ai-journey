@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "config/dispatch.json"
 VERIFIED = (
     f"verified_dispatch={PINNED_SHA256} rows=12 requests=1000 policies=5 "
-    "least_work_matches_central=12"
+    "least_work_matches_central=12 stale_blocks=27"
 )
 
 
@@ -46,7 +46,7 @@ def test_report_prints_each_row_and_writes_a_verified_file(capsys, tmp_path):
     )
 
     assert code == EXIT_OK
-    assert len(out) == 25
+    assert len(out) == 52
     assert out[-1].startswith(f"dispatch={PINNED_SHA256} ")
     code, out, _ = run(
         capsys, "verify", "--config", str(CONFIG), "--report", str(output)
@@ -147,5 +147,8 @@ def test_the_help_names_each_policy_and_model(capsys):
         "least-work",
         "central queue",
         "Erlang C",
+        "stale board",
+        "once in each period",
+        "largest herd",
     ):
         assert words in text, words

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "name": "replica-dispatch",
-  "statement": "Open-loop arrivals sent to 1, 2, 4 and 8 replicas by five dispatch policies, and to one central queue, at three loads of each replica. The service times are seeded draws from the recorded end-to-end latencies of the CPU side at batch size 1 of the Day 87 serve-load run. The replicas are a model: no server ran for this report.",
+  "statement": "Open-loop arrivals sent to 1, 2, 4 and 8 replicas by five dispatch policies, and to one central queue, at three loads of each replica. Five more policies pick replicas from a board that reads the replicas every 0.1, 1 or 10 ms. The service times are seeded draws from the recorded end-to-end latencies of the CPU side at batch size 1 of the Day 87 serve-load run. The replicas are a model: no server ran for this report.",
   "source": {
     "path": "config/day-90-recorded-serve-load-report.json",
     "sha256": "7245bd823ec83e28a4122a7b5d89a412bb3762454eaf0b960d9ea6a8db7f4820"
@@ -15,5 +15,6 @@
   "requests": 1000,
   "replicas": [1, 2, 4, 8],
   "loads": ["0.5", "0.8", "0.95"],
+  "refresh_ns": [100000, 1000000, 10000000],
   "percentiles": ["50", "90", "99"]
 }

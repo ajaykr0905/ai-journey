@@ -2973,7 +2973,9 @@ installed command `ai-journey-dispatch` has two commands:
   load of a replica. It sends them to the replicas with the random,
   round-robin, shortest-queue, two-choices and least-work policies, and to
   one central queue. It gives the mean wait and the wait and sojourn
-  percentiles beside the split and Erlang C model waits.
+  percentiles beside the split and Erlang C model waits. It also sends
+  them with five stale and counted policies, which read a board of the
+  replicas once in each read period.
 - `verify` computes each number again with code of its own.
 
 The guide shows the same commands in the form
@@ -2988,7 +2990,7 @@ ai-journey-dispatch verify --config config/dispatch.json \
 ```
 
 The report seal is
-`4c53d3105fc6586be104e4b92b7d40658a2dd4cd8b68e42adc37a46cc23c2785`.
+`684d8b7576bf1f8f4a32adbddf72ba78a03a99695167b65c96dedf59da759cf2`.
 
 - Each request gets a seeded draw of the 24 recorded samples. The samples
   have a mean of 992399.3 ns.
@@ -3002,6 +3004,13 @@ The report seal is
   Allen-Cunneen approximation gives 434174.8 ns.
 - With 8 replicas at the load 0.95, the random split gives a p99 sojourn
   time of 25825625 ns, and least work gives 3973871 ns.
+- With the read period 10000000 ns, stale shortest queue waits more than
+  random in each of the 9 rows with two or more replicas.
+- At 8 replicas and the load 0.8 with that read period, stale shortest
+  queue waits 26310544.0 ns on average. Counted shortest queue adds the
+  requests that it sent since the read, and it waits 385397.2 ns.
+- Stale shortest queue sends up to 102 requests of one period to one
+  replica. The largest herd of counted shortest queue is 15 or less.
 
 The commands exit 0 on success, and `verify` exits 1 for a report that
 fails verification. They exit 2 for bad input or a file that the command
@@ -3009,9 +3018,10 @@ cannot read. They exit 130 after an interrupt.
 
 Evidence boundary: the replicas are a model, and each replica serves one
 request at a time. The service times are seeded draws from the recorded
-end-to-end latencies of one side of the Day 87 run on one Apple host. A
-real load balancer sees the replica state late, so the model does not
-predict the latency of vLLM behind a load balancer.
+end-to-end latencies of one side of the Day 87 run on one Apple host. The
+stale board reads at fixed periods with no delay, and a real load balancer
+reads at other times. Thus the model does not predict the latency of vLLM
+behind a load balancer.
 
 CI job `dispatch-contracts` runs the lab tests on Linux without torch, and
 it fails when a test skips. The installed `report` and `verify` must print
