@@ -8,14 +8,15 @@ the next read.
 The board reads the replicas at the times ``b = k * refresh_ns``. A request
 that arrives in ``[b, b + refresh_ns)`` sees the board of time ``b``. For
 each replica, that board holds the count of the requests with ``a < b``
-and ``finish > b``. The board reads only at a time when a request arrives
+and ``finish > b``. It also holds the work left at ``b``, ``max(0, free -
+b)``, with ``free`` the finish of the last request with ``a < b``. The board reads only at a time when a request arrives
 in the period, and no policy uses a board of a period without arrivals.
 
 A board that reads at each slot of the slot arrivals is the fresh policy,
 because each slot holds one arrival at most. A board that never reads
 again shows empty replicas. The shortest-queue policy then sends each
-request to replica 0, and the two-choices policy takes its first draw, as
-the random policy does. Each replica still serves its requests in arrival
+request to replica 0, and so does the least-work policy. The two-choices
+policy takes its first draw, as the random policy does. Each replica still serves its requests in arrival
 order. Nothing here imports torch or numpy.
 """
 
@@ -32,7 +33,8 @@ from .dispatch_replicas import DispatchRun, checked_replicas, checked_requests
 BOARD_RULE = (
     "the board reads the replicas at b = k * refresh_ns; a request with a in "
     "[b, b + refresh_ns) sees, for each replica, the count of the requests "
-    "with a < b and finish > b"
+    "with a < b and finish > b, and the work left max(0, free - b), with free "
+    "the finish of the last request with a < b or 0"
 )
 STALE_POLICY_RULES = {
     "stale-shortest-queue": (
@@ -44,13 +46,21 @@ STALE_POLICY_RULES = {
         "one with fewer requests on the board of its period, or to the first "
         "on a tie"
     ),
+    "stale-least-work": (
+        "request i goes to the lowest replica index with the least work left "
+        "on the board of its period"
+    ),
 }
 STALE_POLICIES = tuple(STALE_POLICY_RULES)
 
 
-def _pick(policy: str, seed: int, request: int, board: list[int]) -> int:
+def _pick(
+    policy: str, seed: int, request: int, board: list[int], work: list[int]
+) -> int:
     if policy == "stale-shortest-queue":
         return board.index(min(board))
+    if policy == "stale-least-work":
+        return work.index(min(work))
     first, second = two_choices(seed, request, len(board))
     return second if board[second] < board[first] else first
 
@@ -86,6 +96,7 @@ def run_stale(
     pending = [deque() for _ in range(replicas)]
     period = None
     board: list[int] = []
+    work: list[int] = []
     assigned, starts, finishes, waits, in_replica = [], [], [], [], []
     for request, (arrival, service) in enumerate(zip(arrivals, services)):
         start_of_period = arrival - arrival % refresh_ns
@@ -93,10 +104,11 @@ def run_stale(
             # Each earlier request arrived in an earlier period, so before b.
             period = start_of_period
             board = [len(times) - bisect_right(times, period) for times in done]
+            work = [max(0, times[-1] - period) if times else 0 for times in done]
         for queue in pending:
             while queue and queue[0] <= arrival:
                 queue.popleft()
-        replica = _pick(policy, seed, request, board)
+        replica = _pick(policy, seed, request, board, work)
         free = done[replica][-1] if done[replica] else 0
         start = max(arrival, free)
         finish = start + service

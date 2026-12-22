@@ -25,7 +25,11 @@ def seeded(replicas, count=600):
 
 def test_each_stale_policy_has_a_rule():
     assert set(STALE_POLICY_RULES) == set(STALE_POLICIES)
-    assert STALE_POLICIES[:2] == ("stale-shortest-queue", "stale-two-choices")
+    assert STALE_POLICIES[:3] == (
+        "stale-shortest-queue",
+        "stale-two-choices",
+        "stale-least-work",
+    )
 
 
 def test_a_board_of_10_ns_by_hand():
@@ -80,6 +84,42 @@ def test_two_choices_from_a_board_that_never_reads_again_is_random():
 
     assert run.assigned == tuple(choice(5, index, 0, 4) for index in range(600))
     assert run.waits == fresh.waits
+
+
+@pytest.mark.parametrize("replicas", [1, 2, 4, 8])
+def test_least_work_from_a_board_of_each_slot_is_the_fresh_policy(replicas):
+    arrivals, times = seeded(replicas)
+    stale = run_stale(arrivals, times, replicas, "stale-least-work", SLOT).run
+    fresh = run_dispatch(arrivals, times, replicas, "least-work")
+
+    assert stale.assigned == fresh.assigned
+    assert stale.waits == fresh.waits
+
+
+def test_least_work_takes_the_least_work_of_the_board_at_the_period_start():
+    arrivals, times = seeded(4)
+    refresh = 50 * SLOT
+    run = run_stale(arrivals, times, 4, "stale-least-work", refresh).run
+
+    for index, replica in enumerate(run.assigned):
+        start = arrivals[index] - arrivals[index] % refresh
+        work = []
+        for other in range(4):
+            before = [
+                earlier
+                for earlier in range(index)
+                if run.assigned[earlier] == other and arrivals[earlier] < start
+            ]
+            free = run.finishes[before[-1]] if before else 0
+            work.append(max(0, free - start))
+        assert replica == work.index(min(work))
+
+
+def test_least_work_from_a_board_that_never_reads_again_uses_replica_0():
+    arrivals, times = seeded(2)
+    run = run_stale(arrivals, times, 2, "stale-least-work", arrivals[-1] + 1).run
+
+    assert set(run.assigned) == {0}
 
 
 def test_a_staler_board_waits_longer_here():
