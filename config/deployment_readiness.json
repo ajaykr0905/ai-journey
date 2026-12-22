@@ -2304,7 +2304,8 @@
     "tests/test_dispatch_guide.py",
     "tests/test_dispatch_package.py",
     "tests/test_dispatch_ci_contract.py",
-    "tests/test_dispatch_readiness.py"
+    "tests/test_dispatch_readiness.py",
+    "tests/test_dispatch_delivery.py"
   ],
   "required_directories": [
     "days",
