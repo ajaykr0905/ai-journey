@@ -5,6 +5,7 @@ sentence with a number must state the value of its guide sentence or guide
 table row. The guide tests hold the guide to the sealed report.
 """
 
+import re
 import tomllib
 from pathlib import Path
 
@@ -126,3 +127,36 @@ def test_the_section_names_the_exit_codes_the_ci_job_and_the_work_of_ajay():
     ):
         assert words in text, words
     assert "](docs/replica-dispatch-lab.md)" in section()
+
+
+def test_the_progress_milestone_keeps_the_real_load_test_pending():
+    progress = (ROOT / "PROGRESS.md").read_text(encoding="utf-8")
+    (updated,) = re.findall(r"^Last updated: (\d{4}-\d{2}-\d{2})$", progress, re.M)
+    heading = "\n## Engineering milestone: replica dispatch, 22 December 2026\n"
+    milestone = flat(progress.split(heading, 1)[1].split("\n## ", 1)[0])
+    found = guide()
+
+    assert updated >= "2026-12-22"
+    assert progress.count(heading) == 1
+    assert progress.index(
+        "\n## Engineering milestone: open-loop arrivals, 21 December 2026\n"
+    ) < progress.index(heading)
+    for words in (
+        "It makes no new measurement.",
+        "With one replica, each policy gives the same queue.",
+        "In each row, the least-work policy gives each request the wait of the "
+        "central queue.",
+        "The random split keeps the M/G/1 wait of one replica as the replica "
+        "count grows.",
+        "round-robin waits less than two choices below the load 0.95.",
+        "Near full load, 1000 requests do not reach the steady state.",
+        "A real load test with several replicas behind a load balancer is pending.",
+        "](docs/replica-dispatch-lab.md)",
+    ):
+        assert words in milestone, words
+    for words in (
+        "With one replica, each policy gives the same queue.",
+        "The random split does not gain from more replicas.",
+        "At the load 0.95, 1000 requests do not reach the steady state.",
+    ):
+        assert words in found, words

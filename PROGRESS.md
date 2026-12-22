@@ -1,6 +1,6 @@
 # Progress and Evidence
 
-Last updated: 2026-12-21
+Last updated: 2026-12-22
 
 This file separates repository-verifiable work from activities that require the
 learner's own completion evidence.
@@ -147,3 +147,18 @@ load. More connections add latency but no throughput. A
 sealed report, an independent verifier, an installed command and a CI
 gate are present. A real load test with a request rate is pending. See
 [the open-loop arrivals guide](docs/open-loop-arrivals-lab.md).
+
+## Engineering milestone: replica dispatch, 22 December 2026
+
+The replica dispatch lab sends the open-loop arrivals of the arrivals lab
+to 1, 2, 4 and 8 replicas with five dispatch policies. It also serves them
+in one central queue. Each request gets a seeded draw of the recorded Day 87 service
+times. It makes no new measurement. With one replica, each policy gives
+the same queue. In each row, the least-work policy gives each request the
+wait of the central queue. The random split keeps the M/G/1 wait of one
+replica as the replica count grows. With small service time spread,
+round-robin waits less than two choices below the load 0.95. Near full
+load, 1000 requests do not reach the steady state. A sealed report, an
+independent verifier, an installed command and a CI gate are present. A
+real load test with several replicas behind a load balancer is pending.
+See [the replica dispatch guide](docs/replica-dispatch-lab.md).
