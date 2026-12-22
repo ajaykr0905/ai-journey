@@ -9,8 +9,9 @@ The board reads the replicas at the times ``b = k * refresh_ns``. A request
 that arrives in ``[b, b + refresh_ns)`` sees the board of time ``b``. For
 each replica, that board holds the count of the requests with ``a < b``
 and ``finish > b``. It also holds the work left at ``b``, ``max(0, free -
-b)``, with ``free`` the finish of the last request with ``a < b``. The board reads only at a time when a request arrives
-in the period, and no policy uses a board of a period without arrivals.
+b)``, with ``free`` the finish of the last request with ``a < b``. The
+board reads only at a time when a request arrives in the period, and no
+policy uses a board of a period without arrivals.
 
 A board that reads at each slot of the slot arrivals is the fresh policy,
 because each slot holds one arrival at most. A board that never reads
@@ -20,8 +21,10 @@ policy takes its first draw, as the random policy does.
 
 The counted policies add the requests that the balancer itself sent to
 each replica since the read. With a board that never reads again, those
-counts are the sends, so the counted shortest-queue policy is round-robin. Each replica still serves its requests in arrival
-order. Nothing here imports torch or numpy.
+counts are the sends. The counted shortest-queue policy is then
+round-robin, and the counted two-choices policy takes the choice with
+fewer sends. Each replica still serves its requests in arrival order.
+Nothing here imports torch or numpy.
 """
 
 from __future__ import annotations
@@ -59,6 +62,11 @@ STALE_POLICY_RULES = {
         "on the board of its period plus the requests sent there in that "
         "period before i"
     ),
+    "counted-two-choices": (
+        "request i looks at the two choices of request i only and goes to the "
+        "one with fewer requests on the board of its period plus the requests "
+        "sent there in that period before i, or to the first on a tie"
+    ),
 }
 STALE_POLICIES = tuple(STALE_POLICY_RULES)
 
@@ -73,13 +81,14 @@ def _pick(
 ) -> int:
     if policy == "stale-shortest-queue":
         return board.index(min(board))
-    if policy == "counted-shortest-queue":
-        counted = [shown + mine for shown, mine in zip(board, sent)]
-        return counted.index(min(counted))
     if policy == "stale-least-work":
         return work.index(min(work))
+    counted = [shown + mine for shown, mine in zip(board, sent)]
+    if policy == "counted-shortest-queue":
+        return counted.index(min(counted))
+    shown = counted if policy == "counted-two-choices" else board
     first, second = two_choices(seed, request, len(board))
-    return second if board[second] < board[first] else first
+    return second if shown[second] < shown[first] else first
 
 
 @dataclass(frozen=True)

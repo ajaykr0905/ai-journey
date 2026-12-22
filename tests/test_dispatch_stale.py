@@ -6,7 +6,7 @@ import pytest
 
 from ai_journey.arrivals_draws import arrival_times
 from ai_journey.arrivals_queue import run_queue
-from ai_journey.dispatch_draws import DispatchError, choice
+from ai_journey.dispatch_draws import DispatchError, choice, two_choices
 from ai_journey.dispatch_replicas import run_dispatch
 from ai_journey.dispatch_stale import STALE_POLICIES, STALE_POLICY_RULES, run_stale
 from test_dispatch_central import services
@@ -25,11 +25,12 @@ def seeded(replicas, count=600):
 
 def test_each_stale_policy_has_a_rule():
     assert set(STALE_POLICY_RULES) == set(STALE_POLICIES)
-    assert STALE_POLICIES[:4] == (
+    assert STALE_POLICIES == (
         "stale-shortest-queue",
         "stale-two-choices",
         "stale-least-work",
         "counted-shortest-queue",
+        "counted-two-choices",
     )
 
 
@@ -155,6 +156,34 @@ def test_counted_shortest_queue_that_never_reads_again_is_round_robin(replicas):
 
     assert run.assigned == fresh.assigned
     assert run.waits == fresh.waits
+
+
+@pytest.mark.parametrize("replicas", [1, 2, 4, 8])
+def test_counted_two_choices_of_each_slot_is_the_fresh_policy(replicas):
+    arrivals, times = seeded(replicas)
+    stale = run_stale(
+        arrivals, times, replicas, "counted-two-choices", SLOT, seed=7
+    ).run
+    fresh = run_dispatch(arrivals, times, replicas, "two-choices", seed=7)
+
+    assert stale.assigned == fresh.assigned
+
+
+def test_counted_two_choices_that_never_reads_again_balances_the_sends():
+    # With an empty board, each request takes the choice with fewer sends:
+    # two random choices over bins. The counts stay much closer than with
+    # one random choice.
+    arrivals, times = seeded(8)
+    span = arrivals[-1] + 1
+    counted = run_stale(arrivals, times, 8, "counted-two-choices", span, seed=2).run
+    random = run_dispatch(arrivals, times, 8, "random", seed=2)
+
+    for index, replica in enumerate(counted.assigned):
+        first, second = two_choices(2, index, 8)
+        sends = [counted.assigned[:index].count(other) for other in (first, second)]
+        assert replica == (second if sends[1] < sends[0] else first)
+    spread = max(counted.per_replica) - min(counted.per_replica)
+    assert spread <= 3 < max(random.per_replica) - min(random.per_replica)
 
 
 def test_a_staler_board_waits_longer_here():
