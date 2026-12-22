@@ -343,10 +343,16 @@ questions for a real test, not as a measurement:
    the order of the policies.
 4. Near full load, send many more requests, or give the result as a value
    that is not a steady state.
+5. Give the read period of the replica state beside each result of a
+   queue-aware policy. In this model, a stale shortest queue with a read
+   period of about 10 service times waits more than a random split.
+6. Count the requests that the balancer sent since its last read. In this
+   model, these counts keep the largest herd at 15 or less.
 
-A batching server does not serve one request at a time, and a real load
-balancer sees the replica state late. This model thus does not predict
-the latency of vLLM behind a load balancer.
+A batching server does not serve one request at a time. The stale board
+of this model reads at fixed periods with no delay, and a real load
+balancer reads at other times. This model thus does not predict the
+latency of vLLM behind a load balancer.
 
 ## Evidence boundary
 

@@ -322,6 +322,34 @@ def test_the_herd_facts_match_the_report():
         assert sentence in text, sentence
 
 
+def test_the_balancer_steps_follow_from_the_stale_facts():
+    section = guide().split("\n## What this changes for a load balancer\n", 1)[1]
+    text = flat(section.split("\n## ", 1)[0])
+    periods = Fraction(CONFIG.refresh_ns[-1]) / Fraction(
+        report()["service"]["sample_mean_ns"]
+    )
+    counted = max(
+        stale["counted-shortest-queue"]["largest_herd"] for _, stale in stale_lines()
+    )
+
+    assert 9 < periods < 11
+    assert all(
+        wait(stale["stale-shortest-queue"]) > wait(policies(row)["random"])
+        for row, stale in stale_lines(CONFIG.refresh_ns[-1])
+    )
+    for sentence in (
+        "5. Give the read period of the replica state beside each result",
+        "a stale shortest queue with a read period of about 10 service times "
+        "waits more than a random split.",
+        "6. Count the requests that the balancer sent since its last read.",
+        f"these counts keep the largest herd at {counted} or less.",
+        "The stale board of this model reads at fixed periods with no delay, "
+        "and a real load balancer reads at other times.",
+    ):
+        assert sentence in text, sentence
+    assert "sees the replica state late" not in text
+
+
 def test_the_guide_states_the_lines_that_report_prints():
     lines = summary_lines(report())
     kinds = [line.split()[0] for line in lines]
