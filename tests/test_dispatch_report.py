@@ -140,7 +140,15 @@ def test_the_service_block_gives_the_drawn_and_recorded_means():
 def test_the_summary_gives_two_lines_for_each_row_and_the_seal_last():
     lines = summary_lines(report())
 
-    assert len(lines) == 2 * 12 + 1
+    # Two lines for each of 12 rows, one stale line for each of 3 periods of
+    # the 9 rows with two or more replicas, and the seal.
+    assert len(lines) == 2 * 12 + 9 * 3 + 1
+    assert lines[-2] == (
+        "stale replicas=8 load=0.95 refresh_ns=10000000 mean_wait_ns "
+        "stale-shortest-queue=34132721.2 stale-two-choices=4196881.4 "
+        "stale-least-work=34132721.2 counted-shortest-queue=1501089.4 "
+        "counted-two-choices=2307517.0 largest_herd=102/28/102/14/14"
+    )
     assert lines[14] == (
         "dispatch replicas=4 load=0.8 mean_wait_ns random=1966968.4 "
         "round-robin=621122.6 shortest-queue=542093.9 two-choices=730245.7 "

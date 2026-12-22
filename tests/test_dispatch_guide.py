@@ -230,10 +230,17 @@ def test_the_guide_states_the_lines_that_report_prints():
     lines = summary_lines(report())
     kinds = [line.split()[0] for line in lines]
 
-    assert len(lines) == 2 * len(report()["rows"]) + 1
+    stale = sum(len(row["stale"]) for row in report()["rows"])
+    assert len(lines) == 2 * len(report()["rows"]) + stale + 1
     assert kinds.count("dispatch") == kinds.count("tail") == 12
+    assert kinds.count("stale") == stale == 27
     assert kinds[-1].startswith("dispatch=")
-    assert "It prints two lines for each row and then the seal." in flat(guide())
+    text = flat(guide())
+    assert "It prints two lines for each row." in text
+    assert (
+        "Then it prints one stale line for each read period of each row with two "
+        "or more replicas, and the seal last." in text
+    )
 
 
 def test_the_rules_section_gives_each_rule_and_policy():

@@ -222,7 +222,11 @@ def sealed_report(config: DispatchConfig, payload: bytes) -> dict[str, object]:
 
 
 def summary_lines(report: dict[str, object]) -> list[str]:
-    """For each row, one mean-wait line and one tail line. The seal comes last."""
+    """For each row, one mean-wait line and one tail line.
+
+    Then one stale line for each read period of each row with a stale block.
+    The seal comes last.
+    """
 
     lines = []
     for row in report["rows"]:
@@ -246,6 +250,17 @@ def summary_lines(report: dict[str, object]) -> list[str]:
             f"tail {head} p{tail} sojourn_ns {sojourns} "
             f"central={row['central']['percentiles'][-1]['sojourn_ns']}"
         )
+    for row in report["rows"]:
+        for block in row["stale"]:
+            waits = " ".join(
+                f"{item['policy']}={item['mean_wait_ns']}" for item in block["policies"]
+            )
+            herds = "/".join(str(item["largest_herd"]) for item in block["policies"])
+            lines.append(
+                f"stale replicas={row['replicas']} load={row['load']} "
+                f"refresh_ns={block['refresh_ns']} mean_wait_ns {waits} "
+                f"largest_herd={herds}"
+            )
     matches = sum(row["least_work_matches_central"] for row in report["rows"])
     lines.append(
         f"dispatch={report[DIGEST_FIELD]} rows={len(report['rows'])} "

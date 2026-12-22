@@ -42,11 +42,14 @@ The parser uses the program name `ai-journey-dispatch`. An install of the
 package adds a console script of that name, and it runs the same commands.
 From a source checkout, the commands run the module.
 
-- `report` builds the sealed report. It prints two lines for each row and
-  then the seal. The first line of a row gives the mean wait of each
-  policy, of the central queue and of the two models. The second line
-  gives the p99 sojourn time. With `--output`, it checks the report with
-  the verifier and then writes the file. A refused output prints no line.
+- `report` builds the sealed report. It prints two lines for each row. The
+  first line of a row gives the mean wait of each policy, of the central
+  queue and of the two models. The second line gives the p99 sojourn time.
+  Then it prints one stale line for each read period of each row with two
+  or more replicas, and the seal last. A stale line gives the mean wait
+  and the largest herd of each stale and counted policy. With `--output`,
+  it checks the report with the verifier and then writes the file. A
+  refused output prints no line.
 - `verify` checks a report file against the config and the source report.
   It rebuilds each number with code of its own and compares the canonical
   bytes. A report file that is not canonical JSON fails.
