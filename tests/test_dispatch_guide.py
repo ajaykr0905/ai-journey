@@ -28,6 +28,10 @@ MODEL_HEADER = (
     "Central model | Most in central queue |"
 )
 BALANCE_HEADER = "| Policy | Waited | Most at one replica | Requests per replica |"
+STALE_HEADER = (
+    "| Replicas | Load | Read period | Stale shortest queue | Stale two choices | "
+    "Stale least work | Counted shortest queue | Counted two choices |"
+)
 
 
 def guide():
@@ -114,6 +118,22 @@ def test_the_balance_table_matches_the_report():
         ]
         for item in rows()[(4, "0.8")]["policies"]
     ]
+
+
+def test_the_stale_and_herd_tables_match_the_report():
+    waits, herds = tables(STALE_HEADER)
+
+    for found, key in ((waits, "mean_wait_ns"), (herds, "largest_herd")):
+        assert found == [
+            [str(row["replicas"]), row["load"], str(block["refresh_ns"])]
+            + [str(item[key]) for item in block["policies"]]
+            for row in report()["rows"]
+            for block in row["stale"]
+        ]
+    assert len(waits) == len(herds) == 27
+    assert [
+        item["policy"] for item in report()["rows"][3]["stale"][0]["policies"]
+    ] == list(STALE_POLICIES)
 
 
 def test_the_service_facts_match_the_report():
