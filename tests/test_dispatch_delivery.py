@@ -174,8 +174,19 @@ def test_the_progress_milestone_keeps_the_real_load_test_pending():
         "Near full load, 1000 requests do not reach the steady state.",
         "A real load test with several replicas behind a load balancer is pending.",
         "](docs/replica-dispatch-lab.md)",
+        "With the 10000000 ns period, stale shortest queue waits more than random "
+        "in each row with two or more replicas.",
+        "keeps the largest herd at 15 or less.",
+        "The board is a model with no read delay.",
+        "A test that reads real replicas at real times is pending.",
     ):
         assert words in milestone, words
+    for words in (
+        "With the read period 10000000 ns, stale shortest queue waits more than "
+        "random in each of the 9 rows.",
+        "The largest herd of counted shortest queue is 15 or less in each line.",
+    ):
+        assert words in found, words
     for words in (
         "With one replica, each policy gives the same queue.",
         "The random split does not gain from more replicas.",
