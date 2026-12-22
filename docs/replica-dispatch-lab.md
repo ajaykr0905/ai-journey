@@ -38,8 +38,9 @@ PYTHONPATH=src python -m ai_journey.dispatch_cli verify \
   --report /tmp/dispatch.json
 ```
 
-The parser uses the program name `ai-journey-dispatch`. From a source
-checkout, the commands run the module.
+The parser uses the program name `ai-journey-dispatch`. An install of the
+package adds a console script of that name, and it runs the same commands.
+From a source checkout, the commands run the module.
 
 - `report` builds the sealed report. It prints two lines for each row and
   then the seal. The first line of a row gives the mean wait of each
