@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "name": "learned-speeds",
+  "statement": "Open-loop arrivals sent to the four fleets of the replica speeds lab by a load balancer that does not know the slowdown factors. Three policies learn an EWMA estimate of each replica from its responses, with three values of alpha, at three loads of each fleet. Four policies of the speeds lab that know the factors run beside them. The service times are seeded draws from the recorded end-to-end latencies of the CPU side at batch size 1 of the Day 87 serve-load run. The replicas, their factors and the balancer are a model: no server ran for this report.",
+  "source": {
+    "path": "config/day-90-recorded-serve-load-report.json",
+    "sha256": "7245bd823ec83e28a4122a7b5d89a412bb3762454eaf0b960d9ea6a8db7f4820"
+  },
+  "service": {
+    "side": "cpu-batch-1",
+    "metric": "e2e_ns"
+  },
+  "seed": 1221,
+  "slot_ns": 10000,
+  "requests": 1000,
+  "fleets": [[1, 1, 1, 1], [1, 1, 1, 2], [1, 1, 2, 2], [1, 1, 1, 4]],
+  "loads": ["0.5", "0.8", "0.95"],
+  "alphas": ["0.125", "0.5", "1"],
+  "percentiles": ["50", "90", "99"]
+}
