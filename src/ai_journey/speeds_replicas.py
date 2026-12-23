@@ -12,23 +12,30 @@ A policy picks the replica of each request. The policies that do not look
 at the replicas:
 
 - ``random`` sends request ``i`` to a seeded uniform choice,
-- ``round-robin`` sends request ``i`` to replica ``i mod n``.
+- ``round-robin`` sends request ``i`` to replica ``i mod n``,
+- ``weighted-random`` draws ``u`` uniform in ``[0, W)``, with ``W`` the sum
+  of the weights, and sends the request to the first replica whose running
+  sum of weights is above ``u``.
 
-Both policies send the same share of the requests to each replica, so a
-slow replica gets more work than its share of the capacity. A request
+The random and round-robin policies send the same share of the requests to
+each replica, so a slow replica gets more work than its share of the
+capacity. The weighted policy sends each replica a share of the requests
+in the ratio of its speed. A request
 that arrives at the time when another one finishes sees that replica
 without it. Nothing here imports torch or numpy.
 """
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from collections import deque
 from collections.abc import Sequence
 from dataclasses import dataclass
+from itertools import accumulate
 
 from .dispatch_draws import DispatchError, choice
 from .dispatch_replicas import checked_requests
-from .speeds_fleet import checked_fleet
+from .speeds_fleet import checked_fleet, weights
 
 SPEEDS_RULE = (
     "replica r is one FIFO server with the slowdown factor f[r]: work[i] = "
@@ -40,6 +47,10 @@ SPEEDS_RULE = (
 POLICY_RULES = {
     "random": "request i goes to draw 0 of request i over the n replicas",
     "round-robin": "request i goes to replica i mod n",
+    "weighted-random": (
+        "request i takes u, draw 0 of request i over W = sum(weight), and goes "
+        "to the first replica r with u < weight[0] + ... + weight[r]"
+    ),
 }
 POLICIES = tuple(POLICY_RULES)
 
@@ -83,10 +94,15 @@ class _Picker:
         self.policy = policy
         self.seed = seed
         self.fleet = fleet
+        self.weights = weights(fleet)
+        self.bounds = tuple(accumulate(self.weights))
 
     def pick(self, request: int) -> int:
         if self.policy == "random":
             return choice(self.seed, request, 0, len(self.fleet))
+        if self.policy == "weighted-random":
+            draw = choice(self.seed, request, 0, self.bounds[-1])
+            return bisect_right(self.bounds, draw)
         return request % len(self.fleet)
 
 

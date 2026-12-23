@@ -58,6 +58,34 @@ def test_random_sends_each_request_to_its_seeded_choice():
     )
 
 
+def test_weighted_random_maps_one_draw_over_the_weights():
+    # The weights of the fleet (1, 2) are (2, 1): draws 0 and 1 give replica
+    # 0, and draw 2 gives replica 1.
+    run = run_speeds(ARRIVALS, SERVICES, (1, 2), "weighted-random", seed=7)
+
+    assert run.assigned == tuple(
+        0 if choice(7, index, 0, 3) < 2 else 1 for index in range(8)
+    )
+
+
+def test_weighted_random_on_equal_replicas_is_random():
+    weighted = run_speeds(ARRIVALS, SERVICES, (2, 2, 2), "weighted-random", seed=3)
+    plain = run_speeds(ARRIVALS, SERVICES, (2, 2, 2), "random", seed=3)
+
+    assert weighted.assigned == plain.assigned
+
+
+def test_weighted_random_sends_requests_in_the_ratio_of_the_speeds():
+    count = 7000
+    arrivals = tuple(range(count))
+    services = (1,) * count
+    run = run_speeds(arrivals, services, (1, 1, 1, 2), "weighted-random", seed=1)
+
+    # The weights are (2, 2, 2, 1), so the shares are 2/7, 2/7, 2/7 and 1/7.
+    for share, expected in zip(run.per_replica, (2000, 2000, 2000, 1000)):
+        assert abs(share - expected) < 120
+
+
 @pytest.mark.parametrize("policy", POLICIES)
 def test_each_policy_keeps_each_replica_in_arrival_order(policy):
     run = run_speeds(ARRIVALS, SERVICES, (1, 2, 3), policy, seed=2)
