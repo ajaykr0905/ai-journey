@@ -1,0 +1,82 @@
+"""Tests of the replica queues of unequal speed and their policies."""
+
+import pytest
+
+from ai_journey.dispatch_draws import DispatchError, choice
+from ai_journey.dispatch_replicas import run_dispatch
+from ai_journey.speeds_replicas import (
+    POLICIES,
+    POLICY_RULES,
+    SPEEDS_RULE,
+    run_speeds,
+)
+
+ARRIVALS = (0, 1, 2, 3, 10, 11, 12, 30)
+SERVICES = (6, 2, 5, 1, 4, 7, 3, 2)
+
+
+def test_each_policy_has_a_rule():
+    assert set(POLICY_RULES) == set(POLICIES)
+    assert "work[i] = s[i] * f[r]" in SPEEDS_RULE
+
+
+@pytest.mark.parametrize("policy", ["random", "round-robin"])
+def test_equal_replicas_give_the_runs_of_the_dispatch_lab(policy):
+    run = run_speeds(ARRIVALS, SERVICES, (1, 1, 1), policy, seed=5)
+    same = run_dispatch(ARRIVALS, SERVICES, 3, policy, seed=5)
+
+    assert run.assigned == same.assigned
+    assert run.starts == same.starts
+    assert run.waits == same.waits
+    assert run.finishes == same.finishes
+    assert run.sojourns == same.sojourns
+    assert run.in_replica == same.in_replica
+    assert run.work == SERVICES
+
+
+def test_round_robin_on_a_slow_replica_by_hand():
+    # Replica 1 takes twice as long. It gets requests 1, 3, 5 and 7.
+    run = run_speeds(ARRIVALS, SERVICES, (1, 2), "round-robin")
+
+    assert run.assigned == (0, 1, 0, 1, 0, 1, 0, 1)
+    assert run.work == (6, 4, 5, 2, 4, 14, 3, 4)
+    assert run.starts == (0, 1, 6, 5, 11, 11, 15, 30)
+    assert run.waits == (0, 0, 4, 2, 1, 0, 3, 0)
+    assert run.finishes == (6, 5, 11, 7, 15, 25, 18, 34)
+    assert run.sojourns == (6, 4, 9, 4, 5, 14, 6, 4)
+    assert run.in_replica == (0, 0, 1, 1, 1, 0, 1, 0)
+    assert run.per_replica == (4, 4)
+    assert run.busy_ns == (18, 24)
+
+
+def test_random_sends_each_request_to_its_seeded_choice():
+    run = run_speeds(ARRIVALS, SERVICES, (1, 2, 4), "random", seed=11)
+
+    assert run.assigned == tuple(choice(11, index, 0, 3) for index in range(8))
+    assert run.work == tuple(
+        service * (1, 2, 4)[replica] for service, replica in zip(SERVICES, run.assigned)
+    )
+
+
+@pytest.mark.parametrize("policy", POLICIES)
+def test_each_policy_keeps_each_replica_in_arrival_order(policy):
+    run = run_speeds(ARRIVALS, SERVICES, (1, 2, 3), policy, seed=2)
+
+    for replica in range(3):
+        finishes = [
+            finish
+            for finish, owner in zip(run.finishes, run.assigned)
+            if owner == replica
+        ]
+        assert finishes == sorted(finishes)
+    for start, arrival, wait in zip(run.starts, run.arrivals, run.waits):
+        assert wait == start - arrival >= 0
+
+
+def test_a_bad_policy_or_fleet_is_refused():
+    with pytest.raises(DispatchError):
+        run_speeds(ARRIVALS, SERVICES, (1, 2), "fastest")
+    with pytest.raises(DispatchError):
+        run_speeds(ARRIVALS, SERVICES, (0, 2), "random")
+    with pytest.raises(DispatchError):
+        run_speeds(ARRIVALS, SERVICES[:-1], (1, 2), "random")

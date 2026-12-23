@@ -1,0 +1,141 @@
+"""Open-loop arrivals sent to replicas of unequal speed.
+
+Each replica is one FIFO server, as in the replica dispatch lab. Replica
+``r`` has the slowdown factor ``f[r]``, so it serves request ``i`` in
+``work[i] = s[i] * f[r]`` ns:
+
+- ``start[i] = max(a[i], finish[j])``, with ``j`` the request before ``i``
+  at the same replica,
+- ``wait[i] = start[i] - a[i]`` and ``finish[i] = start[i] + work[i]``.
+
+A policy picks the replica of each request. The policies that do not look
+at the replicas:
+
+- ``random`` sends request ``i`` to a seeded uniform choice,
+- ``round-robin`` sends request ``i`` to replica ``i mod n``.
+
+Both policies send the same share of the requests to each replica, so a
+slow replica gets more work than its share of the capacity. A request
+that arrives at the time when another one finishes sees that replica
+without it. Nothing here imports torch or numpy.
+"""
+
+from __future__ import annotations
+
+from collections import deque
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from .dispatch_draws import DispatchError, choice
+from .dispatch_replicas import checked_requests
+from .speeds_fleet import checked_fleet
+
+SPEEDS_RULE = (
+    "replica r is one FIFO server with the slowdown factor f[r]: work[i] = "
+    "s[i] * f[r], start[i] = max(a[i], finish[j]) for the request j before i "
+    "at the same replica, wait[i] = start[i] - a[i], finish[i] = start[i] + "
+    "work[i], sojourn[i] = wait[i] + work[i]; in_replica[i] counts the "
+    "earlier requests at the replica of i with finish > a[i]"
+)
+POLICY_RULES = {
+    "random": "request i goes to draw 0 of request i over the n replicas",
+    "round-robin": "request i goes to replica i mod n",
+}
+POLICIES = tuple(POLICY_RULES)
+
+
+@dataclass(frozen=True)
+class SpeedsRun:
+    """The per-request times of one run on a fleet, in nanoseconds."""
+
+    fleet: tuple[int, ...]
+    policy: str
+    arrivals: tuple[int, ...]
+    services: tuple[int, ...]
+    assigned: tuple[int, ...]
+    work: tuple[int, ...]
+    starts: tuple[int, ...]
+    finishes: tuple[int, ...]
+    waits: tuple[int, ...]
+    sojourns: tuple[int, ...]
+    in_replica: tuple[int, ...]
+
+    @property
+    def per_replica(self) -> tuple[int, ...]:
+        """The request count of each replica."""
+
+        return tuple(self.assigned.count(replica) for replica in range(len(self.fleet)))
+
+    @property
+    def busy_ns(self) -> tuple[int, ...]:
+        """The total work of each replica."""
+
+        busy = [0] * len(self.fleet)
+        for replica, work in zip(self.assigned, self.work):
+            busy[replica] += work
+        return tuple(busy)
+
+
+class _Picker:
+    """The replica choice of one policy, with the state that it keeps."""
+
+    def __init__(self, policy: str, seed: int, fleet: tuple[int, ...]) -> None:
+        self.policy = policy
+        self.seed = seed
+        self.fleet = fleet
+
+    def pick(self, request: int) -> int:
+        if self.policy == "random":
+            return choice(self.seed, request, 0, len(self.fleet))
+        return request % len(self.fleet)
+
+
+def run_speeds(
+    arrivals: Sequence[int],
+    services: Sequence[int],
+    fleet: Sequence[int],
+    policy: str,
+    *,
+    seed: int = 0,
+) -> SpeedsRun:
+    """Send each arrival to the replica that the policy picks."""
+
+    arrivals, services = checked_requests(arrivals, services)
+    fleet = checked_fleet(fleet)
+    if policy not in POLICY_RULES:
+        raise DispatchError(f"the policy must be one of {POLICIES}")
+    picker = _Picker(policy, seed, fleet)
+    # Each replica keeps the finish times of its requests that can still be
+    # in the system. They increase, because each replica is FIFO.
+    pending = [deque() for _ in fleet]
+    free = [0] * len(fleet)
+    assigned, work, starts, finishes, waits, in_replica = [], [], [], [], [], []
+    for request, (arrival, service) in enumerate(zip(arrivals, services)):
+        for queue in pending:
+            while queue and queue[0] <= arrival:
+                queue.popleft()
+        replica = picker.pick(request)
+        cost = service * fleet[replica]
+        start = max(arrival, free[replica])
+        finish = start + cost
+        assigned.append(replica)
+        work.append(cost)
+        in_replica.append(len(pending[replica]))
+        starts.append(start)
+        waits.append(start - arrival)
+        finishes.append(finish)
+        pending[replica].append(finish)
+        free[replica] = finish
+    return SpeedsRun(
+        fleet,
+        policy,
+        arrivals,
+        services,
+        tuple(assigned),
+        tuple(work),
+        tuple(starts),
+        tuple(finishes),
+        tuple(waits),
+        tuple(wait + cost for wait, cost in zip(waits, work)),
+        tuple(in_replica),
+    )
