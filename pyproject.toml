@@ -116,6 +116,7 @@ ai-journey-retro = "ai_journey.retro_cli:main"
 ai-journey-latency-tails = "ai_journey.latency_tails_cli:main"
 ai-journey-arrivals = "ai_journey.arrivals_cli:main"
 ai-journey-dispatch = "ai_journey.dispatch_cli:main"
+ai-journey-speeds = "ai_journey.speeds_cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
