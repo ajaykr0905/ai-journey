@@ -15,12 +15,17 @@ at the replicas:
 - ``round-robin`` sends request ``i`` to replica ``i mod n``,
 - ``weighted-random`` draws ``u`` uniform in ``[0, W)``, with ``W`` the sum
   of the weights, and sends the request to the first replica whose running
-  sum of weights is above ``u``.
+  sum of weights is above ``u``,
+- ``weighted-round-robin`` is the smooth weighted round-robin of nginx.
+  Each replica keeps a current value. For each request, each current value
+  goes up by the weight of its replica. The request goes to the replica
+  with the largest current value, and that value goes down by ``W``.
 
 The random and round-robin policies send the same share of the requests to
 each replica, so a slow replica gets more work than its share of the
-capacity. The weighted policy sends each replica a share of the requests
-in the ratio of its speed. A request
+capacity. The two weighted policies send each replica a share of the
+requests in the ratio of its speed. Weighted round-robin also spreads the
+requests of a slow replica evenly over each cycle of ``W`` requests. A request
 that arrives at the time when another one finishes sees that replica
 without it. Nothing here imports torch or numpy.
 """
@@ -50,6 +55,12 @@ POLICY_RULES = {
     "weighted-random": (
         "request i takes u, draw 0 of request i over W = sum(weight), and goes "
         "to the first replica r with u < weight[0] + ... + weight[r]"
+    ),
+    "weighted-round-robin": (
+        "the smooth weighted round-robin of nginx: for request i, current[r] "
+        "+= weight[r] for each replica r, then i goes to the lowest replica "
+        "index with the largest current value, and that value goes down by W; "
+        "each current value starts at 0"
     ),
 }
 POLICIES = tuple(POLICY_RULES)
@@ -96,6 +107,7 @@ class _Picker:
         self.fleet = fleet
         self.weights = weights(fleet)
         self.bounds = tuple(accumulate(self.weights))
+        self.current = [0] * len(fleet)
 
     def pick(self, request: int) -> int:
         if self.policy == "random":
@@ -103,6 +115,12 @@ class _Picker:
         if self.policy == "weighted-random":
             draw = choice(self.seed, request, 0, self.bounds[-1])
             return bisect_right(self.bounds, draw)
+        if self.policy == "weighted-round-robin":
+            for replica, weight in enumerate(self.weights):
+                self.current[replica] += weight
+            replica = self.current.index(max(self.current))
+            self.current[replica] -= self.bounds[-1]
+            return replica
         return request % len(self.fleet)
 
 

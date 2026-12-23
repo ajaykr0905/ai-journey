@@ -86,6 +86,39 @@ def test_weighted_random_sends_requests_in_the_ratio_of_the_speeds():
         assert abs(share - expected) < 120
 
 
+def test_weighted_round_robin_by_hand():
+    # The weights are (2, 1) and W = 3. The current values go (2, 1) -> pick
+    # 0 -> (-1, 1); (1, 2) -> pick 1 -> (1, -1); (3, 0) -> pick 0 -> (0, 0),
+    # and the cycle starts again.
+    run = run_speeds(ARRIVALS, SERVICES, (1, 2), "weighted-round-robin")
+
+    assert run.assigned == (0, 1, 0, 0, 1, 0, 0, 1)
+
+
+def test_weighted_round_robin_on_equal_replicas_is_round_robin():
+    weighted = run_speeds(ARRIVALS, SERVICES, (3, 3, 3), "weighted-round-robin")
+    plain = run_speeds(ARRIVALS, SERVICES, (3, 3, 3), "round-robin")
+
+    assert weighted.assigned == plain.assigned
+
+
+def test_each_cycle_of_weighted_round_robin_follows_the_weights():
+    count = 26
+    run = run_speeds(
+        tuple(range(count)), (1,) * count, (1, 1, 1, 4), "weighted-round-robin"
+    )
+
+    # The weights are (4, 4, 4, 1) and W = 13.
+    for start in (0, 13):
+        cycle = run.assigned[start : start + 13]
+        assert [cycle.count(replica) for replica in range(4)] == [4, 4, 4, 1]
+    # The slow replica never gets two requests in a row.
+    assert all(
+        not (first == second == 3)
+        for first, second in zip(run.assigned, run.assigned[1:])
+    )
+
+
 @pytest.mark.parametrize("policy", POLICIES)
 def test_each_policy_keeps_each_replica_in_arrival_order(policy):
     run = run_speeds(ARRIVALS, SERVICES, (1, 2, 3), policy, seed=2)
