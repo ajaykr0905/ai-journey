@@ -3032,6 +3032,74 @@ balancer. That test must give the load of each replica beside each latency
 percentile. See the [replica dispatch guide](docs/replica-dispatch-lab.md)
 for the rules, the tables and the steps.
 
+## Send open-loop arrivals to replicas of unequal speed
+
+A real fleet often mixes fast and slow replicas. This lab gives each
+replica a slowdown factor and sends open-loop arrivals to four fleets of
+four replicas with eight policies. It makes no new measurement, and no
+server ran for it. The installed command `ai-journey-speeds` has two
+commands:
+
+- `report` draws seeded open-loop arrivals for each fleet and each load of
+  the fleet. It sends them to the replicas with the random, round-robin,
+  weighted-random, weighted-round-robin, shortest-queue,
+  shortest-expected-delay, least-work and earliest-finish policies. It
+  gives the mean wait, the mean sojourn time and the percentiles beside
+  the equal and weighted split model waits.
+- `verify` computes each number again with code of its own.
+
+The guide shows the same commands in the form
+`python -m ai_journey.speeds_cli`. These commands build the report of the
+pinned config and verify it:
+
+```bash
+ai-journey-speeds report --config config/speeds.json \
+  --output /tmp/speeds.json
+ai-journey-speeds verify --config config/speeds.json \
+  --report /tmp/speeds.json
+```
+
+The report seal is
+`91064d62d97126f7cd57b74dd27d892fe1d87e9531350c162708158954be47db`.
+
+- Each replica has a slowdown factor of 1, 2 or 4. A replica with the
+  factor `f` serves a request in `f` times its service time.
+- On the fleet 1-1-1-1, each policy that knows the speeds gives the run
+  of its blind form.
+- The equal split puts a replica at a load of 1 or more in 7 of the 12
+  rows. In those rows, random and round-robin wait at least 3.7 times as
+  long as weighted random.
+- On the fleet 1-1-1-4 at the load 0.5, random waits 36561574.0 ns on
+  average, and weighted random waits 640496.9 ns.
+- Least work has the least mean wait in each of the 12 rows.
+- Least work has the least mean sojourn time in 9 rows. Earliest finish
+  has it in the other 3 rows, at the load 0.5 on each fleet with a slow
+  replica.
+- Shortest expected delay has a lower p99 than shortest queue in each of
+  the 9 rows with a slow replica, and its mean wait is longer in each of
+  them.
+
+The commands exit 0 on success, and `verify` exits 1 for a report that
+fails verification. They exit 2 for bad input or a file that the command
+cannot read. They exit 130 after an interrupt.
+
+Evidence boundary: the replicas and their factors are a model, and each
+replica serves one request at a time. The service times are seeded draws
+from the recorded end-to-end latencies of one side of the Day 87 run on
+one Apple host. A real slow replica does not slow down each request by
+one fixed factor. Thus the model does not predict the latency of vLLM
+behind a load balancer.
+
+CI job `speeds-contracts` runs the lab tests on Linux without torch, and
+it fails when a test skips. The installed `report` and `verify` must print
+the seal of the pinned config.
+
+Ajay must still run a real load test with replicas of unequal speed
+behind a load balancer. That test must give the speed and the load of
+each replica beside each latency percentile. See the
+[replica speeds guide](docs/replica-speeds-lab.md) for the rules, the
+tables and the steps.
+
 ## Project 1 release status
 
 The flagship is a decoder-only transformer training and serving lab with

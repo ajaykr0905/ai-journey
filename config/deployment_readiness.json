@@ -2327,7 +2327,8 @@
     "tests/test_speeds_guide.py",
     "tests/test_speeds_package.py",
     "tests/test_speeds_ci_contract.py",
-    "tests/test_speeds_readiness.py"
+    "tests/test_speeds_readiness.py",
+    "tests/test_speeds_delivery.py"
   ],
   "required_directories": [
     "days",
