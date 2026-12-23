@@ -168,6 +168,26 @@ def test_least_work_on_a_slow_replica_by_hand():
     assert run.in_replica == (0, 0, 1, 1, 0, 1, 1, 0)
 
 
+def test_earliest_finish_on_a_slow_replica_by_hand():
+    # Request 2 sees the finish 4 + 5 at replica 0 and 3 + 10 at replica 1,
+    # so it stays at the fast replica where least work sends it away.
+    run = run_speeds(ARRIVALS, SERVICES, (1, 2), "earliest-finish")
+
+    assert run.assigned == (0, 1, 0, 1, 0, 0, 1, 0)
+    assert run.work == (6, 4, 5, 2, 4, 7, 6, 2)
+    assert run.waits == (0, 0, 4, 2, 1, 4, 0, 0)
+    assert run.finishes == (6, 5, 11, 7, 15, 22, 18, 32)
+    assert run.in_replica == (0, 0, 1, 1, 1, 1, 0, 0)
+
+
+def test_earliest_finish_on_equal_replicas_is_least_work():
+    run = run_speeds(ARRIVALS, SERVICES, (1, 1, 1), "earliest-finish")
+    same = run_dispatch(ARRIVALS, SERVICES, 3, "least-work")
+
+    assert run.assigned == same.assigned
+    assert run.finishes == same.finishes
+
+
 @pytest.mark.parametrize("policy", POLICIES)
 def test_each_policy_keeps_each_replica_in_arrival_order(policy):
     run = run_speeds(ARRIVALS, SERVICES, (1, 2, 3), policy, seed=2)

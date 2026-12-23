@@ -32,6 +32,8 @@ The ``least-work`` policy sends the request to the replica with the least
 work left, ``max(0, free - a[i])``, with ``free`` the finish of the last
 request of that replica. It does not count the work that the new request
 adds, so it can pick a slow replica that finishes the request later.
+The ``earliest-finish`` policy adds that work, ``s[i] * f[r]``, and sends
+the request to the replica where it finishes first.
 
 The random and round-robin policies send the same share of the requests to
 each replica, so a slow replica gets more work than its share of the
@@ -86,6 +88,10 @@ POLICY_RULES = {
         "request i goes to the lowest replica index with the least work left "
         "max(0, free - a[i]), with free the finish of its last request or 0"
     ),
+    "earliest-finish": (
+        "request i goes to the lowest replica index with the least "
+        "max(0, free - a[i]) + s[i] * f[r], the time to its finish there"
+    ),
 }
 POLICIES = tuple(POLICY_RULES)
 
@@ -133,7 +139,12 @@ class _Picker:
         self.bounds = tuple(accumulate(self.weights))
         self.current = [0] * len(fleet)
 
-    def pick(self, request: int, counts: list[int], backlog: list[int]) -> int:
+    def pick(
+        self, request: int, service: int, counts: list[int], backlog: list[int]
+    ) -> int:
+        if self.policy == "earliest-finish":
+            ends = [left + service * f for left, f in zip(backlog, self.fleet)]
+            return ends.index(min(ends))
         if self.policy == "least-work":
             return backlog.index(min(backlog))
         if self.policy == "shortest-queue":
@@ -181,7 +192,7 @@ def run_speeds(
                 queue.popleft()
         counts = [len(queue) for queue in pending]
         backlog = [max(0, finish - arrival) for finish in free]
-        replica = picker.pick(request, counts, backlog)
+        replica = picker.pick(request, service, counts, backlog)
         cost = service * fleet[replica]
         start = max(arrival, free[replica])
         finish = start + cost
