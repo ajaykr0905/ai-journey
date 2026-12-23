@@ -19,7 +19,14 @@ the speeds lab.
 The ``learned-weighted-round-robin`` policy is the smooth weighted
 round-robin of nginx with the weight ``1 / e[r]`` of each replica. The
 weights change after each response, and the current values keep their
-state. Nothing here imports torch or numpy.
+state.
+
+The ``peak-ewma`` policy learns from the response times instead, with the
+peak form of the estimate, as the peak EWMA balancers of Finagle and
+Linkerd do. Here the decay counts responses, not time. It sends request
+``i`` to the least ``(c[r] + 1) * e[r]``. A response time holds the wait,
+so this estimate grows with the queue of a replica as well as with its
+factor. Nothing here imports torch or numpy.
 """
 
 from __future__ import annotations
@@ -53,6 +60,10 @@ LEARNED_RULES = {
         "lowest replica index with the largest current value, and that value "
         "goes down by sum(w); each current value starts at 0"
     ),
+    "peak-ewma": (
+        "request i goes to the lowest replica index with the least (c[r] + 1) * "
+        "e[r], with e[r] the peak EWMA of the response times of replica r"
+    ),
 }
 LEARNED_POLICIES = tuple(LEARNED_RULES)
 
@@ -70,14 +81,15 @@ class _Balancer:
 
     def __init__(self, policy: str, fleet: tuple[int, ...], alpha: Fraction) -> None:
         self.policy = policy
-        self.work = Estimates(len(fleet), alpha)
+        self.peak = policy == "peak-ewma"
+        self.learned = Estimates(len(fleet), alpha, peak=self.peak)
         self.current = [Fraction(0)] * len(fleet)
 
     def respond(self, replica: int, work: int, sojourn: int) -> None:
-        self.work.update(replica, work)
+        self.learned.update(replica, sojourn if self.peak else work)
 
     def pick(self, counts: list[int]) -> int:
-        estimates = self.work.values()
+        estimates = self.learned.values()
         if self.policy == "learned-weighted-round-robin":
             weights = [1 / value for value in estimates]
             for replica, weight in enumerate(weights):
@@ -89,7 +101,7 @@ class _Balancer:
         return scores.index(min(scores))
 
     def estimates(self) -> tuple[Fraction | None, ...]:
-        return self.work.known()
+        return self.learned.known()
 
 
 def run_learned(

@@ -70,6 +70,22 @@ def test_learned_weighted_round_robin_learns_the_ratio_of_the_speeds():
     assert learned.estimates == (Fraction(7), Fraction(7), Fraction(7), Fraction(28))
 
 
+def test_peak_ewma_by_hand():
+    # Request 5 sees the response time 9 of request 2, above the estimate 6,
+    # so the peak form jumps to 9. The scores are 1 * 9 and 2 * 4, so it
+    # goes to the slow replica and waits there.
+    learned = run_learned(ARRIVALS, SERVICES, (1, 2), "peak-ewma", HALF)
+    run = learned.run
+
+    assert run.assigned == (0, 1, 0, 1, 1, 1, 0, 0)
+    assert run.work == (6, 4, 5, 2, 8, 14, 3, 2)
+    assert run.waits == (0, 0, 4, 2, 0, 7, 0, 0)
+    assert run.finishes == (6, 5, 11, 7, 18, 32, 15, 32)
+    assert run.in_replica == (0, 0, 1, 1, 0, 1, 0, 0)
+    # The estimates of peak-ewma are response times: replica 1 ends at 21.
+    assert learned.estimates == (Fraction(4), Fraction(21))
+
+
 def test_constant_service_times_give_each_replica_its_exact_work_time():
     arrivals = tuple(range(0, 600, 5))
     services = (7,) * len(arrivals)
