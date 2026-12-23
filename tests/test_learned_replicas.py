@@ -58,11 +58,27 @@ def test_learned_weighted_round_robin_by_hand():
 
 
 def test_the_learned_weights_are_integers_in_the_ratio_of_the_speeds():
-    assert WEIGHT_SCALE == 10**12
-    assert learned_weights((Fraction(6), Fraction(3))) == (166666666667, 333333333333)
-    assert learned_weights((Fraction(19, 2),)) == (105263157895,)
-    assert learned_weights((Fraction(10**13),)) == (1,)
-    assert "round(10**12 / e[r])" in LEARNED_RULES["learned-weighted-round-robin"]
+    assert WEIGHT_SCALE == 10**6
+    assert learned_weights((Fraction(6), Fraction(3))) == (500000, 1000000)
+    assert learned_weights((Fraction(19, 2),)) == (1000000,)
+    assert learned_weights((Fraction(1), Fraction(10**7))) == (1000000, 1)
+    assert (
+        "round(10**6 * min(e) / e[r])"
+        in (LEARNED_RULES["learned-weighted-round-robin"])
+    )
+
+
+def test_the_first_responses_do_not_starve_the_first_replicas():
+    # Before a response, each estimate is 1. The first response sets the
+    # estimates near 10**6 ns. Weights that do not keep one scale leave the
+    # first replicas with a current value far below 0 for the whole run.
+    arrivals = tuple(range(0, 400_000_000, 1_000_000))
+    services = tuple(600_000 + (37_000 * index) % 900_000 for index in range(400))
+    learned = run_learned(
+        arrivals, services, (1, 1, 1, 1), "learned-weighted-round-robin", HALF
+    )
+
+    assert min(learned.run.per_replica) >= 90
 
 
 def test_learned_weighted_round_robin_learns_the_ratio_of_the_speeds():

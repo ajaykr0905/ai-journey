@@ -17,10 +17,12 @@ factors in place of ``e``, this is the shortest expected delay policy of
 the speeds lab.
 
 The ``learned-weighted-round-robin`` policy is the smooth weighted
-round-robin of nginx with the integer weight ``round(10**12 / e[r])`` of
-each replica, or 1 if that is 0. Exact weights ``1 / e[r]`` would give the
-current values a longer denominator at each request. The weights change
-after each response, and the current values keep their state.
+round-robin of nginx with the integer weight ``round(10**6 * min(e) /
+e[r])`` of each replica, or 1 if that is 0. Exact weights ``1 / e[r]`` would
+give the current values a longer denominator at each request. The fastest
+replica always has the weight 10**6, so the weights keep one scale when the
+first responses move the estimates from 1 to about 10**6 ns. The weights
+change after each response, and the current values keep their state.
 
 The ``peak-ewma`` policy learns from the response times instead, with the
 peak form of the estimate, as the peak EWMA balancers of Finagle and
@@ -57,8 +59,8 @@ LEARNED_RULES = {
     ),
     "learned-weighted-round-robin": (
         "the smooth weighted round-robin of nginx with the weight w[r] = "
-        "max(1, round(10**12 / e[r])) at a[i]: current[r] += w[r] for each "
-        "replica r, then i goes to the "
+        "max(1, round(10**6 * min(e) / e[r])) at a[i]: current[r] += w[r] for "
+        "each replica r, then i goes to the "
         "lowest replica index with the largest current value, and that value "
         "goes down by sum(w); each current value starts at 0"
     ),
@@ -68,13 +70,17 @@ LEARNED_RULES = {
     ),
 }
 LEARNED_POLICIES = tuple(LEARNED_RULES)
-WEIGHT_SCALE = 10**12
+WEIGHT_SCALE = 10**6
 
 
 def learned_weights(estimates: Sequence[Fraction]) -> tuple[int, ...]:
-    """The integer weight of each replica, in the ratio of ``1 / e[r]``."""
+    """The integer weight of each replica, in the ratio of ``1 / e[r]``.
 
-    return tuple(max(1, round(WEIGHT_SCALE / value)) for value in estimates)
+    The fastest replica has the weight ``WEIGHT_SCALE``.
+    """
+
+    fastest = min(estimates)
+    return tuple(max(1, round(WEIGHT_SCALE * fastest / value)) for value in estimates)
 
 
 @dataclass(frozen=True)
