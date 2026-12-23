@@ -14,7 +14,12 @@ the reported work time of each replica. It sends request ``i`` to the
 replica with the least ``(c[r] + 1) * e[r]``, with ``c[r]`` the requests
 that the replica holds, and to the lowest index on a tie. With the exact
 factors in place of ``e``, this is the shortest expected delay policy of
-the speeds lab. Nothing here imports torch or numpy.
+the speeds lab.
+
+The ``learned-weighted-round-robin`` policy is the smooth weighted
+round-robin of nginx with the weight ``1 / e[r]`` of each replica. The
+weights change after each response, and the current values keep their
+state. Nothing here imports torch or numpy.
 """
 
 from __future__ import annotations
@@ -42,6 +47,12 @@ LEARNED_RULES = {
         "e[r], with c[r] the requests at replica r that have finish > a[i] and "
         "e[r] the EWMA of the work times of the responses of replica r"
     ),
+    "learned-weighted-round-robin": (
+        "the smooth weighted round-robin of nginx with the weight w[r] = 1 / e[r] "
+        "at a[i]: current[r] += w[r] for each replica r, then i goes to the "
+        "lowest replica index with the largest current value, and that value "
+        "goes down by sum(w); each current value starts at 0"
+    ),
 }
 LEARNED_POLICIES = tuple(LEARNED_RULES)
 
@@ -60,12 +71,20 @@ class _Balancer:
     def __init__(self, policy: str, fleet: tuple[int, ...], alpha: Fraction) -> None:
         self.policy = policy
         self.work = Estimates(len(fleet), alpha)
+        self.current = [Fraction(0)] * len(fleet)
 
     def respond(self, replica: int, work: int, sojourn: int) -> None:
         self.work.update(replica, work)
 
     def pick(self, counts: list[int]) -> int:
         estimates = self.work.values()
+        if self.policy == "learned-weighted-round-robin":
+            weights = [1 / value for value in estimates]
+            for replica, weight in enumerate(weights):
+                self.current[replica] += weight
+            replica = self.current.index(max(self.current))
+            self.current[replica] -= sum(weights)
+            return replica
         scores = [(count + 1) * value for count, value in zip(counts, estimates)]
         return scores.index(min(scores))
 

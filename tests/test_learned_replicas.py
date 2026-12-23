@@ -39,6 +39,37 @@ def test_learned_expected_delay_by_hand():
     assert learned.estimates == (Fraction(25, 4), Fraction(39, 8))
 
 
+def test_learned_weighted_round_robin_by_hand():
+    # The weights start at 1 and 1. Request 4 sees e = (6, 3), so the weights
+    # are 1/6 and 1/3 and it goes to the slow replica. Request 5 sees e[0] =
+    # 11/2 and goes to replica 0.
+    learned = run_learned(
+        ARRIVALS, SERVICES, (1, 2), "learned-weighted-round-robin", HALF
+    )
+    run = learned.run
+
+    assert run.assigned == (0, 1, 0, 1, 1, 0, 1, 0)
+    assert run.work == (6, 4, 5, 2, 8, 7, 6, 2)
+    assert run.waits == (0, 0, 4, 2, 0, 0, 6, 0)
+    assert run.finishes == (6, 5, 11, 7, 18, 18, 24, 32)
+    assert learned.estimates == (Fraction(33, 8), Fraction(23, 4))
+
+
+def test_learned_weighted_round_robin_learns_the_ratio_of_the_speeds():
+    # Constant service times give the weights 1/7, 1/7, 1/7 and 1/28 once
+    # each replica has a response, so the slow replica gets 1 in 13.
+    arrivals = tuple(range(0, 13000, 10))
+    services = (7,) * len(arrivals)
+    learned = run_learned(
+        arrivals, services, (1, 1, 1, 4), "learned-weighted-round-robin", HALF
+    )
+    counts = learned.run.per_replica
+
+    assert sum(counts) == 1300
+    assert abs(counts[3] - 100) <= 3
+    assert learned.estimates == (Fraction(7), Fraction(7), Fraction(7), Fraction(28))
+
+
 def test_constant_service_times_give_each_replica_its_exact_work_time():
     arrivals = tuple(range(0, 600, 5))
     services = (7,) * len(arrivals)
