@@ -20,7 +20,7 @@ def test_each_policy_has_a_rule():
     assert "work[i] = s[i] * f[r]" in SPEEDS_RULE
 
 
-@pytest.mark.parametrize("policy", ["random", "round-robin"])
+@pytest.mark.parametrize("policy", ["random", "round-robin", "shortest-queue"])
 def test_equal_replicas_give_the_runs_of_the_dispatch_lab(policy):
     run = run_speeds(ARRIVALS, SERVICES, (1, 1, 1), policy, seed=5)
     same = run_dispatch(ARRIVALS, SERVICES, 3, policy, seed=5)
@@ -117,6 +117,18 @@ def test_each_cycle_of_weighted_round_robin_follows_the_weights():
         not (first == second == 3)
         for first, second in zip(run.assigned, run.assigned[1:])
     )
+
+
+def test_shortest_queue_on_a_slow_replica_by_hand():
+    # Request 4 finds one request at replica 0 and none at the slow replica
+    # 1, so it goes to replica 1 and takes 8 ns there.
+    run = run_speeds(ARRIVALS, SERVICES, (1, 2), "shortest-queue")
+
+    assert run.assigned == (0, 1, 0, 1, 1, 0, 0, 0)
+    assert run.work == (6, 4, 5, 2, 8, 7, 3, 2)
+    assert run.waits == (0, 0, 4, 2, 0, 0, 6, 0)
+    assert run.finishes == (6, 5, 11, 7, 18, 18, 21, 32)
+    assert run.in_replica == (0, 0, 1, 1, 0, 0, 1, 0)
 
 
 @pytest.mark.parametrize("policy", POLICIES)

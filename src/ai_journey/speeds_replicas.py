@@ -21,6 +21,11 @@ at the replicas:
   goes up by the weight of its replica. The request goes to the replica
   with the largest current value, and that value goes down by ``W``.
 
+The ``shortest-queue`` policy counts the requests that each replica
+holds, in its queue or in service, when the request arrives. It sends the
+request to the replica with the fewest, and to the lowest such index on a
+tie. It does not know the speed of a replica.
+
 The random and round-robin policies send the same share of the requests to
 each replica, so a slow replica gets more work than its share of the
 capacity. The two weighted policies send each replica a share of the
@@ -61,6 +66,10 @@ POLICY_RULES = {
         "+= weight[r] for each replica r, then i goes to the lowest replica "
         "index with the largest current value, and that value goes down by W; "
         "each current value starts at 0"
+    ),
+    "shortest-queue": (
+        "request i goes to the lowest replica index with the fewest requests "
+        "that have finish > a[i]"
     ),
 }
 POLICIES = tuple(POLICY_RULES)
@@ -109,7 +118,9 @@ class _Picker:
         self.bounds = tuple(accumulate(self.weights))
         self.current = [0] * len(fleet)
 
-    def pick(self, request: int) -> int:
+    def pick(self, request: int, counts: list[int]) -> int:
+        if self.policy == "shortest-queue":
+            return counts.index(min(counts))
         if self.policy == "random":
             return choice(self.seed, request, 0, len(self.fleet))
         if self.policy == "weighted-random":
@@ -148,7 +159,8 @@ def run_speeds(
         for queue in pending:
             while queue and queue[0] <= arrival:
                 queue.popleft()
-        replica = picker.pick(request)
+        counts = [len(queue) for queue in pending]
+        replica = picker.pick(request, counts)
         cost = service * fleet[replica]
         start = max(arrival, free[replica])
         finish = start + cost
