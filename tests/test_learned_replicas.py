@@ -9,6 +9,8 @@ from ai_journey.learned_replicas import (
     LEARNED_POLICIES,
     LEARNED_RULES,
     RESPONSE_RULE,
+    WEIGHT_SCALE,
+    learned_weights,
     run_learned,
 )
 from ai_journey.speeds_replicas import run_speeds
@@ -53,6 +55,14 @@ def test_learned_weighted_round_robin_by_hand():
     assert run.waits == (0, 0, 4, 2, 0, 0, 6, 0)
     assert run.finishes == (6, 5, 11, 7, 18, 18, 24, 34)
     assert learned.estimates == (6, 5)
+
+
+def test_the_learned_weights_are_integers_in_the_ratio_of_the_speeds():
+    assert WEIGHT_SCALE == 10**12
+    assert learned_weights((Fraction(6), Fraction(3))) == (166666666667, 333333333333)
+    assert learned_weights((Fraction(19, 2),)) == (105263157895,)
+    assert learned_weights((Fraction(10**13),)) == (1,)
+    assert "round(10**12 / e[r])" in LEARNED_RULES["learned-weighted-round-robin"]
 
 
 def test_learned_weighted_round_robin_learns_the_ratio_of_the_speeds():
