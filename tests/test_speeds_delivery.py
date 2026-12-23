@@ -1,10 +1,11 @@
-"""The replica speeds section of README.md.
+"""The replica speeds section of README.md and its PROGRESS milestone.
 
 Each README command of the lab must be a guide command. Each README
 sentence with a number must state the value of its guide sentence or guide
 table row. The guide tests hold the guide to the sealed report.
 """
 
+import re
 import tomllib
 from pathlib import Path
 
@@ -136,3 +137,42 @@ def test_the_section_names_the_exit_codes_the_ci_job_and_the_work_of_ajay():
     ):
         assert words in text, words
     assert "](docs/replica-speeds-lab.md)" in section()
+
+
+def test_the_progress_milestone_keeps_the_real_load_test_pending():
+    progress = (ROOT / "PROGRESS.md").read_text(encoding="utf-8")
+    (updated,) = re.findall(r"^Last updated: (\d{4}-\d{2}-\d{2})$", progress, re.M)
+    heading = "\n## Engineering milestone: replica speeds, 23 December 2026\n"
+    milestone = flat(progress.split(heading, 1)[1].split("\n## ", 1)[0])
+    found = guide()
+
+    assert updated >= "2026-12-23"
+    assert progress.count(heading) == 1
+    assert progress.index(
+        "\n## Engineering milestone: replica dispatch, 22 December 2026\n"
+    ) < progress.index(heading)
+    for words in (
+        "It makes no new measurement.",
+        "On the fleet 1-1-1-1, each policy that knows the speeds gives the run "
+        "of its blind form.",
+        "The equal split puts a slow replica at a load of 1 or more in 7 of the "
+        "12 rows.",
+        "random and round-robin wait at least 3.7 times as long as weighted " "random.",
+        "Least work has the least mean wait in each row.",
+        "Shortest expected delay has a lower p99 than shortest queue on each "
+        "fleet with a slow replica, but a longer mean wait.",
+        "The factors are a model.",
+        "A real load test with replicas of unequal speed is pending.",
+        "](docs/replica-speeds-lab.md)",
+    ):
+        assert words in milestone, words
+    for words in (
+        "On the fleet 1-1-1-1, each policy that knows the speeds gives the run "
+        "of its blind form.",
+        "The equal split puts a replica at a load of 1 or more in 7 of the 12 " "rows.",
+        "Least work has the least mean wait in each of the 12 rows.",
+        "Shortest expected delay has a lower p99 than shortest queue in each of "
+        "the 9 rows with a slow replica, and its mean wait is longer in each of "
+        "them.",
+    ):
+        assert words in found, words
