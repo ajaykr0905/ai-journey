@@ -26,7 +26,7 @@ def test_each_policy_has_a_rule():
 def test_learned_expected_delay_by_hand():
     # Request 4 sees the work times 6 at replica 0, and 4 then 2 at replica
     # 1, so e = (6, 3). The scores are 2 * 6 and 1 * 3, so it goes to 1.
-    # Request 7 sees e = (25/4, 23/4) and goes to the slow replica.
+    # Request 7 sees e = (6, 5) and goes to the slow replica.
     learned = run_learned(ARRIVALS, SERVICES, (1, 2), "learned-expected-delay", HALF)
     run = learned.run
 
@@ -35,24 +35,24 @@ def test_learned_expected_delay_by_hand():
     assert run.waits == (0, 0, 4, 2, 0, 0, 6, 0)
     assert run.finishes == (6, 5, 11, 7, 18, 18, 24, 34)
     assert run.in_replica == (0, 0, 1, 1, 0, 0, 1, 0)
-    # After every response: replica 1 ends with 23/4 + (4 - 23/4) / 2.
-    assert learned.estimates == (Fraction(25, 4), Fraction(39, 8))
+    # After every response: replica 1 ends with 5 + round((4 - 5) / 2) = 5.
+    assert learned.estimates == (6, 5)
 
 
 def test_learned_weighted_round_robin_by_hand():
     # The weights start at 1 and 1. Request 4 sees e = (6, 3), so the weights
-    # are 1/6 and 1/3 and it goes to the slow replica. Request 5 sees e[0] =
-    # 11/2 and goes to replica 0.
+    # are 1/6 and 1/3 and it goes to the slow replica. Request 7 sees e =
+    # (6, 5) and goes to the slow replica too.
     learned = run_learned(
         ARRIVALS, SERVICES, (1, 2), "learned-weighted-round-robin", HALF
     )
     run = learned.run
 
-    assert run.assigned == (0, 1, 0, 1, 1, 0, 1, 0)
-    assert run.work == (6, 4, 5, 2, 8, 7, 6, 2)
+    assert run.assigned == (0, 1, 0, 1, 1, 0, 1, 1)
+    assert run.work == (6, 4, 5, 2, 8, 7, 6, 4)
     assert run.waits == (0, 0, 4, 2, 0, 0, 6, 0)
-    assert run.finishes == (6, 5, 11, 7, 18, 18, 24, 32)
-    assert learned.estimates == (Fraction(33, 8), Fraction(23, 4))
+    assert run.finishes == (6, 5, 11, 7, 18, 18, 24, 34)
+    assert learned.estimates == (6, 5)
 
 
 def test_learned_weighted_round_robin_learns_the_ratio_of_the_speeds():
@@ -67,7 +67,7 @@ def test_learned_weighted_round_robin_learns_the_ratio_of_the_speeds():
 
     assert sum(counts) == 1300
     assert abs(counts[3] - 100) <= 3
-    assert learned.estimates == (Fraction(7), Fraction(7), Fraction(7), Fraction(28))
+    assert learned.estimates == (7, 7, 7, 28)
 
 
 def test_peak_ewma_by_hand():
@@ -83,7 +83,7 @@ def test_peak_ewma_by_hand():
     assert run.finishes == (6, 5, 11, 7, 18, 32, 15, 32)
     assert run.in_replica == (0, 0, 1, 1, 0, 1, 0, 0)
     # The estimates of peak-ewma are response times: replica 1 ends at 21.
-    assert learned.estimates == (Fraction(4), Fraction(21))
+    assert learned.estimates == (4, 21)
 
 
 def test_constant_service_times_give_each_replica_its_exact_work_time():
@@ -96,7 +96,7 @@ def test_constant_service_times_give_each_replica_its_exact_work_time():
 
     used = set(learned.run.assigned)
     assert used == {0, 1, 2}
-    assert learned.estimates == tuple(Fraction(7 * factor) for factor in fleet)
+    assert learned.estimates == tuple(7 * factor for factor in fleet)
 
 
 def test_the_run_keeps_the_rules_of_the_speeds_lab():

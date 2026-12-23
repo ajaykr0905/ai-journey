@@ -73,7 +73,7 @@ class LearnedRun:
     """One run and the estimate of each replica after every response."""
 
     run: SpeedsRun
-    estimates: tuple[Fraction | None, ...]
+    estimates: tuple[int | None, ...]
 
 
 class _Balancer:
@@ -100,7 +100,7 @@ class _Balancer:
         scores = [(count + 1) * value for count, value in zip(counts, estimates)]
         return scores.index(min(scores))
 
-    def estimates(self) -> tuple[Fraction | None, ...]:
+    def estimates(self) -> tuple[int | None, ...]:
         return self.learned.known()
 
 

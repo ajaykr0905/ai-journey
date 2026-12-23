@@ -7,15 +7,17 @@ response time that the balancer measures. The balancer keeps one estimate
 ``e[r]`` for each replica:
 
 - the first value of a replica sets ``e[r] = v``,
-- each later value moves the estimate by ``alpha``: ``e[r] = e[r] + alpha
-  * (v - e[r])``, an exponentially weighted moving average (EWMA),
+- each later value moves the estimate by ``alpha``: ``e[r] = e[r] +
+  round(alpha * (v - e[r]))``, an exponentially weighted moving average
+  (EWMA) that rounds half to even, so each estimate is an integer,
 - the peak form sets ``e[r] = v`` when ``v > e[r]``, so it follows a slow
   response at once and forgets it at the rate ``alpha``.
 
 A replica with no response yet takes the mean of the known estimates, or 1
 when no replica has one, so the balancer treats an unknown replica as an
-average one. All values are exact fractions. Nothing here imports torch or
-numpy.
+average one. Exact fractions would need a longer denominator after each
+response. The values are about 10**6 ns, so a rounding of 1 ns changes
+little. Nothing here imports torch or numpy.
 """
 
 from __future__ import annotations
@@ -27,9 +29,10 @@ from .dispatch_replicas import checked_replicas
 
 ESTIMATE_RULE = (
     "each replica r keeps an estimate e[r]: its first value v sets e[r] = v, "
-    "and each later value sets e[r] = e[r] + alpha * (v - e[r]); the peak form "
-    "sets e[r] = v when v > e[r]; a replica with no value takes the mean of the "
-    "known estimates, or 1 when no replica has one"
+    "and each later value sets e[r] = e[r] + round(alpha * (v - e[r])), with "
+    "round half to even; the peak form sets e[r] = v when v > e[r]; a replica "
+    "with no value takes the mean of the known estimates, or 1 when no replica "
+    "has one"
 )
 
 
@@ -41,7 +44,7 @@ class Estimates:
             raise DispatchError("alpha must be a Fraction in (0, 1]")
         self.alpha = alpha
         self.peak = peak
-        self._known: list[Fraction | None] = [None] * checked_replicas(replicas)
+        self._known: list[int | None] = [None] * checked_replicas(replicas)
 
     def update(self, replica: int, value: int) -> None:
         """Move the estimate of ``replica`` by one response value."""
@@ -52,11 +55,11 @@ class Estimates:
             raise DispatchError("a response value must be an integer >= 1")
         current = self._known[replica]
         if current is None or (self.peak and value > current):
-            self._known[replica] = Fraction(value)
+            self._known[replica] = value
         else:
-            self._known[replica] = current + self.alpha * (value - current)
+            self._known[replica] = current + round(self.alpha * (value - current))
 
-    def known(self) -> tuple[Fraction | None, ...]:
+    def known(self) -> tuple[int | None, ...]:
         """The estimate of each replica, or ``None`` before its first value."""
 
         return tuple(self._known)
@@ -65,5 +68,7 @@ class Estimates:
         """The estimate of each replica, with the prior for an unknown one."""
 
         found = [value for value in self._known if value is not None]
-        prior = sum(found, Fraction(0)) / len(found) if found else Fraction(1)
-        return tuple(prior if value is None else value for value in self._known)
+        prior = Fraction(sum(found), len(found)) if found else Fraction(1)
+        return tuple(
+            prior if value is None else Fraction(value) for value in self._known
+        )

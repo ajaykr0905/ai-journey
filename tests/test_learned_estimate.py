@@ -9,7 +9,8 @@ from ai_journey.learned_estimate import ESTIMATE_RULE, Estimates
 
 
 def test_the_rule_names_the_update_the_peak_and_the_prior():
-    assert "e[r] + alpha * (v - e[r])" in ESTIMATE_RULE
+    assert "e[r] + round(alpha * (v - e[r]))" in ESTIMATE_RULE
+    assert "round half to even" in ESTIMATE_RULE
     assert "v > e[r]" in ESTIMATE_RULE
     assert "the mean of the known estimates" in ESTIMATE_RULE
 
@@ -23,6 +24,16 @@ def test_an_estimate_starts_at_the_first_value_and_moves_by_alpha():
     assert estimates.known() == (Fraction(6), None)
     estimates.update(0, 10)
     assert estimates.known() == (Fraction(8), None)
+
+
+def test_each_step_rounds_half_to_even_so_the_estimate_stays_an_integer():
+    estimates = Estimates(1, Fraction(1, 2))
+
+    # 6 + round(-1/2) = 6, 6 + round(1/2) = 6 and 6 + round(3/2) = 8.
+    for value, expected in ((6, 6), (5, 6), (7, 6), (9, 8)):
+        estimates.update(0, value)
+        assert estimates.known() == (expected,)
+        assert type(estimates.known()[0]) is int
 
 
 def test_the_peak_form_jumps_up_at_once_and_decays_by_alpha():
