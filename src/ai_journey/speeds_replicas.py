@@ -24,7 +24,9 @@ at the replicas:
 The ``shortest-queue`` policy counts the requests that each replica
 holds, in its queue or in service, when the request arrives. It sends the
 request to the replica with the fewest, and to the lowest such index on a
-tie. It does not know the speed of a replica.
+tie. It does not know the speed of a replica. The
+``shortest-expected-delay`` policy multiplies the count plus one by the
+factor of the replica, and sends the request to the lowest score.
 
 The random and round-robin policies send the same share of the requests to
 each replica, so a slow replica gets more work than its share of the
@@ -70,6 +72,10 @@ POLICY_RULES = {
     "shortest-queue": (
         "request i goes to the lowest replica index with the fewest requests "
         "that have finish > a[i]"
+    ),
+    "shortest-expected-delay": (
+        "request i goes to the lowest replica index with the least (c[r] + 1) "
+        "* f[r], with c[r] the requests at replica r that have finish > a[i]"
     ),
 }
 POLICIES = tuple(POLICY_RULES)
@@ -121,6 +127,9 @@ class _Picker:
     def pick(self, request: int, counts: list[int]) -> int:
         if self.policy == "shortest-queue":
             return counts.index(min(counts))
+        if self.policy == "shortest-expected-delay":
+            scores = [(count + 1) * factor for count, factor in zip(counts, self.fleet)]
+            return scores.index(min(scores))
         if self.policy == "random":
             return choice(self.seed, request, 0, len(self.fleet))
         if self.policy == "weighted-random":

@@ -131,6 +131,28 @@ def test_shortest_queue_on_a_slow_replica_by_hand():
     assert run.in_replica == (0, 0, 1, 1, 0, 0, 1, 0)
 
 
+def test_shortest_expected_delay_on_a_slow_replica_by_hand():
+    # Request 1 sees the scores (1 + 1) * 1 and (0 + 1) * 2. The tie goes to
+    # replica 0. Request 2 sees 3 and 2, so it goes to the slow replica.
+    run = run_speeds(ARRIVALS, SERVICES, (1, 2), "shortest-expected-delay")
+
+    assert run.assigned == (0, 0, 1, 0, 0, 0, 1, 0)
+    assert run.work == (6, 2, 10, 1, 4, 7, 6, 2)
+    assert run.waits == (0, 5, 0, 5, 0, 3, 0, 0)
+    assert run.finishes == (6, 8, 12, 9, 14, 21, 18, 32)
+    assert run.in_replica == (0, 1, 0, 2, 0, 1, 0, 0)
+
+
+def test_shortest_expected_delay_on_equal_replicas_is_shortest_queue():
+    arrivals = tuple(range(0, 400, 3))
+    services = tuple(5 + (7 * index) % 11 for index in range(len(arrivals)))
+    expected = run_speeds(arrivals, services, (2, 2, 2), "shortest-queue")
+    run = run_speeds(arrivals, services, (2, 2, 2), "shortest-expected-delay")
+
+    assert run.assigned == expected.assigned
+    assert run.finishes == expected.finishes
+
+
 @pytest.mark.parametrize("policy", POLICIES)
 def test_each_policy_keeps_each_replica_in_arrival_order(policy):
     run = run_speeds(ARRIVALS, SERVICES, (1, 2, 3), policy, seed=2)
