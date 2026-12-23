@@ -28,6 +28,11 @@ tie. It does not know the speed of a replica. The
 ``shortest-expected-delay`` policy multiplies the count plus one by the
 factor of the replica, and sends the request to the lowest score.
 
+The ``least-work`` policy sends the request to the replica with the least
+work left, ``max(0, free - a[i])``, with ``free`` the finish of the last
+request of that replica. It does not count the work that the new request
+adds, so it can pick a slow replica that finishes the request later.
+
 The random and round-robin policies send the same share of the requests to
 each replica, so a slow replica gets more work than its share of the
 capacity. The two weighted policies send each replica a share of the
@@ -77,6 +82,10 @@ POLICY_RULES = {
         "request i goes to the lowest replica index with the least (c[r] + 1) "
         "* f[r], with c[r] the requests at replica r that have finish > a[i]"
     ),
+    "least-work": (
+        "request i goes to the lowest replica index with the least work left "
+        "max(0, free - a[i]), with free the finish of its last request or 0"
+    ),
 }
 POLICIES = tuple(POLICY_RULES)
 
@@ -124,7 +133,9 @@ class _Picker:
         self.bounds = tuple(accumulate(self.weights))
         self.current = [0] * len(fleet)
 
-    def pick(self, request: int, counts: list[int]) -> int:
+    def pick(self, request: int, counts: list[int], backlog: list[int]) -> int:
+        if self.policy == "least-work":
+            return backlog.index(min(backlog))
         if self.policy == "shortest-queue":
             return counts.index(min(counts))
         if self.policy == "shortest-expected-delay":
@@ -169,7 +180,8 @@ def run_speeds(
             while queue and queue[0] <= arrival:
                 queue.popleft()
         counts = [len(queue) for queue in pending]
-        replica = picker.pick(request, counts)
+        backlog = [max(0, finish - arrival) for finish in free]
+        replica = picker.pick(request, counts, backlog)
         cost = service * fleet[replica]
         start = max(arrival, free[replica])
         finish = start + cost

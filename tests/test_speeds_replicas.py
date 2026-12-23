@@ -20,7 +20,9 @@ def test_each_policy_has_a_rule():
     assert "work[i] = s[i] * f[r]" in SPEEDS_RULE
 
 
-@pytest.mark.parametrize("policy", ["random", "round-robin", "shortest-queue"])
+@pytest.mark.parametrize(
+    "policy", ["random", "round-robin", "shortest-queue", "least-work"]
+)
 def test_equal_replicas_give_the_runs_of_the_dispatch_lab(policy):
     run = run_speeds(ARRIVALS, SERVICES, (1, 1, 1), policy, seed=5)
     same = run_dispatch(ARRIVALS, SERVICES, 3, policy, seed=5)
@@ -151,6 +153,19 @@ def test_shortest_expected_delay_on_equal_replicas_is_shortest_queue():
 
     assert run.assigned == expected.assigned
     assert run.finishes == expected.finishes
+
+
+def test_least_work_on_a_slow_replica_by_hand():
+    # Request 2 sees the work left 4 at replica 0 and 3 at replica 1, so it
+    # goes to the slow replica and takes 10 ns there. The policy counts the
+    # work left, not the work that the new request adds.
+    run = run_speeds(ARRIVALS, SERVICES, (1, 2), "least-work")
+
+    assert run.assigned == (0, 1, 1, 0, 0, 0, 1, 0)
+    assert run.work == (6, 4, 10, 1, 4, 7, 6, 2)
+    assert run.waits == (0, 0, 3, 3, 0, 3, 3, 0)
+    assert run.finishes == (6, 5, 15, 7, 14, 21, 21, 32)
+    assert run.in_replica == (0, 0, 1, 1, 0, 1, 1, 0)
 
 
 @pytest.mark.parametrize("policy", POLICIES)
