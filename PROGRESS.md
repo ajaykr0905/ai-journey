@@ -184,3 +184,19 @@ each fleet with a slow replica, but a longer mean wait. A sealed report,
 an independent verifier, an installed command and a CI gate are present.
 The factors are a model. A real load test with replicas of unequal speed
 is pending. See [the replica speeds guide](docs/replica-speeds-lab.md).
+
+## Engineering milestone: learned replica speeds, 23 December 2026
+
+The learned speeds lab gives the load balancer only the responses of the
+replicas, not their factors. Three policies learn an EWMA estimate of
+each replica, with three values of alpha, on the fleets and arrivals of
+the replica speeds lab. It makes no new measurement. A smaller alpha
+gives a shorter mean wait for learned expected delay and for peak EWMA in
+each row. Shortest queue waits less than each learned policy in each row.
+At the alpha 0.125, learned expected delay waits less than shortest
+expected delay in 8 of the 9 rows with a slow replica. On each fleet with
+a slow replica, its p99 is lower than that of shortest queue. A sealed
+report, an independent verifier, an installed command and a CI gate are
+present. The balancer is a model that sees each response at once. A real
+load test with a balancer that learns the replica speeds is pending. See
+[the learned speeds guide](docs/learned-speeds-lab.md).

@@ -3100,6 +3100,71 @@ each replica beside each latency percentile. See the
 [replica speeds guide](docs/replica-speeds-lab.md) for the rules, the
 tables and the steps.
 
+## Learn the replica speeds from the responses
+
+A real load balancer does not know the slowdown factor of each replica.
+This lab gives the balancer only the responses, and three policies learn
+an EWMA estimate of each replica from them. It uses the fleets, the loads
+and the arrivals of the replica speeds lab. It makes no new measurement,
+and no server ran for it. The installed command `ai-journey-learned` has
+two commands:
+
+- `report` sends the arrivals of each fleet and each load with four
+  reference policies of the speeds lab. Then, for each alpha, it sends
+  them with the learned-expected-delay, learned-weighted-round-robin and
+  peak-ewma policies. It gives the mean wait, the percentiles and the
+  last estimate of each replica.
+- `verify` computes each number again with code of its own.
+
+The guide shows the same commands in the form
+`python -m ai_journey.learned_cli`. These commands build the report of
+the pinned config and verify it:
+
+```bash
+ai-journey-learned report --config config/learned.json \
+  --output /tmp/learned.json
+ai-journey-learned verify --config config/learned.json \
+  --report /tmp/learned.json
+```
+
+The report seal is
+`f9b770f947e1408539fec174152f4223d046bba558eaa92b71d7d7511b02b19b`.
+
+- A smaller alpha gives a shorter mean wait for learned expected delay
+  and for peak EWMA in each of the 12 rows.
+- At the alpha 1, peak EWMA has the longest mean wait of the three
+  learned policies in each of the 12 rows.
+- Shortest queue waits less than each learned policy, at each alpha, in
+  each of the 12 rows.
+- At the alpha 0.125, learned expected delay waits less than shortest
+  expected delay in 8 of the 9 rows with a slow replica.
+- At the alpha 0.125, learned expected delay has a lower p99 than
+  shortest queue in each of the 9 rows with a slow replica.
+- Learned weighted round-robin sends 77, 81 and 87 requests to the slow
+  replica at the alphas 0.125, 0.5 and 1. Weighted round-robin with the
+  factor weights sends 77.
+
+The commands exit 0 on success, and `verify` exits 1 for a report that
+fails verification. They exit 2 for bad input or a file that the command
+cannot read. They exit 130 after an interrupt.
+
+Evidence boundary: the replicas, their factors and the balancer are a
+model. The balancer sees each response at its finish, with no delay, and
+each replica reports its exact work time. The service times are seeded
+draws from the recorded end-to-end latencies of one side of the Day 87
+run on one Apple host. Thus the model does not predict the latency of
+vLLM behind a load balancer.
+
+CI job `learned-contracts` runs the lab tests on Linux without torch, and
+it fails when a test skips. The installed `report` and `verify` must
+print the seal of the pinned config.
+
+Ajay must still run a real load test with a balancer that learns the
+replica speeds. That test must give the alpha, the speed and the load of
+each replica beside each latency percentile. See the
+[learned speeds guide](docs/learned-speeds-lab.md) for the rules, the
+tables and the steps.
+
 ## Project 1 release status
 
 The flagship is a decoder-only transformer training and serving lab with

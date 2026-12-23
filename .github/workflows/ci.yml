@@ -3404,3 +3404,56 @@ jobs:
             ${{ runner.temp }}/speeds-evidence/
             ${{ runner.temp }}/speeds-dist/
           if-no-files-found: warn
+  learned-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install learned speeds lab contract tools and NumPy, without torch
+        run: |
+          python -m pip install "numpy>=1.24,<2"
+          python -m pip install -e . --no-deps
+          python -m pip install ruff==0.6.9 pytest==9.0.2 build==1.2.2.post1
+      - name: Check the estimates, the learned policies, the report and the verifier with NumPy only and no skip
+        run: |
+          ruff check src/ai_journey/learned_*.py tests/test_learned_*.py
+          ruff format --check src/ai_journey/learned_*.py tests/test_learned_*.py
+          python -m compileall -q src/ai_journey/learned_*.py tests/test_learned_*.py
+          python -c 'import importlib.util; found = [name for name in ("torch", "matplotlib", "triton") if importlib.util.find_spec(name) is not None]; assert not found, found'
+          mkdir -p "$RUNNER_TEMP/learned-evidence"
+          python -m pytest -q -rs --junitxml="$RUNNER_TEMP/learned-evidence/pytest.xml" tests/test_learned_*.py
+          python -c 'import sys, xml.etree.ElementTree as tree; suite = tree.parse(sys.argv[1]).getroot()[0]; assert suite.get("skipped") == "0", suite.attrib' "$RUNNER_TEMP/learned-evidence/pytest.xml"
+      - name: Build and install isolated learned speeds lab wheel
+        run: |
+          python -m build --wheel --outdir "$RUNNER_TEMP/learned-dist"
+          python -m pip install --no-deps --target "$RUNNER_TEMP/learned-installed" "$RUNNER_TEMP"/learned-dist/*.whl
+      - name: Build and verify the pinned report with the installed command
+        working-directory: ${{ runner.temp }}
+        env:
+          PYTHONPATH: ${{ runner.temp }}/learned-installed
+        run: |
+          export PATH="$RUNNER_TEMP/learned-installed/bin:$PATH"
+          python -c 'import ai_journey, os; assert ai_journey.__file__.startswith(os.environ["RUNNER_TEMP"] + "/learned-installed/")'
+          ai-journey-learned report --config "$GITHUB_WORKSPACE/config/learned.json" --output "$RUNNER_TEMP/learned-evidence/learned.json" > "$RUNNER_TEMP/learned-evidence/report.txt"
+          cat "$RUNNER_TEMP/learned-evidence/report.txt"
+          grep -Fx "reference fleet=1-1-1-2 load=0.8 mean_wait_ns round-robin=17960616.4 weighted-round-robin=861775.4 shortest-queue=671897.4 shortest-expected-delay=825944.2" "$RUNNER_TEMP/learned-evidence/report.txt"
+          grep -Fx "learned fleet=1-1-1-2 load=0.8 alpha=0.125 mean_wait_ns learned-expected-delay=726614.7 learned-weighted-round-robin=865755.3 peak-ewma=760599.8 p99_sojourn_ns learned-expected-delay=6041626 learned-weighted-round-robin=6445291 peak-ewma=6184544" "$RUNNER_TEMP/learned-evidence/report.txt"
+          grep -Fx "learned=f9b770f947e1408539fec174152f4223d046bba558eaa92b71d7d7511b02b19b rows=12 requests=1000 alphas=3 policies=3 reference=4 new_measurement=false" "$RUNNER_TEMP/learned-evidence/report.txt"
+          ai-journey-learned verify --config "$GITHUB_WORKSPACE/config/learned.json" --report "$RUNNER_TEMP/learned-evidence/learned.json" > "$RUNNER_TEMP/learned-evidence/verify.txt"
+          cat "$RUNNER_TEMP/learned-evidence/verify.txt"
+          grep -Fx "verified_learned=f9b770f947e1408539fec174152f4223d046bba558eaa92b71d7d7511b02b19b rows=12 requests=1000 alphas=3 policies=3 reference=4" "$RUNNER_TEMP/learned-evidence/verify.txt"
+      - name: Retain the report, the verify line, the test results and the package
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: learned-contracts-evidence
+          path: |
+            ${{ runner.temp }}/learned-evidence/
+            ${{ runner.temp }}/learned-dist/
+          if-no-files-found: warn
