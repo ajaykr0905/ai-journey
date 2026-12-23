@@ -2346,7 +2346,8 @@
     "tests/test_learned_guide.py",
     "tests/test_learned_package.py",
     "tests/test_learned_ci_contract.py",
-    "tests/test_learned_readiness.py"
+    "tests/test_learned_readiness.py",
+    "tests/test_learned_delivery.py"
   ],
   "required_directories": [
     "days",
