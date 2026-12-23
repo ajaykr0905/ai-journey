@@ -94,12 +94,14 @@ def guide():
     return flat((ROOT / GUIDE).read_text(encoding="utf-8"))
 
 
-def test_the_section_follows_the_arrivals_section_and_ends_before_project_1():
+def test_the_section_follows_the_arrivals_section_before_the_speeds_section():
     text = readme()
 
     assert text.index(PREVIOUS) < text.index(HEADING)
     following = text.split(HEADING, 1)[1].split("\n## ", 1)[1]
-    assert following.startswith("Project 1 release status\n")
+    assert following.startswith(
+        "Send open-loop arrivals to replicas of unequal speed\n"
+    )
 
 
 def test_each_readme_command_is_a_guide_command_of_the_installed_script():

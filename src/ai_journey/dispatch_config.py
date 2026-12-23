@@ -80,6 +80,53 @@ def _integer(value: object, label: str, low: int, high: int) -> int:
     return value
 
 
+def source_fields(value: object) -> tuple[str, str]:
+    """The path and the SHA-256 of the recorded source report."""
+
+    source = _fields(value, SOURCE_FIELDS, "source")
+    path = source["path"]
+    _require(
+        type(path) is str and path.endswith(".json"),
+        "source path must name a JSON file",
+    )
+    pure = PurePosixPath(path)
+    _require(
+        not pure.is_absolute() and ".." not in pure.parts and "\\" not in path,
+        "source path must be relative, inside the repository",
+    )
+    _require(
+        type(source["sha256"]) is str and SHA256.match(source["sha256"]) is not None,
+        "source sha256 must be 64 lowercase hex digits",
+    )
+    return path, source["sha256"]
+
+
+def service_fields(value: object) -> tuple[str, str]:
+    """The side and the metric whose samples give the service times."""
+
+    service = _fields(value, SERVICE_FIELDS, "service")
+    _require(
+        type(service["side"]) is str and NAME.match(service["side"]) is not None,
+        "service side must be a lowercase slug",
+    )
+    _require(service["metric"] in METRICS, f"service metric must be one of {METRICS}")
+    return service["side"], service["metric"]
+
+
+def percentile_fields(value: object) -> tuple[str, ...]:
+    """Strictly increasing decimal percentiles, each below 100."""
+
+    percentiles = _decimals(value, "percentiles")
+    try:
+        _require(
+            all(percent(item) < 100 for item in percentiles),
+            "a percentile must be below 100",
+        )
+    except LatencyTailsError as error:
+        raise DispatchError(str(error)) from error
+    return percentiles
+
+
 @dataclass(frozen=True)
 class DispatchConfig:
     """One checked config."""
@@ -134,27 +181,8 @@ def parse_config(value: object) -> DispatchConfig:
         and data["statement"].isascii(),
         "statement must be ASCII text of at most 1000 characters",
     )
-    source = _fields(data["source"], SOURCE_FIELDS, "source")
-    path = source["path"]
-    _require(
-        type(path) is str and path.endswith(".json"),
-        "source path must name a JSON file",
-    )
-    pure = PurePosixPath(path)
-    _require(
-        not pure.is_absolute() and ".." not in pure.parts and "\\" not in path,
-        "source path must be relative, inside the repository",
-    )
-    _require(
-        type(source["sha256"]) is str and SHA256.match(source["sha256"]) is not None,
-        "source sha256 must be 64 lowercase hex digits",
-    )
-    service = _fields(data["service"], SERVICE_FIELDS, "service")
-    _require(
-        type(service["side"]) is str and NAME.match(service["side"]) is not None,
-        "service side must be a lowercase slug",
-    )
-    _require(service["metric"] in METRICS, f"service metric must be one of {METRICS}")
+    path, digest = source_fields(data["source"])
+    side, metric = service_fields(data["service"])
     replicas = data["replicas"]
     _require(
         type(replicas) is list
@@ -176,21 +204,14 @@ def parse_config(value: object) -> DispatchConfig:
         f"refresh_ns must be a nonempty list of integers in [1, {MAX_REFRESH_NS}]",
     )
     _require(refresh == sorted(set(refresh)), "refresh_ns must be strictly increasing")
-    percentiles = _decimals(data["percentiles"], "percentiles")
-    try:
-        _require(
-            all(percent(item) < 100 for item in percentiles),
-            "a percentile must be below 100",
-        )
-    except LatencyTailsError as error:
-        raise DispatchError(str(error)) from error
+    percentiles = percentile_fields(data["percentiles"])
     return DispatchConfig(
         name=data["name"],
         statement=data["statement"],
         source_path=path,
-        source_sha256=source["sha256"],
-        side=service["side"],
-        metric=service["metric"],
+        source_sha256=digest,
+        side=side,
+        metric=metric,
         seed=_integer(data["seed"], "seed", 0, 2**63 - 1),
         slot_ns=_integer(data["slot_ns"], "slot_ns", 1, 10**9),
         requests=_integer(data["requests"], "requests", 2, MAX_REQUESTS),

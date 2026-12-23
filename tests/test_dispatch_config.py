@@ -7,7 +7,13 @@ from pathlib import Path
 import pytest
 
 from ai_journey.arrivals_config import load_config as load_arrivals_config
-from ai_journey.dispatch_config import load_config, parse_config
+from ai_journey.dispatch_config import (
+    load_config,
+    parse_config,
+    percentile_fields,
+    service_fields,
+    source_fields,
+)
 from ai_journey.dispatch_draws import DispatchError
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -92,3 +98,18 @@ def test_a_config_file_that_is_not_strict_json_is_refused(tmp_path):
 
     with pytest.raises(DispatchError):
         load_config(path)
+
+
+def test_the_shared_field_checks_give_the_config_values():
+    config = load_config(PATH)
+    raw = data()
+
+    assert source_fields(raw["source"]) == (config.source_path, config.source_sha256)
+    assert service_fields(raw["service"]) == (config.side, config.metric)
+    assert percentile_fields(raw["percentiles"]) == config.percentiles
+    with pytest.raises(DispatchError, match="relative"):
+        source_fields({"path": "../x.json", "sha256": config.source_sha256})
+    with pytest.raises(DispatchError, match="metric"):
+        service_fields({"side": "cpu-batch-1", "metric": "tbt_ns"})
+    with pytest.raises(DispatchError, match="below 100"):
+        percentile_fields(["50", "100"])

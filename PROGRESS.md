@@ -1,6 +1,6 @@
 # Progress and Evidence
 
-Last updated: 2026-12-22
+Last updated: 2026-12-23
 
 This file separates repository-verifiable work from activities that require the
 learner's own completion evidence.
@@ -169,3 +169,18 @@ shortest queue waits more than random in each row with two or more
 replicas. A count of the requests that the balancer sent since the read
 keeps the largest herd at 15 or less. The board is a model with no read
 delay. A test that reads real replicas at real times is pending.
+
+## Engineering milestone: replica speeds, 23 December 2026
+
+The replica speeds lab gives each replica a slowdown factor of 1, 2 or 4.
+It sends the open-loop arrivals to four fleets of four replicas with eight
+policies, at three loads of each fleet. It makes no new measurement. On
+the fleet 1-1-1-1, each policy that knows the speeds gives the run of its
+blind form. The equal split puts a slow replica at a load of 1 or more in
+7 of the 12 rows. In those rows, random and round-robin wait at least 3.7
+times as long as weighted random. Least work has the least mean wait in
+each row. Shortest expected delay has a lower p99 than shortest queue on
+each fleet with a slow replica, but a longer mean wait. A sealed report,
+an independent verifier, an installed command and a CI gate are present.
+The factors are a model. A real load test with replicas of unequal speed
+is pending. See [the replica speeds guide](docs/replica-speeds-lab.md).
