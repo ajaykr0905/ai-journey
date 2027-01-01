@@ -91,3 +91,25 @@ def test_a_global_limit_lets_one_replica_hold_more_than_its_share():
 def test_a_global_limit_needs_an_integer_limit():
     with pytest.raises(DispatchError, match="limit"):
         run_shed([0], [1], 1, "global-limit")
+
+
+def test_a_wait_limit_rejects_a_request_that_is_expected_to_miss_the_slo():
+    from fractions import Fraction
+
+    run = run_shed(
+        [0, 1, 2, 3], [10] * 4, 1, "wait-limit", limit=25, mean_service=Fraction(10)
+    )
+
+    # The expected waits are 0, 9 and 18; 18 + 10 > 25, so request 2 is out.
+    assert run.admitted == (True, True, False, False)
+    assert run.sojourns == (10, 19)
+    assert max(run.sojourns) <= 25 - 10 + 10
+
+
+def test_a_wait_limit_needs_a_mean_service_time_and_no_other_policy_takes_one():
+    from fractions import Fraction
+
+    with pytest.raises(DispatchError, match="mean_service"):
+        run_shed([0], [1], 1, "wait-limit", limit=5)
+    with pytest.raises(DispatchError, match="mean service"):
+        run_shed([0], [1], 1, "admit-all", mean_service=Fraction(1))
