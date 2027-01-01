@@ -23,8 +23,8 @@ from .dispatch_draws import SAMPLE_RULE
 from .dispatch_services import service_samples, service_times
 from .latency_tails_quantiles import NEAREST_RANK_RULE, nearest_rank
 from .matmul_model_traffic import decimal_text
-from .memory_access_report import seal_report
-from .priority_classes import CLASS_RULE, INTERACTIVE, request_classes
+from .memory_access_report import DIGEST_FIELD, seal_report
+from .priority_classes import CLASS_RULE, CLASSES, INTERACTIVE, request_classes
 from .priority_config import PriorityConfig
 from .priority_conservation import CONSERVATION_RULE, conservation_block
 from .priority_metrics import class_blocks
@@ -158,3 +158,51 @@ def build_report(config: PriorityConfig, payload: bytes) -> dict[str, object]:
 
 def sealed_report(config: PriorityConfig, payload: bytes) -> dict[str, object]:
     return seal_report(build_report(config, payload))
+
+
+def _group(policy: dict[str, object], group: str) -> dict[str, object]:
+    (found,) = [item for item in policy["classes"] if item["class"] == group]
+    return found
+
+
+def summary_lines(report: dict[str, object]) -> list[str]:
+    """For each row, one line for each class and one conservation line.
+
+    A class line gives the mean wait and the wait at the last percentile of
+    each policy. The seal comes last.
+    """
+
+    lines = []
+    for row in report["rows"]:
+        head = f"load={row['load']} share={row['share']}"
+        for group in CLASSES:
+            means = " ".join(
+                f"{item['policy']}={_group(item, group)['mean_wait_ns']}"
+                for item in row["policies"]
+            )
+            tail = _group(row["policies"][0], group)["percentiles"][-1]["percentile"]
+            tails = " ".join(
+                f"{item['policy']}={_group(item, group)['percentiles'][-1]['wait_ns']}"
+                for item in row["policies"]
+            )
+            lines.append(f"{group} {head} mean_wait_ns {means} p{tail}_wait_ns {tails}")
+        check = row["conservation"]
+        values = " ".join(
+            f"{item['policy']}={item['value']}"
+            for item in check["weighted_mean_wait_ns"]
+        )
+        lines.append(
+            f"conservation {head} weighted_mean_wait_ns {values} "
+            f"relative_spread={check['relative_spread']} "
+            f"holds={str(check['holds']).lower()}"
+        )
+    rows = report["rows"]
+    lines.append(
+        f"priority={report[DIGEST_FIELD]} rows={len(rows)} "
+        f"requests={report['config']['requests']} "
+        f"shares={len(report['config']['shares'])} "
+        f"policies={len(rows[0]['policies'])} "
+        f"conserved={sum(1 for row in rows if row['conservation']['holds'])} "
+        "new_measurement=false"
+    )
+    return lines
