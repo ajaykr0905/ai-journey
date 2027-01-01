@@ -225,3 +225,54 @@ def test_the_phase_facts_match_the_report():
         "success rate 0.9902, 0.9325 and 0.7784.",
     ):
         assert sentence in text, sentence
+
+
+LATENCY_HEADER = "| Load | Policy | p50 ns | p90 ns | p99 ns |"
+
+
+def cell(value):
+    return "none" if value is None else str(value)
+
+
+def test_the_latency_table_matches_the_report():
+    (found,) = tables(LATENCY_HEADER)
+
+    assert [item for item in CONFIG.percentiles] == ["50", "90", "99"]
+    assert found == [
+        [row["load"], item["policy"]]
+        + [cell(entry["latency_ns"]) for entry in part(item, "after")["latency_ns"]]
+        for row in report()["rows"]
+        for item in row["policies"]
+    ]
+
+
+def test_the_latency_facts_and_the_limits_match_the_report():
+    text = flat(guide())
+    found = {
+        name: part(item, "after")["latency_ns"][-1]["latency_ns"]
+        for name, item in policies("0.22").items()
+    }
+
+    assert found == {
+        "no-retry": 2098168,
+        "immediate": 30101093,
+        "backoff": 62838830,
+        "budget": 2098168,
+    }
+    assert found["immediate"] > CONFIG.timeout_ns
+    for load in ("0.5", "0.7"):
+        for name in ("immediate", "backoff"):
+            values = part(policies(load)[name], "after")["latency_ns"]
+            assert all(entry["latency_ns"] is None for entry in values)
+    assert EVIDENCE_BOUNDARY["server_ran"] is False
+    for sentence in (
+        "At the base load 0.22, the p99 after the pulse is 2098168 ns with no "
+        "retry and with the budget. It is 30101093 ns with immediate retry and "
+        "62838830 ns with backoff. Some requests succeed only on a retry.",
+        "At the base loads 0.5 and 0.7, immediate retry and backoff have no "
+        "latency after the pulse, because no request succeeds.",
+        "The replicas have no cancel.",
+        "The service times are 24 recorded values from one Apple host.",
+        "A real test needs a fleet of servers that runs the recorded service.",
+    ):
+        assert sentence in text, sentence

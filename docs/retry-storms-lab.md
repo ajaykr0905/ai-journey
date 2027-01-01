@@ -197,3 +197,50 @@ pulse.
 - After the pulse, the budget has the amplification 1.003, 1.015 and
   1.049, and the success rate 0.9691, 0.8613 and 0.5119. No retry has the
   success rate 0.9902, 0.9325 and 0.7784.
+
+## The latency after the pulse
+
+Each value is a nearest-rank percentile of the latency of the requests
+that arrive after the pulse and succeed. The latency runs from the first
+send to the finish of the attempt that succeeds. So it includes the
+timeouts and the delays of the retries. A cell is `none` if no request
+succeeds.
+
+| Load | Policy | p50 ns | p90 ns | p99 ns |
+|---|---|---|---|---|
+| 0.22 | no-retry | 991250 | 1579459 | 2098168 |
+| 0.22 | immediate | 1098666 | 1655291 | 30101093 |
+| 0.22 | backoff | 1098666 | 1655291 | 62838830 |
+| 0.22 | budget | 991250 | 1579459 | 2098168 |
+| 0.5 | no-retry | 1139708 | 1746167 | 3819914 |
+| 0.5 | immediate | none | none | none |
+| 0.5 | backoff | none | none | none |
+| 0.5 | budget | 1139708 | 1746167 | 6232743 |
+| 0.7 | no-retry | 1211874 | 2438958 | 5916550 |
+| 0.7 | immediate | none | none | none |
+| 0.7 | backoff | none | none | none |
+| 0.7 | budget | 1256417 | 2437084 | 6974195 |
+
+- At the base load 0.22, the p99 after the pulse is 2098168 ns with no
+  retry and with the budget. It is 30101093 ns with immediate retry and
+  62838830 ns with backoff. Some requests succeed only on a retry.
+- At the base loads 0.5 and 0.7, immediate retry and backoff have no
+  latency after the pulse, because no request succeeds.
+
+## What the model leaves out
+
+- The replicas have no cancel. A server that drops the work of an
+  abandoned request, or a queue with a deadline, changes the results.
+- A retry does the same work as its first try, and a replica has no
+  cache, no batching and no limit on its queue.
+- The client knows each timeout at once, and all the clients share one
+  retry budget. Real clients keep one budget each.
+- The balancer sees each attempt at once. A retry can go to the same
+  replica as its first try.
+- The service times are 24 recorded values from one Apple host. The
+  pulse, the loads and the timeout are values of the config.
+
+A real test needs a fleet of servers that runs the recorded service. It
+also needs a load generator that sends open-loop arrivals with the pulse,
+and clients with real timeouts and retries. Last, it needs server counters for the
+attempts, the abandoned work and the queue length over time.
