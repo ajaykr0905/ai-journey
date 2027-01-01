@@ -127,3 +127,64 @@ The size of the bound is a trade. The bound 2 rejects 4% of the requests
 at 0.7, where the fleet has spare capacity. The bound 8 admits requests
 that wait up to 11 ms. Above a load of 1, most of them miss the SLO. Its
 goodput at 1.3 is thus lower than the goodput of the bound 4.
+
+## A global limit and a wait limit
+
+The global limit with the limit `L` rejects a request when the whole
+fleet holds `L` requests. It does not look at the replica of the
+request. The wait limit estimates the wait of a request as the time until
+its replica finishes the work that it holds. It rejects the request when
+that wait plus the mean service time passes the SLO. In this model the
+replica reports its exact backlog. Thus each admitted sojourn is at most
+`D - mean(S) + max(S)`, about 5.75 ms.
+
+| Load | Policy | Limit | Reject rate | Goodput per s | Mean sojourn ms | p99 sojourn ms | Max sojourn ms |
+|---|---|---|---|---|---|---|---|
+| 0.7 | global-limit | 8 | 0.0225 | 2728.8 | 1.25 | 2.99 | 4.47 |
+| 0.7 | global-limit | 16 | 0.0000 | 2786.0 | 1.35 | 3.82 | 5.73 |
+| 0.7 | wait-limit | 5000000 | 0.0005 | 2790.2 | 1.33 | 3.64 | 4.75 |
+| 0.8 | global-limit | 8 | 0.0550 | 3054.6 | 1.37 | 3.50 | 4.84 |
+| 0.8 | global-limit | 16 | 0.0055 | 3179.0 | 1.62 | 5.11 | 6.18 |
+| 0.8 | wait-limit | 5000000 | 0.0050 | 3208.1 | 1.62 | 4.54 | 5.56 |
+| 0.9 | global-limit | 8 | 0.0925 | 3250.2 | 1.49 | 4.13 | 4.96 |
+| 0.9 | global-limit | 16 | 0.0150 | 3436.4 | 2.01 | 5.50 | 7.15 |
+| 0.9 | wait-limit | 5000000 | 0.0150 | 3486.6 | 1.98 | 5.03 | 5.50 |
+| 1.0 | global-limit | 8 | 0.1455 | 3388.9 | 1.59 | 3.96 | 6.03 |
+| 1.0 | global-limit | 16 | 0.0590 | 3438.6 | 2.54 | 6.96 | 8.42 |
+| 1.0 | wait-limit | 5000000 | 0.0425 | 3732.3 | 2.54 | 5.19 | 5.72 |
+| 1.1 | global-limit | 8 | 0.2085 | 3444.2 | 1.68 | 4.50 | 5.91 |
+| 1.1 | global-limit | 16 | 0.1175 | 3329.4 | 3.00 | 8.30 | 9.79 |
+| 1.1 | wait-limit | 5000000 | 0.0885 | 3802.2 | 3.09 | 5.29 | 5.61 |
+| 1.2 | global-limit | 8 | 0.2690 | 3437.3 | 1.81 | 5.16 | 7.27 |
+| 1.2 | global-limit | 16 | 0.1800 | 3082.8 | 3.35 | 8.81 | 9.99 |
+| 1.2 | wait-limit | 5000000 | 0.1570 | 3632.0 | 3.69 | 5.44 | 5.73 |
+| 1.3 | global-limit | 8 | 0.3255 | 3404.2 | 1.88 | 5.32 | 6.38 |
+| 1.3 | global-limit | 16 | 0.2395 | 2992.4 | 3.53 | 10.77 | 12.84 |
+| 1.3 | wait-limit | 5000000 | 0.2110 | 3577.3 | 3.88 | 5.55 | 5.67 |
+
+The global limit 8 rejects 33% of the requests at 1.3, more than each
+bounded queue. It rejects a request at an empty replica when other
+replicas hold the requests. The global limit 16 lets one replica hold
+more than its share. Its p99 at 1.3 is 10.77 ms, more than twice the SLO.
+
+The wait limit keeps each admitted sojourn below 5.75 ms at each load.
+At 1.3 it rejects 21% of the requests and gets a goodput of 3577.3 per
+second. In this run the bounded queue with the bound 4 gets the highest
+goodput at 1.3, 3902.8 per second.
+
+## What the model leaves out
+
+- A rejected request gets no retry. Real clients retry, and a retry adds
+  load when the fleet is already full.
+- The arrivals are open-loop. They do not slow down when the fleet
+  rejects requests.
+- A reject costs no time. A real reject uses some CPU and network.
+- The wait limit sees the exact backlog of each replica. A real balancer
+  sees an old or a partial estimate.
+- The service times are 24 recorded values from one host, in a model of
+  four equal replicas.
+
+A real test needs a server fleet that runs with a real admission limit.
+It needs clients that retry and a load generator that pushes the offered
+load above the capacity. It also needs the measured reject rate, goodput and
+sojourn tail at each load, from more than one host.

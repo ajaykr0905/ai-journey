@@ -159,3 +159,43 @@ def test_the_bounded_queue_claims_hold_in_the_report():
     assert Fraction(found[("1.3", 8)]["goodput_per_s"]) < Fraction(
         found[("1.3", 4)]["goodput_per_s"]
     )
+
+
+def test_the_global_and_wait_limit_table_matches_the_report():
+    assert tables(LIMIT_HEADER)[1] == limit_rows(("global-limit", "wait-limit"))
+
+
+def test_the_global_and_wait_limit_claims_hold_in_the_report():
+    text = flat(guide())
+    rows = {row["load"]: {(i["policy"], i["limit"]): i for i in row["policies"]}
+            for row in report()["rows"]}
+    top = rows["1.3"]
+    longest = report()["service"]["sample_max_ns"]
+    average = Fraction(report()["service"]["sample_mean_ns"])
+    bound = CONFIG.slo_ns - average + longest
+
+    assert f"about {float(bound) / 1e6:.2f} ms" in text
+    assert "rejects 33% of the requests at 1.3" in text
+    assert round(float(top[("global-limit", 8)]["reject_rate"]) * 100) == 33
+    assert all(
+        top[("global-limit", 8)]["reject_rate"] > top[("bounded-queue", b)]["reject_rate"]
+        for b in CONFIG.queue_bounds
+    )
+    assert f"Its p99 at 1.3 is {ms(p99(top[('global-limit', 16)]))} ms" in text
+    assert p99(top[("global-limit", 16)]) > 2 * CONFIG.slo_ns
+    wait = top[("wait-limit", CONFIG.slo_ns)]
+    assert all(
+        row[("wait-limit", CONFIG.slo_ns)]["max_sojourn_ns"] < 5_750_000
+        for row in rows.values()
+    )
+    assert f"rejects 21% of the requests and gets a goodput of {wait['goodput_per_s']}" in text
+    best = max(top.values(), key=lambda item: Fraction(item["goodput_per_s"]))
+    assert (best["policy"], best["limit"]) == ("bounded-queue", 4)
+    assert f"at 1.3, {best['goodput_per_s']} per second" in text
+
+
+def test_the_guide_states_what_the_model_leaves_out():
+    text = flat(guide())
+
+    assert "A rejected request gets no retry." in text
+    assert "A real test needs a server fleet" in text
