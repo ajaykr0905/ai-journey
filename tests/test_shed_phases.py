@@ -49,3 +49,27 @@ def test_a_block_needs_an_admitted_request():
     assert admitted_block(run, range(1), ("50",))["admitted"] == 1
     with pytest.raises(DispatchError, match="admitted"):
         admitted_block(run, range(1, 2), ("50",))
+
+
+def test_the_run_block_gives_the_reject_rate_and_the_goodput():
+    from ai_journey.shed_phases import GOODPUT_RULE, run_block
+
+    block = run_block(BOUNDED, 20, ("99",))
+
+    assert "good * 10**9 / span" in GOODPUT_RULE
+    assert block["requests"] == 40
+    assert block["reject_rate"] == f"{block['rejected'] / 40:.4f}"
+    assert block["within_slo"] == block["admitted"]
+    assert block["span_ns"] == 210 and block["goodput_per_s"] == "100000000.0"
+
+
+def test_admit_all_above_a_load_of_one_loses_goodput_to_the_slo():
+    from ai_journey.shed_phases import run_block
+
+    over = run_block(OVER, 20, ("99",))
+    bounded = run_block(BOUNDED, 20, ("99",))
+
+    assert over["reject_rate"] == "0.0000" and over["within_slo"] == 3
+    assert float(over["goodput_per_s"]) < float(bounded["goodput_per_s"])
+    with pytest.raises(DispatchError, match="SLO"):
+        run_block(OVER, 0, ("99",))

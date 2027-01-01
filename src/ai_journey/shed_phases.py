@@ -6,7 +6,13 @@ requests, and a longer run gives a larger wait. The ``early`` phase holds
 the first ``N // 2`` requests by arrival and the ``late`` phase holds the
 others. For the admitted requests of each phase, a block gives the mean
 wait, the mean sojourn time and the nearest-rank percentiles of the sojourn
-time. Nothing here imports torch or numpy.
+time.
+
+For the whole run, the block also gives the reject rate, the count of
+admitted requests that finish within the SLO and the goodput: that count
+per second over the span from the first arrival to the end of the run,
+the last arrival or the last finish. A rejected request and a request that
+misses the SLO add nothing to the goodput. Nothing here imports torch or numpy.
 """
 
 from __future__ import annotations
@@ -23,6 +29,12 @@ PHASE_RULE = (
     "the early phase holds the requests i < N // 2 and the late phase holds "
     "the requests i >= N // 2; the means and the nearest-rank percentiles of a "
     "phase are over its admitted requests"
+)
+
+GOODPUT_RULE = (
+    "reject_rate = rejected / N; good counts the admitted requests with "
+    "sojourn[i] <= D; span = max(a[N-1], max(finish)) - a[0]; goodput_per_s = "
+    "good * 10**9 / span"
 )
 
 
@@ -65,4 +77,24 @@ def phase_block(
     return {
         "phase": phase,
         **admitted_block(run, phase_requests(run, phase), percentiles),
+    }
+
+
+def run_block(
+    run: ShedRun, slo_ns: int, percentiles: tuple[str, ...]
+) -> dict[str, object]:
+    """The block of a whole run, with its reject rate and its goodput."""
+
+    if type(slo_ns) is not int or slo_ns < 1:
+        raise DispatchError("the SLO must be an integer >= 1 ns")
+    block = admitted_block(run, range(len(run.arrivals)), percentiles)
+    good = sum(1 for sojourn in run.sojourns if sojourn <= slo_ns)
+    end = max(run.arrivals[-1], *[item for item in run.finishes if item is not None])
+    span = end - run.arrivals[0]
+    return {
+        **block,
+        "reject_rate": decimal_text(Fraction(block["rejected"], block["requests"]), 4),
+        "within_slo": good,
+        "span_ns": span,
+        "goodput_per_s": decimal_text(Fraction(good * 10**9, span), 1),
     }
