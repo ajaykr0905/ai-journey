@@ -8,7 +8,7 @@ from ai_journey.arrivals_draws import arrival_times
 from ai_journey.dispatch_central import run_central
 from ai_journey.dispatch_draws import DispatchError
 from ai_journey.priority_classes import BATCH, INTERACTIVE, request_classes
-from ai_journey.priority_queue import FIFO, STRICT, run_priority
+from ai_journey.priority_queue import FIFO, STRICT, WEIGHTED, label, run_priority
 
 SEED = 1221
 INT, B = INTERACTIVE, BATCH
@@ -96,3 +96,42 @@ def test_strict_gives_the_interactive_class_a_lower_mean_wait_than_fifo():
     assert max(strict.waits[i] for i in strict.of_class(B)) > max(
         fifo.waits[i] for i in fifo.of_class(B)
     )
+
+
+def test_weighted_takes_one_batch_start_of_each_w_plus_one_when_both_wait():
+    count = 13
+    classes = [B] * 4 + [INT] * 9
+    run = run_priority([0] * count, [10] * count, classes, 1, WEIGHTED, weight=2)
+
+    order = [classes[i] for i in sorted(range(count), key=lambda i: run.starts[i])]
+    assert order[:9] == [INT, B, INT, INT, B, INT, INT, B, INT]
+    assert run.policy == WEIGHTED and run.weight == 2
+    assert label(WEIGHTED, 2) == "weighted-2"
+    assert label(STRICT) == STRICT
+
+
+def test_weighted_takes_the_only_class_that_waits():
+    run = run_priority([0, 0, 0], [10, 10, 10], [INT, INT, INT], 1, WEIGHTED, weight=1)
+
+    assert run.starts == (0, 10, 20)
+
+
+def test_the_weight_bounds_the_longest_batch_wait_of_strict():
+    arrivals, services = traffic(1200, Fraction(3, 5))
+    classes = request_classes(SEED, 1200, 80)
+    strict = run_priority(arrivals, services, classes, 2, STRICT)
+    weighted = run_priority(arrivals, services, classes, 2, WEIGHTED, weight=2)
+
+    def longest(run):
+        return max(run.waits[i] for i in run.of_class(B))
+
+    assert longest(weighted) < longest(strict)
+
+
+@pytest.mark.parametrize(
+    ("policy", "weight"),
+    [(WEIGHTED, None), (WEIGHTED, 0), (WEIGHTED, 2.0), (WEIGHTED, True), (FIFO, 2)],
+)
+def test_a_bad_weight_is_refused(policy, weight):
+    with pytest.raises(DispatchError, match="weight"):
+        run_priority([0, 1], [5, 5], [INT, B], 1, policy, weight=weight)

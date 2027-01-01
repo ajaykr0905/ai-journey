@@ -12,6 +12,13 @@ replica is idle while a request waits: each policy is work conserving.
 - ``strict`` takes the interactive head when an interactive request waits.
   A batch request starts only when no interactive request waits, so at a
   high interactive load a batch request can wait for a long time.
+- ``weighted`` with the integer weight ``w`` shares the starts between the
+  classes when both classes wait. It uses the smooth weighted round-robin
+  of nginx with the weights ``w`` and ``1``, so of each ``w + 1`` starts
+  when both classes wait, ``w`` are interactive and one is batch. When only
+  one class waits, it takes that class, so it stays work conserving. Thus
+  the weight bounds the time that a batch head can wait behind new
+  interactive requests.
 
 The service time of a request does not depend on its class or on the
 policy. Nothing here imports torch or numpy.
@@ -30,7 +37,9 @@ from .priority_classes import BATCH, CLASSES, INTERACTIVE
 
 FIFO = "fifo"
 STRICT = "strict"
-POLICIES = (FIFO, STRICT)
+WEIGHTED = "weighted"
+POLICIES = (FIFO, STRICT, WEIGHTED)
+MAX_WEIGHT = 1000
 QUEUE_RULE = (
     "one FIFO line for each class in front of c identical replicas; when a "
     "replica frees at t, every request with a[i] <= t joins the line of its "
@@ -44,6 +53,12 @@ POLICY_RULES = {
         "take the interactive head when an interactive request waits, else "
         "the batch head; no preemption"
     ),
+    WEIGHTED: (
+        "when both classes wait, add w to the interactive credit and 1 to the "
+        "batch credit, take the class with the larger credit, the interactive "
+        "class on a tie, and take w + 1 from its credit; when one class waits, "
+        "take it and keep the credits"
+    ),
 }
 
 
@@ -52,6 +67,7 @@ class PriorityRun:
     """The per-request times of one run, in nanoseconds."""
 
     policy: str
+    weight: int | None
     servers: int
     classes: tuple[str, ...]
     arrivals: tuple[int, ...]
@@ -74,7 +90,28 @@ def checked_classes(value: object, count: int) -> tuple[str, ...]:
     return tuple(value)
 
 
-def _pick(policy: str, lines: dict[str, deque[int]]) -> str:
+def label(policy: str, weight: int | None = None) -> str:
+    """The name of a policy in a report, with its weight when it has one."""
+
+    return f"{policy}-{weight}" if policy == WEIGHTED else policy
+
+
+def checked_weight(policy: str, weight: object) -> int | None:
+    if policy != WEIGHTED:
+        if weight is not None:
+            raise DispatchError(f"the {policy} policy takes no weight")
+        return None
+    if type(weight) is not int or not 1 <= weight <= MAX_WEIGHT:
+        raise DispatchError(f"the weight must be an integer in [1, {MAX_WEIGHT}]")
+    return weight
+
+
+def _pick(
+    policy: str,
+    lines: dict[str, deque[int]],
+    weight: int | None,
+    credits: dict[str, int],
+) -> str:
     interactive, batch = lines[INTERACTIVE], lines[BATCH]
     if not batch:
         return INTERACTIVE
@@ -82,6 +119,12 @@ def _pick(policy: str, lines: dict[str, deque[int]]) -> str:
         return BATCH
     if policy == STRICT:
         return INTERACTIVE
+    if policy == WEIGHTED:
+        credits[INTERACTIVE] += weight
+        credits[BATCH] += 1
+        name = INTERACTIVE if credits[INTERACTIVE] >= credits[BATCH] else BATCH
+        credits[name] -= weight + 1
+        return name
     return INTERACTIVE if interactive[0] < batch[0] else BATCH
 
 
@@ -91,6 +134,7 @@ def run_priority(
     classes: Sequence[str],
     servers: int,
     policy: str,
+    weight: int | None = None,
 ) -> PriorityRun:
     """Serve the requests of both classes with one policy."""
 
@@ -99,6 +143,8 @@ def run_priority(
     servers = checked_replicas(servers)
     if policy not in POLICIES:
         raise DispatchError(f"the policy must be one of {list(POLICIES)}")
+    weight = checked_weight(policy, weight)
+    credits = {name: 0 for name in CLASSES}
     count = len(arrivals)
     free = [0] * servers
     lines: dict[str, deque[int]] = {name: deque() for name in CLASSES}
@@ -111,12 +157,13 @@ def run_priority(
         while joined < count and arrivals[joined] <= time:
             lines[classes[joined]].append(joined)
             joined += 1
-        request = lines[_pick(policy, lines)].popleft()
+        request = lines[_pick(policy, lines, weight, credits)].popleft()
         starts[request] = time
         heapq.heapreplace(free, time + services[request])
     waits = tuple(start - arrival for start, arrival in zip(starts, arrivals))
     return PriorityRun(
         policy,
+        weight,
         servers,
         classes,
         arrivals,
