@@ -7,7 +7,13 @@ from pathlib import Path
 from ai_journey.dispatch_services import service_samples
 from ai_journey.memory_access_report import report_digest
 from ai_journey.scale_config import load_config
-from ai_journey.scale_report import EVIDENCE_BOUNDARY, KIND, build_report, sealed_report
+from ai_journey.scale_report import (
+    EVIDENCE_BOUNDARY,
+    KIND,
+    build_report,
+    sealed_report,
+    summary_lines,
+)
 from ai_journey.scale_schedule import stepped_arrivals
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -114,3 +120,23 @@ def test_a_longer_warm_up_raises_the_p99_after_the_step_up():
         assert tails[-1] > 8 * tails[0]
     tails = [p99(rows()[("queue-3", warmup)]["window"]) for warmup in warmups]
     assert tails[:3] == sorted(tails[:3])
+
+
+def test_the_summary_prints_one_line_per_row_and_the_seal_last():
+    lines = summary_lines(report())
+
+    assert len(lines) == 15
+    assert lines[0].startswith("static fleet=static-mean warmup_ns=none ")
+    assert lines[2].startswith("autoscaler fleet=queue-1 warmup_ns=0 ")
+    row = rows()[("busy-90", 150 * MS)]
+    assert lines[13] == (
+        f"autoscaler fleet=busy-90 warmup_ns={150 * MS} "
+        f"mean_sojourn_ns={row['mean_sojourn_ns']} "
+        f"p99_sojourn_ns={p99(row)} window_p99_sojourn_ns={p99(row['window'])} "
+        f"replica_seconds={row['replica_seconds']} "
+        f"scale_events={len(row['events'])}"
+    )
+    assert lines[-1] == (
+        f"scale={PINNED_SHA256} rows=14 requests=5046 static=2 autoscalers=3 "
+        "warmups=4 new_measurement=false"
+    )

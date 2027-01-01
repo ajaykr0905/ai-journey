@@ -24,7 +24,7 @@ from .dispatch_draws import SAMPLE_RULE, sample_index
 from .dispatch_services import service_samples
 from .latency_tails_quantiles import NEAREST_RANK_RULE, nearest_rank
 from .matmul_model_traffic import decimal_text
-from .memory_access_report import seal_report
+from .memory_access_report import DIGEST_FIELD, seal_report
 from .scale_config import ScaleConfig
 from .scale_phases import PHASE_RULE, WINDOW_RULE, step_blocks, window_block
 from .scale_policy import LIMITS_RULE, SIGNAL_RULE, Autoscaler
@@ -179,3 +179,35 @@ def build_report(config: ScaleConfig, payload: bytes) -> dict[str, object]:
 
 def sealed_report(config: ScaleConfig, payload: bytes) -> dict[str, object]:
     return seal_report(build_report(config, payload))
+
+
+def summary_lines(report: dict[str, object]) -> list[str]:
+    """One line for each row, then the seal.
+
+    Each line gives the mean and the last percentile of the sojourn time of
+    the whole run, the same percentile in the window after the step up, the
+    cost in replica-seconds and the count of scale events.
+    """
+
+    lines = []
+    for row in report["rows"]:
+        tail = row["percentiles"][-1]
+        warmup = "none" if row["warmup_ns"] is None else row["warmup_ns"]
+        lines.append(
+            f"{row['kind']} fleet={row['fleet']} warmup_ns={warmup} "
+            f"mean_sojourn_ns={row['mean_sojourn_ns']} "
+            f"p{tail['percentile']}_sojourn_ns={tail['sojourn_ns']} "
+            f"window_p{tail['percentile']}_sojourn_ns="
+            f"{row['window']['percentiles'][-1]['sojourn_ns']} "
+            f"replica_seconds={row['replica_seconds']} "
+            f"scale_events={len(row['events'])}"
+        )
+    config = report["config"]
+    lines.append(
+        f"scale={report[DIGEST_FIELD]} rows={len(report['rows'])} "
+        f"requests={report['load']['requests']} "
+        f"static={len(config['static_fleets'])} "
+        f"autoscalers={len(config['autoscalers'])} "
+        f"warmups={len(config['warmups_ns'])} new_measurement=false"
+    )
+    return lines
