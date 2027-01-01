@@ -296,6 +296,95 @@ change.
   row at this alpha, it sends more requests to the slow replica after the
   change than learned expected delay.
 
+## The stale estimate after a recovery
+
+In `recovery`, replica 3 has the factor 4 before the change and 1 after
+it. Each value is for learned expected delay, except the last column.
+The estimates are the estimates of replica 3 in ns. The requests are the
+requests to replica 3 after the change, without and with the probe.
+
+| Load | Alpha | Estimate at the change | Estimate at the end | Requests after the change | Requests with the probe |
+|---|---|---|---|---|---|
+| 0.5 | 0.125 | 5030168 | 5030168 | 0 | 30 |
+| 0.5 | 0.5 | 4790500 | 4790500 | 0 | 130 |
+| 0.5 | 1 | 5030168 | 5030168 | 0 | 116 |
+| 0.8 | 0.125 | 3704159 | 1043551 | 78 | 93 |
+| 0.8 | 0.5 | 4222845 | 1055560 | 115 | 126 |
+| 0.8 | 1 | 5030168 | 1256417 | 127 | 137 |
+| 0.95 | 0.125 | 4060693 | 975240 | 88 | 99 |
+| 0.95 | 0.5 | 4356153 | 990124 | 92 | 111 |
+| 0.95 | 1 | 2471832 | 1098666 | 123 | 118 |
+
+- At the load 0.5, learned expected delay sends no request to replica 3
+  after it recovers, at each alpha. Its estimate at the end is the
+  estimate at the change.
+- With the probe, replica 3 gets 30, 130 and 116 requests after the
+  change at the alphas 0.125, 0.5 and 1. Its estimate at the end is
+  1110248, 1284571 and 1378709 ns. At the alpha 0.5, the mean wait
+  after the change goes down from 215060.2 ns to 76314.3 ns.
+- At the loads 0.8 and 0.95, learned expected delay sends 78 to 127
+  requests to replica 3 after the change. Its estimate at the end is
+  975240 to 1256417 ns.
+
+## The balance after the move
+
+On the scenario `move` at the load 0.5, replica 0 has the factor 4 after
+the change, and replica 3 has the factor 1. Each value is for the 500
+requests after the change. The reference policies have no alpha.
+
+| Alpha | Policy | Mean wait after | Requests per replica after |
+|---|---|---|---|
+| - | stale-weighted-round-robin | 44368507.1 | 154 154 154 38 |
+| - | shortest-queue | 223806.7 | 73 193 144 90 |
+| - | stale-expected-delay | 848454.2 | 69 237 194 0 |
+| - | current-expected-delay | 161117.8 | 0 215 178 107 |
+| 0.125 | learned-expected-delay | 560317.7 | 12 229 222 37 |
+| 0.125 | learned-weighted-round-robin | 233811.5 | 45 159 160 136 |
+| 0.125 | peak-ewma | 245526.5 | 7 167 180 146 |
+| 0.125 | probed-expected-delay | 287651.8 | 20 194 188 98 |
+| 0.5 | learned-expected-delay | 518037.5 | 6 208 195 91 |
+| 0.5 | learned-weighted-round-robin | 173743.0 | 45 147 164 144 |
+| 0.5 | peak-ewma | 231099.9 | 3 169 177 151 |
+| 0.5 | probed-expected-delay | 184943.9 | 13 177 141 169 |
+| 1 | learned-expected-delay | 628082.3 | 10 174 200 116 |
+| 1 | learned-weighted-round-robin | 218545.8 | 42 156 164 138 |
+| 1 | peak-ewma | 539796.3 | 14 188 123 175 |
+| 1 | probed-expected-delay | 389352.1 | 16 148 173 163 |
+
+- Current expected delay sends no request to replica 0 after the change.
+  Stale expected delay sends no request to replica 3, which is now fast.
+- Stale weighted round-robin sends 154 requests to replica 0 after the
+  change, and it waits 44368507.1 ns.
+- At the alphas 0.125, 0.5 and 1, learned expected delay sends 12, 6 and
+  10 requests to replica 0. It sends 37, 91 and 116 requests to replica 3.
+- The change time is 312230000 ns, and the arrival span is 622170000 ns.
+
+## What this changes for a load balancer
+
+These results come from a model with recorded service times. Use them as
+questions for a real test, not as a measurement:
+
+1. Give the results before and after a change of speed, not only for the
+   whole run. In this model, a smaller alpha gives a shorter mean wait
+   for learned expected delay in each row before the change. After the
+   change, that is not true in 2 rows.
+2. Do not keep static weights after a change. In this model, stale
+   weighted round-robin waits 13.17 to 275.38 times as long as current
+   expected delay after a replica becomes slow.
+3. Send some requests to each replica. In this model, learned expected
+   delay sends no request to a recovered replica at the load 0.5, so its
+   estimate does not move. A probe of each 50th request removes that
+   stale estimate.
+4. Compare a learned policy with shortest queue. In this model, shortest
+   queue waits less after the change than each learned policy in each
+   `slow-down` and `recovery` row.
+
+Each factor of this model changes one time, at one instant. The balancer
+sees each response at its finish, with the exact work time. A real
+replica can slow down by degrees and change many times, and a real
+balancer sees noisy times late. This model thus does not predict the
+latency of vLLM behind a load balancer.
+
 ## Evidence boundary
 
 - `new_measurement` and `server_ran` are false.

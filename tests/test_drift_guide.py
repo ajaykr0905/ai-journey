@@ -19,6 +19,11 @@ LEARNED_HEADER = (
     "round-robin | Peak EWMA | Probed expected delay |"
 )
 LED, LWRR, PEAK, PROBED = LEARNED
+STALE_HEADER = (
+    "| Load | Alpha | Estimate at the change | Estimate at the end | Requests "
+    "after the change | Requests with the probe |"
+)
+BALANCE_HEADER = "| Alpha | Policy | Mean wait after | Requests per replica after |"
 REFERENCE_HEADER = (
     "| Scenario | Load | Stale weighted round-robin | Shortest queue | Stale "
     "expected delay | Current expected delay |"
@@ -260,6 +265,129 @@ def test_the_learned_tail_facts_match_the_report():
         "slow replica after the change than learned expected delay.",
     ):
         assert sentence in text, sentence
+
+
+def test_the_stale_estimate_table_and_facts_match_the_report():
+    (stale,) = tables(STALE_HEADER)
+    text = flat(guide())
+
+    assert stale == [
+        [
+            row["load"],
+            block["alpha"],
+            str(found[LED]["estimates_at_change_ns"][3]),
+            str(found[LED]["estimates_ns"][3]),
+            str(phase(found[LED], "after")["requests_per_replica"][3]),
+            str(phase(found[PROBED], "after")["requests_per_replica"][3]),
+        ]
+        for row in rows("recovery")
+        for block in row["learned"]
+        for found in [by_name(block["policies"])]
+    ]
+    low, *high = rows("recovery")
+    probed = []
+    for alpha in CONFIG.alphas:
+        found = learned(low, alpha)
+        assert phase(found[LED], "after")["requests_per_replica"][3] == 0
+        assert found[LED]["estimates_ns"][3] == found[LED]["estimates_at_change_ns"][3]
+        probed.append(phase(found[PROBED], "after")["requests_per_replica"][3])
+    assert probed == [30, 130, 116]
+    assert [learned(low, a)[PROBED]["estimates_ns"][3] for a in CONFIG.alphas] == [
+        1110248,
+        1284571,
+        1378709,
+    ]
+    half = learned(low, "0.5")
+    counts = [
+        phase(learned(row, alpha)[LED], "after")["requests_per_replica"][3]
+        for row in high
+        for alpha in CONFIG.alphas
+    ]
+    ends = [
+        learned(row, alpha)[LED]["estimates_ns"][3]
+        for row in high
+        for alpha in CONFIG.alphas
+    ]
+    assert [min(counts), max(counts)] == [78, 127]
+    assert [min(ends), max(ends)] == [975240, 1256417]
+    for sentence in (
+        "At the load 0.5, learned expected delay sends no request to replica 3 "
+        "after it recovers, at each alpha. Its estimate at the end is the "
+        "estimate at the change.",
+        "With the probe, replica 3 gets 30, 130 and 116 requests after the change "
+        "at the alphas 0.125, 0.5 and 1. Its estimate at the end is 1110248, "
+        "1284571 and 1378709 ns. At the alpha 0.5, the mean wait after "
+        f"the change goes down from {phase(half[LED], 'after')['mean_wait_ns']} ns "
+        f"to {phase(half[PROBED], 'after')['mean_wait_ns']} ns.",
+        "At the loads 0.8 and 0.95, learned expected delay sends 78 to 127 "
+        "requests to replica 3 after the change. Its estimate at the end is "
+        "975240 to 1256417 ns.",
+    ):
+        assert sentence in text, sentence
+
+
+def test_the_move_balance_table_and_facts_match_the_report():
+    (balance,) = tables(BALANCE_HEADER)
+    text = flat(guide())
+    (row,) = [row for row in rows("move") if row["load"] == "0.5"]
+
+    def line(alpha, item):
+        after = phase(item, "after")
+        counts = " ".join(str(value) for value in after["requests_per_replica"])
+        return [alpha, item["policy"], after["mean_wait_ns"], counts]
+
+    assert balance == [line("-", item) for item in row["reference"]] + [
+        line(block["alpha"], item)
+        for block in row["learned"]
+        for item in block["policies"]
+    ]
+    reference = by_name(row["reference"])
+    counts = {
+        name: phase(item, "after")["requests_per_replica"]
+        for name, item in reference.items()
+    }
+    assert counts["current-expected-delay"][0] == 0
+    assert counts["stale-expected-delay"][3] == 0
+    assert counts["stale-weighted-round-robin"][0] == 154
+    found = [
+        phase(learned(row, alpha)[LED], "after")["requests_per_replica"]
+        for alpha in CONFIG.alphas
+    ]
+    assert [item[0] for item in found] == [12, 6, 10]
+    assert [item[3] for item in found] == [37, 91, 116]
+    stale = phase(reference["stale-weighted-round-robin"], "after")["mean_wait_ns"]
+    for sentence in (
+        "Current expected delay sends no request to replica 0 after the change. "
+        "Stale expected delay sends no request to replica 3, which is now fast.",
+        "Stale weighted round-robin sends 154 requests to replica 0 after the "
+        f"change, and it waits {stale} ns.",
+        "At the alphas 0.125, 0.5 and 1, learned expected delay sends 12, 6 and "
+        "10 requests to replica 0. It sends 37, 91 and 116 requests to replica 3.",
+        f"The change time is {row['change_ns']} ns, and the arrival span is "
+        f"{row['arrival_span_ns']} ns.",
+    ):
+        assert sentence in text, sentence
+
+
+def test_the_balancer_steps_follow_from_the_facts():
+    section = guide().split("\n## What this changes for a load balancer\n", 1)[1]
+    text = flat(section.split("\n## ", 1)[0])
+
+    for sentence in (
+        "1. Give the results before and after a change of speed, not only for "
+        "the whole run.",
+        "After the change, that is not true in 2 rows.",
+        "2. Do not keep static weights after a change.",
+        "waits 13.17 to 275.38 times as long as current expected delay",
+        "3. Send some requests to each replica.",
+        "A probe of each 50th request removes that stale estimate.",
+        "4. Compare a learned policy with shortest queue.",
+        "Each factor of this model changes one time, at one instant.",
+        "This model thus does not predict the latency of vLLM behind a load "
+        "balancer.",
+    ):
+        assert sentence in text, sentence
+    assert CONFIG.probe_every == 50
 
 
 def test_the_service_facts_match_the_report():
