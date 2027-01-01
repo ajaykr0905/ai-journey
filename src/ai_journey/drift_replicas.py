@@ -29,6 +29,9 @@ has the responses with ``finish[j] <= a[i]``:
 
 - ``learned-expected-delay`` keeps an EWMA ``e[r]`` of the work times of
   each replica and sends the request to the least ``(c[r] + 1) * e[r]``,
+- ``learned-weighted-round-robin`` is the smooth weighted round-robin of
+  nginx with the weight ``max(1, round(10**6 * min(e) / e[r]))``, so each
+  replica keeps a weight of at least 1 and gets some requests,
 - ``peak-ewma`` keeps the peak EWMA of the response times instead.
 
 A replica that gets no request sends no response, so its estimate does not
@@ -50,6 +53,7 @@ from .dispatch_draws import DispatchError
 from .dispatch_replicas import checked_requests
 from .drift_schedule import Scenario
 from .learned_estimate import Estimates
+from .learned_replicas import learned_weights
 from .speeds_fleet import weights
 
 DRIFT_RULE = (
@@ -90,6 +94,13 @@ LEARNED_RULES = {
     "learned-expected-delay": (
         "request i goes to the lowest replica index with the least (c[r] + 1) * "
         "e[r], with e[r] the EWMA of the work times of the responses of replica r"
+    ),
+    "learned-weighted-round-robin": (
+        "the smooth weighted round-robin of nginx with the weight w[r] = "
+        "max(1, round(10**6 * min(e) / e[r])) at a[i], with e[r] the EWMA of the "
+        "work times of replica r: current[r] += w[r] for each replica r, then i "
+        "goes to the lowest replica index with the largest current value, and "
+        "that value goes down by sum(w)"
     ),
     "peak-ewma": (
         "request i goes to the lowest replica index with the least (c[r] + 1) * "
@@ -166,7 +177,9 @@ class _Picker:
     def pick(self, arrival: int, counts: list[int]) -> int:
         if self.policy == "shortest-queue":
             return counts.index(min(counts))
-        if self.policy == "stale-weighted-round-robin":
+        if self.policy.endswith("weighted-round-robin"):
+            if self.learned is not None:
+                self.weights = learned_weights(self.learned.values())
             for replica, weight in enumerate(self.weights):
                 self.current[replica] += weight
             replica = self.current.index(max(self.current))

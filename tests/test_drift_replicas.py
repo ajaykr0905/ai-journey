@@ -130,6 +130,19 @@ def test_peak_ewma_learns_the_response_times():
     assert run.estimates == (5, 26)
 
 
+def test_learned_weighted_round_robin_by_hand():
+    # At T = 10, e = (6, 2) gives the weights 333333 and 10**6, so requests 4
+    # and 5 go to the replica that is now slow. Request 7 sees e = (4, 5).
+    run = run_drift(
+        ARRIVALS, SERVICES, SLOWER, CHANGE, "learned-weighted-round-robin", alpha=HALF
+    )
+
+    assert run.assigned == (0, 1, 0, 1, 1, 1, 0, 1)
+    assert run.waits == (0, 0, 4, 0, 0, 7, 0, 2)
+    assert run.estimates_at_change == (6, 2)
+    assert run.estimates == (4, 7)
+
+
 def test_the_estimates_at_the_change_hold_the_responses_up_to_the_change():
     # No arrival comes at or after T = 20, so the run records the estimates
     # of the responses with finish <= 20 after the last arrival.
