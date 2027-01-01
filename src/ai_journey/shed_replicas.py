@@ -1,0 +1,140 @@
+"""Open-loop arrivals sent to a fleet of equal replicas, with admission.
+
+Each replica is one FIFO server with no limit on its queue, as in the
+replica dispatch lab. The balancer sends request ``i`` to replica ``r = i
+mod n``, round-robin, and then the admission policy admits or rejects it.
+A rejected request gets an answer at once and uses no replica time. An
+admitted request has ``start[i] = max(a[i], finish[j])`` for the admitted
+request ``j`` before ``i`` at the same replica, ``wait[i] = start[i] -
+a[i]``, ``finish[i] = start[i] + s[i]`` and ``sojourn[i] = finish[i] -
+a[i]``. ``held[i]`` counts the admitted requests at replica ``r`` with
+``finish > a[i]``, in its queue or in service.
+
+The policies:
+
+- ``admit-all`` admits each request. Above a load of 1 the queues grow
+  with no bound, so the wait of the last request grows with the run.
+
+Nothing here imports torch or numpy.
+"""
+
+from __future__ import annotations
+
+from collections import deque
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from .dispatch_draws import DispatchError
+from .dispatch_replicas import checked_replicas, checked_requests
+
+SHED_RULE = (
+    "request i goes to replica r = i mod n; the policy admits or rejects it at "
+    "a[i]; a rejected request uses no replica time; an admitted request has "
+    "start[i] = max(a[i], finish[j]) for the admitted request j before i at "
+    "replica r, wait[i] = start[i] - a[i], finish[i] = start[i] + s[i] and "
+    "sojourn[i] = finish[i] - a[i]; held[i] counts the admitted requests at "
+    "replica r with finish > a[i]"
+)
+POLICY_RULES = {
+    "admit-all": "each request is admitted",
+}
+POLICIES = tuple(POLICY_RULES)
+
+
+@dataclass(frozen=True)
+class ShedRun:
+    """The per-request times of one run, in nanoseconds.
+
+    The start, finish, wait and sojourn of a rejected request are None.
+    """
+
+    replicas: int
+    policy: str
+    limit: int | None
+    arrivals: tuple[int, ...]
+    services: tuple[int, ...]
+    assigned: tuple[int, ...]
+    admitted: tuple[bool, ...]
+    held: tuple[int, ...]
+    starts: tuple[int | None, ...]
+    finishes: tuple[int | None, ...]
+
+    @property
+    def waits(self) -> tuple[int, ...]:
+        """The wait of each admitted request, in order."""
+
+        return tuple(
+            start - arrival
+            for arrival, start in zip(self.arrivals, self.starts)
+            if start is not None
+        )
+
+    @property
+    def sojourns(self) -> tuple[int, ...]:
+        """The sojourn time of each admitted request, in order."""
+
+        return tuple(
+            finish - arrival
+            for arrival, finish in zip(self.arrivals, self.finishes)
+            if finish is not None
+        )
+
+    @property
+    def rejected(self) -> int:
+        return self.admitted.count(False)
+
+
+def _admit(policy: str, held: int) -> bool:
+    return True
+
+
+def run_shed(
+    arrivals: Sequence[int],
+    services: Sequence[int],
+    replicas: int,
+    policy: str,
+    *,
+    limit: int | None = None,
+) -> ShedRun:
+    """Send each arrival round-robin and admit it by the policy."""
+
+    arrivals, services = checked_requests(arrivals, services)
+    replicas = checked_replicas(replicas)
+    if policy not in POLICIES:
+        raise DispatchError(f"the policy must be one of {POLICIES}")
+    if limit is not None:
+        raise DispatchError("admit-all takes no limit")
+    pending = [deque() for _ in range(replicas)]
+    free = [0] * replicas
+    assigned, admitted, held, starts, finishes = [], [], [], [], []
+    for request, (arrival, service) in enumerate(zip(arrivals, services)):
+        replica = request % replicas
+        queue = pending[replica]
+        while queue and queue[0] <= arrival:
+            queue.popleft()
+        assigned.append(replica)
+        held.append(len(queue))
+        if not _admit(policy, len(queue)):
+            admitted.append(False)
+            starts.append(None)
+            finishes.append(None)
+            continue
+        start = max(arrival, free[replica])
+        finish = start + service
+        admitted.append(True)
+        starts.append(start)
+        finishes.append(finish)
+        queue.append(finish)
+        free[replica] = finish
+    return ShedRun(
+        replicas,
+        policy,
+        limit,
+        arrivals,
+        services,
+        tuple(assigned),
+        tuple(admitted),
+        tuple(held),
+        tuple(starts),
+        tuple(finishes),
+    )
