@@ -33,13 +33,15 @@ SHED_RULE = (
     "start[i] = max(a[i], finish[j]) for the admitted request j before i at "
     "replica r, wait[i] = start[i] - a[i], finish[i] = start[i] + s[i] and "
     "sojourn[i] = finish[i] - a[i]; held[i] counts the admitted requests at "
-    "replica r with finish > a[i]"
+    "replica r with finish > a[i]; total[i] counts the admitted requests of the "
+    "fleet with finish > a[i]"
 )
 POLICY_RULES = {
     "admit-all": "each request is admitted",
     "bounded-queue": "request i is rejected when held[i] >= B, the bound",
+    "global-limit": "request i is rejected when total[i] >= L, the limit",
 }
-LIMITED = ("bounded-queue",)
+LIMITED = ("bounded-queue", "global-limit")
 POLICIES = tuple(POLICY_RULES)
 
 
@@ -58,6 +60,7 @@ class ShedRun:
     assigned: tuple[int, ...]
     admitted: tuple[bool, ...]
     held: tuple[int, ...]
+    totals: tuple[int, ...]
     starts: tuple[int | None, ...]
     finishes: tuple[int | None, ...]
 
@@ -86,9 +89,11 @@ class ShedRun:
         return self.admitted.count(False)
 
 
-def _admit(policy: str, limit: int | None, held: int) -> bool:
+def _admit(policy: str, limit: int | None, held: int, total: int) -> bool:
     if policy == "bounded-queue":
         return held < limit
+    if policy == "global-limit":
+        return total < limit
     return True
 
 
@@ -113,15 +118,18 @@ def run_shed(
         raise DispatchError("admit-all takes no limit")
     pending = [deque() for _ in range(replicas)]
     free = [0] * replicas
-    assigned, admitted, held, starts, finishes = [], [], [], [], []
+    assigned, admitted, held, totals, starts, finishes = [], [], [], [], [], []
     for request, (arrival, service) in enumerate(zip(arrivals, services)):
         replica = request % replicas
+        for waiting in pending:
+            while waiting and waiting[0] <= arrival:
+                waiting.popleft()
         queue = pending[replica]
-        while queue and queue[0] <= arrival:
-            queue.popleft()
+        total = sum(len(waiting) for waiting in pending)
         assigned.append(replica)
         held.append(len(queue))
-        if not _admit(policy, limit, len(queue)):
+        totals.append(total)
+        if not _admit(policy, limit, len(queue), total):
             admitted.append(False)
             starts.append(None)
             finishes.append(None)
@@ -142,6 +150,7 @@ def run_shed(
         tuple(assigned),
         tuple(admitted),
         tuple(held),
+        tuple(totals),
         tuple(starts),
         tuple(finishes),
     )
