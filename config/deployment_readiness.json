@@ -2367,7 +2367,8 @@
     "tests/test_drift_guide.py",
     "tests/test_drift_package.py",
     "tests/test_drift_ci_contract.py",
-    "tests/test_drift_readiness.py"
+    "tests/test_drift_readiness.py",
+    "tests/test_drift_delivery.py"
   ],
   "required_directories": [
     "days",

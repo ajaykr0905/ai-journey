@@ -51,12 +51,12 @@ def guide():
     return flat((ROOT / GUIDE).read_text(encoding="utf-8"))
 
 
-def test_the_section_follows_the_speeds_section_and_ends_before_project_1():
+def test_the_section_follows_the_speeds_section_and_ends_before_drift():
     text = readme()
 
     assert text.index(PREVIOUS) < text.index(HEADING)
     following = text.split(HEADING, 1)[1].split("\n## ", 1)[1]
-    assert following.startswith("Project 1 release status\n")
+    assert following.startswith("Follow replica speeds that change during the run\n")
 
 
 def test_each_readme_command_is_a_guide_command_of_the_installed_script():
