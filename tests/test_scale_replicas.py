@@ -79,7 +79,7 @@ def scaled(arrivals, services, initial, warmup_ns, autoscaler=QUEUE, limits=LIMI
 
 def test_the_scale_rule_names_the_warm_up_and_the_removed_replica():
     assert "ready at start + warmup_ns" in SCALE_RULE
-    assert "the idle or warming one with the highest index" in SCALE_RULE
+    assert "stops at the finish of its request" in SCALE_RULE
     assert "while a request is still to come or in the system" in SCALE_RULE
 
 
@@ -116,13 +116,15 @@ def test_an_idle_replica_stops_at_the_check():
     assert run.replica_of == (0, 0)
 
 
-def test_a_busy_replica_is_not_removed():
+def test_a_busy_replica_drains_and_stops_at_its_finish():
     low = checked_autoscaler("queue-low", "queue", Fraction(10), Fraction(3))
-    run = scaled((0, 1), (100, 100), 2, 0, autoscaler=low)
+    run = scaled((0, 1, 2), (100, 100, 100), 2, 0, autoscaler=low)
 
-    # Both replicas are busy at the checks before 100, then replica 0 is idle.
-    assert run.events == (ScaleEvent(100, -1, 1),)
-    assert run.spans == ((0, 100), (0, 101))
+    # Replica 1 drains at the first check: it takes no new request, so
+    # request 2 waits for replica 0.
+    assert run.events == (ScaleEvent(10, -1, 1),)
+    assert run.replica_of == (0, 1, 0)
+    assert run.spans == ((0, 200), (0, 101))
 
 
 def test_the_cooldown_spaces_the_scale_events():

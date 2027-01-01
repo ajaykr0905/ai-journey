@@ -13,9 +13,9 @@ At each check, the autoscaler can add one replica or remove one:
 
 - a new replica starts at the check and takes work only after
   ``warmup_ns``, but it costs from its start,
-- a removed replica is the idle or warming replica with the highest
-  index, and it stops at the check; when each replica is busy, the check
-  removes no replica.
+- a removed replica is the provisioned replica with the highest index; an
+  idle or warming replica stops at the check, and a busy replica drains:
+  it takes no new request and stops at the finish of its request.
 
 The checks run while a request is still to come or in the system. The end
 of the run is the later of the end of the schedule and the last finish,
@@ -44,9 +44,10 @@ FLEET_RULE = (
 )
 SCALE_RULE = (
     "an added replica starts at the check and is ready at start + warmup_ns; "
-    "a removed replica is the idle or warming one with the highest index, and "
-    "it stops at the check; with no such replica the check removes none; the "
-    "checks run while a request is still to come or in the system"
+    "a removed replica is the provisioned one with the highest index; it "
+    "stops at the check when it is idle or warms up, or else it drains: it "
+    "takes no new request and stops at the finish of its request; the checks "
+    "run while a request is still to come or in the system"
 )
 MAX_REPLICAS = 64
 
@@ -59,12 +60,13 @@ class Replica:
     ready_ns: int
     stop_ns: int | None = None
     free_ns: int = 0
+    draining: bool = False
 
     def busy(self, now: int) -> bool:
         return self.free_ns > now
 
     def provisioned(self) -> bool:
-        return self.stop_ns is None
+        return self.stop_ns is None and not self.draining
 
     def takes_work(self, now: int) -> bool:
         return self.provisioned() and self.ready_ns <= now and not self.busy(now)
@@ -122,21 +124,26 @@ class _Fleet:
                 replica.free_ns = now + self.services[request]
                 self.last_finish = max(self.last_finish, replica.free_ns)
 
+    def finish(self, now: int) -> None:
+        for replica in self.replicas:
+            if replica.draining and replica.stop_ns is None and replica.free_ns <= now:
+                replica.stop_ns = replica.free_ns
+
     def in_service(self, now: int) -> int:
         return sum(1 for r in self.replicas if r.stop_ns is None and r.busy(now))
 
     def provisioned(self) -> list[int]:
         return [i for i, r in enumerate(self.replicas) if r.provisioned()]
 
-    def scale(self, now: int, move: int, warmup_ns: int) -> bool:
+    def scale(self, now: int, move: int, warmup_ns: int) -> None:
         if move == 1:
             self.replicas.append(Replica(now, now + warmup_ns))
-            return True
-        idle = [i for i in self.provisioned() if not self.replicas[i].busy(now)]
-        if not idle:
-            return False
-        self.replicas[idle[-1]].stop_ns = now
-        return True
+            return
+        replica = self.replicas[self.provisioned()[-1]]
+        if replica.busy(now):
+            replica.draining = True
+        else:
+            replica.stop_ns = now
 
     def next_time(self, now: int, following: int, check: int | None) -> int | None:
         times = [r.free_ns for r in self.replicas if r.stop_ns is None]
@@ -184,6 +191,7 @@ def run_fleet(
         if time is None:
             break
         now = time
+        fleet.finish(now)
         while following < len(arrivals) and arrivals[following] == now:
             fleet.queue.append(following)
             following += 1
@@ -196,7 +204,8 @@ def run_fleet(
             )
             last = events[-1].time_ns if events else None
             move = decide(autoscaler, limits, value, provisioned, now, last)
-            if move and fleet.scale(now, move, warmup_ns):
+            if move:
+                fleet.scale(now, move, warmup_ns)
                 events.append(ScaleEvent(now, move, provisioned + move))
                 fleet.dispatch(now)
             check += limits.interval_ns
