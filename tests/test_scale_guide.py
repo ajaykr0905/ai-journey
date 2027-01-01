@@ -215,3 +215,79 @@ def test_the_autoscaler_facts_match_the_report():
         "from 12 to 26 scale ups.",
     ):
         assert sentence in text, sentence
+
+
+WARMUP_HEADER = "| Autoscaler | 0 ms | 10 ms | 50 ms | 150 ms |"
+NAMES = ("queue-1", "queue-3", "busy-90")
+
+
+def at_step_up(row):
+    count = row["initial_replicas"]
+    for time, _, provisioned in row["events"]:
+        if time <= report()["load"]["step_up_ns"]:
+            count = provisioned
+    return count
+
+
+def ups_in_window(row):
+    low = row["window"]["start_ns"]
+    high = low + row["window"]["window_ns"]
+    return sum(1 for time, move, _ in row["events"] if low <= time < high and move == 1)
+
+
+def by_warmup(name, value):
+    return [value(scaled(name, ns // MS)) for ns in report()["config"]["warmups_ns"]]
+
+
+def test_the_warm_up_tables_match_the_report():
+    tails, counts, ups = tables(WARMUP_HEADER)
+
+    assert [f"{ns // MS} ms" for ns in report()["config"]["warmups_ns"]] == [
+        "0 ms",
+        "10 ms",
+        "50 ms",
+        "150 ms",
+    ]
+    assert tails == [
+        [name, *map(str, by_warmup(name, lambda row: p99(row["window"])))]
+        for name in NAMES
+    ]
+    assert counts == [[name, *map(str, by_warmup(name, at_step_up))] for name in NAMES]
+    assert ups == [[name, *map(str, by_warmup(name, ups_in_window))] for name in NAMES]
+
+
+def test_the_warm_up_facts_match_the_report():
+    text = flat(guide())
+    for name in ("queue-1", "busy-90"):
+        tails = by_warmup(name, lambda row: p99(row["window"]))
+        assert all(low < high for low, high in zip(tails, tails[1:])), name
+    queue1 = by_warmup("queue-1", lambda row: p99(row["window"]))
+    busy = by_warmup("busy-90", lambda row: p99(row["window"]))
+    assert ratio(queue1[-1], queue1[0]) == "8.32"
+    assert ratio(busy[-1], busy[0]) == "37.00"
+    mean = static_rows()[0]["window"]
+    slow = scaled("queue-1", 150)["window"]
+    assert {key for key in mean if mean[key] != slow[key]} == {"replica_ns"}
+    assert report()["config"]["window_ns"] < 150 * MS
+    # One warming replica of 5 caps the busy signal at 4/5, below 9/10.
+    assert Fraction(4, 5) < Fraction(report()["config"]["autoscalers"][2]["up"])
+    queue3 = scaled("queue-3", 150)
+    tails = by_warmup("queue-3", lambda row: p99(row["window"]))
+    assert min(tails) == tails[-1] == p99(queue3["window"])
+    early = [time for time, move, _ in queue3["events"] if move == 1]
+    assert [time // MS for time in early if 300 * MS <= time <= 440 * MS] == list(
+        range(300, 441, 20)
+    )
+    assert at_step_up(queue3) == 9
+    for sentence in (
+        "From no warm-up to 150 ms, the p99 of `queue-1` goes up 8.32 times, and "
+        "the p99 of `busy-90` goes up 37.00 times.",
+        "With a warm-up of 150 ms, `queue-1` has the window numbers of the fleet "
+        "for the mean, except the replica-time.",
+        "With one warming replica of 5, the busy signal is at most 0.8, below the "
+        "threshold 0.9.",
+        "it added a replica every 20 ms from 300 to 440 ms. It had 9 replicas at "
+        "the step up.",
+        "It also needs many seeds of the arrivals",
+    ):
+        assert sentence in text, sentence

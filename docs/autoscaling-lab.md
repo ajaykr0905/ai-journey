@@ -167,3 +167,66 @@ Each time is in ns, and each warm-up is in ms.
 - Each autoscaled run adds and removes replicas many times: from 12 to
   26 scale ups. The random gaps of the arrivals move the signal above
   and below the thresholds in the low steps too.
+
+## The warm-up delay and the tail after the step up
+
+Each value is the p99 sojourn time in ns of the requests that arrive in
+the 100 ms window after the step up.
+
+| Autoscaler | 0 ms | 10 ms | 50 ms | 150 ms |
+|---|---|---|---|---|
+| queue-1 | 5718042 | 8590415 | 22844042 | 47596617 |
+| queue-3 | 29897288 | 36590253 | 62932746 | 3979914 |
+| busy-90 | 2854000 | 3979914 | 84997995 | 105607078 |
+
+Each value is the count of provisioned replicas at the step up.
+
+| Autoscaler | 0 ms | 10 ms | 50 ms | 150 ms |
+|---|---|---|---|---|
+| queue-1 | 5 | 5 | 5 | 5 |
+| queue-3 | 2 | 2 | 2 | 9 |
+| busy-90 | 6 | 6 | 2 | 3 |
+
+Each value is the count of scale ups in the window after the step up.
+
+| Autoscaler | 0 ms | 10 ms | 50 ms | 150 ms |
+|---|---|---|---|---|
+| queue-1 | 5 | 5 | 5 | 5 |
+| queue-3 | 5 | 5 | 5 | 0 |
+| busy-90 | 4 | 4 | 2 | 1 |
+
+- For `queue-1` and `busy-90`, each longer warm-up gives a higher p99
+  after the step up. From no warm-up to 150 ms, the p99 of `queue-1`
+  goes up 8.32 times, and the p99 of `busy-90` goes up 37.00 times.
+- The autoscaler sees the queue at the next check, but the new replica
+  serves only after its warm-up. During the warm-up, the queue of the high
+  step grows on the replicas that are ready.
+- With a warm-up of 150 ms, `queue-1` has the window numbers of the
+  fleet for the mean, except the replica-time. The warm-up is longer than
+  the window, so no replica that it adds after the step up serves in the
+  window.
+- The busy signal counts a warming replica as provisioned, but a warming
+  replica is never in service. With one warming replica of 5, the busy
+  signal is at most 0.8, below the threshold 0.9. Thus a long warm-up
+  stops `busy-90` from adding more replicas until the warm-up ends.
+- `queue-3` with a warm-up of 150 ms is the exception: it has the lowest
+  p99 after the step up of its row. In step 0, near 300 ms, a short burst
+  put its queue signal above 3. Its new replicas did not serve for the
+  150 ms of the warm-up. Thus it added a replica every 20 ms from 300 to
+  440 ms. It had
+  9 replicas at the step up. This comes from the timing of one
+  burst, not from the long warm-up.
+
+## What the model leaves out
+
+The lab is a model of an autoscaler on a central queue, not a test of a
+real autoscaler. A real replica does not serve at full speed at the end
+of a fixed warm-up, and its warm-up time changes from start to start. A
+real load balancer does not hold one central queue. A real autoscaler,
+such as the Kubernetes Horizontal Pod Autoscaler, reads metrics that are
+seconds old. It can also add more than one replica at a time.
+
+A real test needs a fleet of servers that start from cold and a load
+generator that sends the same steps. It needs the measured start time,
+queue and latency of each replica. It also needs many seeds of the arrivals,
+because one burst can change the result of one run, as with `queue-3`.
