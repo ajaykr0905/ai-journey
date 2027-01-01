@@ -1,15 +1,19 @@
 """Tests of the replica runs on a fleet whose speeds change."""
 
+from fractions import Fraction
+
 import pytest
 
 from ai_journey.dispatch_draws import DispatchError
 from ai_journey.drift_replicas import (
     DRIFT_RULE,
+    LEARNED_RULES,
     POLICIES,
     REFERENCE_RULES,
     run_drift,
 )
 from ai_journey.drift_schedule import checked_scenario
+from ai_journey.learned_replicas import run_learned
 from ai_journey.speeds_replicas import run_speeds
 
 ARRIVALS = (0, 1, 2, 3, 10, 11, 12, 30)
@@ -17,10 +21,11 @@ SERVICES = (6, 2, 5, 1, 4, 7, 3, 2)
 # Replica 1 becomes twice as slow at T = 10, the arrival of request 4.
 SLOWER = checked_scenario("slower", [1, 1], [1, 2])
 CHANGE = 10
+HALF = Fraction(1, 2)
 
 
-def test_each_reference_policy_has_a_rule():
-    assert set(REFERENCE_RULES) <= set(POLICIES)
+def test_each_policy_has_a_rule():
+    assert POLICIES == tuple(REFERENCE_RULES) + tuple(LEARNED_RULES)
     assert "start[i] >= T" in DRIFT_RULE
     assert "in_replica[i]" in DRIFT_RULE
 
@@ -98,6 +103,56 @@ def test_a_change_after_the_last_start_gives_the_speeds_run():
         assert run.sojourns == other.sojourns
 
 
+def test_learned_expected_delay_by_hand():
+    # At T = 10, the balancer has the work times 2 and 1 of replica 1 and 6
+    # of replica 0, so e = (6, 2). Request 5 sees e = (6, 2) and the scores
+    # 1 * 6 and 2 * 2, so it goes to the replica that is now slow.
+    run = run_drift(
+        ARRIVALS, SERVICES, SLOWER, CHANGE, "learned-expected-delay", alpha=HALF
+    )
+
+    assert run.assigned == (0, 1, 0, 1, 1, 1, 0, 0)
+    assert run.work == (6, 2, 5, 1, 8, 14, 3, 2)
+    assert run.waits == (0, 0, 4, 0, 0, 7, 0, 0)
+    assert run.estimates_at_change == (6, 2)
+    # The work times 8 and 14 of the slow replica move e[1] to 5 and then 9.
+    assert run.estimates == (3, 9)
+
+
+def test_peak_ewma_learns_the_response_times():
+    # The response time 9 of request 2 sets e[0] = 9 at once, so request 6
+    # goes to replica 1 and waits behind request 5.
+    run = run_drift(ARRIVALS, SERVICES, SLOWER, CHANGE, "peak-ewma", alpha=HALF)
+
+    assert run.assigned == (0, 1, 0, 1, 1, 1, 1, 0)
+    assert run.waits == (0, 0, 4, 0, 0, 7, 20, 0)
+    assert run.estimates_at_change == (6, 2)
+    assert run.estimates == (5, 26)
+
+
+def test_the_estimates_at_the_change_hold_the_responses_up_to_the_change():
+    # No arrival comes at or after T = 20, so the run records the estimates
+    # of the responses with finish <= 20 after the last arrival.
+    arrivals, services = (0, 1), (5, 30)
+    run = run_drift(
+        arrivals, services, SLOWER, 20, "learned-expected-delay", alpha=HALF
+    )
+
+    assert run.finishes == (5, 31)
+    assert run.estimates_at_change == (5, None)
+    assert run.estimates == (5, 30)
+
+
+def test_a_late_change_gives_the_run_of_the_learned_speeds_lab():
+    scenario = checked_scenario("late", [1, 2], [2, 1])
+    for policy in LEARNED_RULES:
+        run = run_drift(ARRIVALS, SERVICES, scenario, 10**6, policy, alpha=HALF)
+        other = run_learned(ARRIVALS, SERVICES, (1, 2), policy, HALF)
+        assert run.assigned == other.run.assigned
+        assert run.sojourns == other.run.sojourns
+        assert run.estimates == run.estimates_at_change == other.estimates
+
+
 def test_bad_input_is_refused():
     with pytest.raises(DispatchError):
         run_drift(ARRIVALS, SERVICES, SLOWER, CHANGE, "random")
@@ -107,3 +162,7 @@ def test_bad_input_is_refused():
         run_drift(ARRIVALS, SERVICES, SLOWER, -1, "shortest-queue")
     with pytest.raises(DispatchError):
         run_drift(ARRIVALS, SERVICES, (1, 2), CHANGE, "shortest-queue")
+    with pytest.raises(DispatchError):
+        run_drift(ARRIVALS, SERVICES, SLOWER, CHANGE, "peak-ewma")
+    with pytest.raises(DispatchError):
+        run_drift(ARRIVALS, SERVICES, SLOWER, CHANGE, "shortest-queue", alpha=HALF)
