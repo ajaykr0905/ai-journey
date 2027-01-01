@@ -24,7 +24,7 @@ from .dispatch_draws import SAMPLE_RULE
 from .dispatch_services import service_samples, service_times
 from .latency_tails_quantiles import NEAREST_RANK_RULE, nearest_rank
 from .matmul_model_traffic import decimal_text
-from .memory_access_report import seal_report
+from .memory_access_report import DIGEST_FIELD, seal_report
 from .shed_config import ShedConfig
 from .shed_phases import GOODPUT_RULE, PHASE_RULE, PHASES, phase_block, run_block
 from .shed_replicas import POLICY_RULES, SHED_RULE, run_shed
@@ -139,3 +139,41 @@ def build_report(config: ShedConfig, payload: bytes) -> dict[str, object]:
 
 def sealed_report(config: ShedConfig, payload: bytes) -> dict[str, object]:
     return seal_report(build_report(config, payload))
+
+
+def policy_label(item: dict[str, object]) -> str:
+    """The policy name, with its limit if it has one."""
+
+    if item["limit"] is None:
+        return str(item["policy"])
+    return f"{item['policy']}:{item['limit']}"
+
+
+def summary_lines(report: dict[str, object]) -> list[str]:
+    """For each load, one line of reject rates, goodputs and p99 sojourns.
+
+    The seal comes last.
+    """
+
+    lines = []
+    for row in report["rows"]:
+        items = row["policies"]
+        tail = items[0]["percentiles"][-1]["percentile"]
+        for field, text in (
+            ("reject_rate", "reject_rate"),
+            ("goodput_per_s", "goodput_per_s"),
+        ):
+            values = " ".join(f"{policy_label(item)}={item[field]}" for item in items)
+            lines.append(f"load={row['load']} {text} {values}")
+        values = " ".join(
+            f"{policy_label(item)}={item['percentiles'][-1]['sojourn_ns']}"
+            for item in items
+        )
+        lines.append(f"load={row['load']} p{tail}_sojourn_ns {values}")
+    lines.append(
+        f"shed={report[DIGEST_FIELD]} rows={len(report['rows'])} "
+        f"requests={report['config']['requests']} "
+        f"replicas={report['config']['replicas']} "
+        f"policies={len(report['rows'][0]['policies'])} new_measurement=false"
+    )
+    return lines

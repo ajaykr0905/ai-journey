@@ -117,3 +117,21 @@ def test_the_reject_rate_grows_with_the_load():
     for policy, limit in policy_specs(CONFIG)[1:]:
         rates = [Fraction(block(load, policy, limit)["reject_rate"]) for load in CONFIG.loads]
         assert rates == sorted(rates), (policy, limit)
+
+
+def test_the_summary_gives_three_lines_per_load_and_the_seal_last():
+    from ai_journey.shed_report import policy_label, summary_lines
+
+    lines = summary_lines(report())
+
+    assert len(lines) == 3 * len(CONFIG.loads) + 1
+    assert lines[0].startswith("load=0.7 reject_rate admit-all=0.0000 ")
+    assert lines[1].startswith("load=0.7 goodput_per_s admit-all=")
+    assert lines[2].startswith("load=0.7 p99_sojourn_ns admit-all=")
+    assert "bounded-queue:2=" in lines[0] and "wait-limit:5000000=" in lines[0]
+    assert f"admit-all={p99(block('1.3', 'admit-all'))}" in lines[-2]
+    assert lines[-1] == (
+        f"shed={PINNED_SHA256} rows=7 requests=2000 replicas=4 policies=7 "
+        "new_measurement=false"
+    )
+    assert policy_label({"policy": "global-limit", "limit": 8}) == "global-limit:8"
