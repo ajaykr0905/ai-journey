@@ -16,6 +16,7 @@ from ai_journey.drift_report import (
     REFERENCE,
     build_report,
     sealed_report,
+    summary_lines,
 )
 from ai_journey.drift_schedule import SCENARIO_RULE
 from ai_journey.learned_config import load_config as load_learned_config
@@ -145,3 +146,26 @@ def test_no_learned_policy_sends_a_request_to_a_replica_without_a_response():
         for block in row["learned"]:
             for item in block["policies"]:
                 assert None not in item["estimates_at_change_ns"]
+
+
+def test_the_summary_gives_four_lines_for_each_row_and_the_seal_last():
+    lines = summary_lines(report())
+
+    assert len(lines) == 4 * 9 + 1
+    assert lines[16] == (
+        "reference scenario=recovery load=0.8 after_mean_wait_ns "
+        "stale-weighted-round-robin=1264607.7 shortest-queue=316786.9 "
+        "stale-expected-delay=1193834.6 current-expected-delay=316661.2"
+    )
+    assert lines[17] == (
+        "learned scenario=recovery load=0.8 alpha=0.125 after_mean_wait_ns "
+        "learned-expected-delay=502794.0 learned-weighted-round-robin=423470.3 "
+        "peak-ewma=344398.1 probed-expected-delay=364432.6 "
+        "after_p99_sojourn_ns learned-expected-delay=3996706 "
+        "learned-weighted-round-robin=3874250 peak-ewma=3562126 "
+        "probed-expected-delay=3627124"
+    )
+    assert lines[-1] == (
+        f"drift={PINNED_SHA256} rows=9 requests=1000 alphas=3 policies=4 "
+        "reference=4 new_measurement=false"
+    )

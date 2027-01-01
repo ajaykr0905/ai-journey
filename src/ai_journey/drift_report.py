@@ -38,7 +38,7 @@ from .drift_schedule import SCENARIO_RULE, Scenario, change_time
 from .latency_tails_quantiles import NEAREST_RANK_RULE, nearest_rank
 from .learned_estimate import ESTIMATE_RULE
 from .matmul_model_traffic import decimal_text
-from .memory_access_report import seal_report
+from .memory_access_report import DIGEST_FIELD, seal_report
 from .speeds_fleet import FLEET_RULE
 from .speeds_model import probability_for_load
 from .speeds_report import _block
@@ -183,3 +183,46 @@ def build_report(config: DriftConfig, payload: bytes) -> dict[str, object]:
 
 def sealed_report(config: DriftConfig, payload: bytes) -> dict[str, object]:
     return seal_report(build_report(config, payload))
+
+
+def _after(item: dict[str, object]) -> dict[str, object]:
+    return item["phases"][PHASES.index("after")]
+
+
+def summary_lines(report: dict[str, object]) -> list[str]:
+    """For each row, one reference line and one learned line for each alpha.
+
+    Each line gives the numbers of the phase after the change. The seal comes
+    last.
+    """
+
+    lines = []
+    for row in report["rows"]:
+        head = f"scenario={row['scenario']} load={row['load']}"
+        waits = " ".join(
+            f"{item['policy']}={_after(item)['mean_wait_ns']}"
+            for item in row["reference"]
+        )
+        lines.append(f"reference {head} after_mean_wait_ns {waits}")
+        for block in row["learned"]:
+            waits = " ".join(
+                f"{item['policy']}={_after(item)['mean_wait_ns']}"
+                for item in block["policies"]
+            )
+            tails = " ".join(
+                f"{item['policy']}={_after(item)['percentiles'][-1]['sojourn_ns']}"
+                for item in block["policies"]
+            )
+            tail = _after(block["policies"][0])["percentiles"][-1]["percentile"]
+            lines.append(
+                f"learned {head} alpha={block['alpha']} after_mean_wait_ns {waits} "
+                f"after_p{tail}_sojourn_ns {tails}"
+            )
+    lines.append(
+        f"drift={report[DIGEST_FIELD]} rows={len(report['rows'])} "
+        f"requests={report['config']['requests']} "
+        f"alphas={len(report['config']['alphas'])} "
+        f"policies={len(LEARNED)} reference={len(REFERENCE)} "
+        "new_measurement=false"
+    )
+    return lines
