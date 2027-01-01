@@ -52,6 +52,26 @@ def test_stale_weighted_round_robin_keeps_the_weights_of_before():
     assert run.finishes == (6, 3, 11, 4, 15, 25, 18, 34)
 
 
+def test_current_expected_delay_uses_the_factors_at_the_arrival():
+    # Request 4 arrives at T and sees the scores 2 * 1 and 1 * 2, so the tie
+    # goes to replica 0. Request 6 sees 3 * 1 and 1 * 2 and goes to replica 1.
+    run = run_drift(ARRIVALS, SERVICES, SLOWER, CHANGE, "current-expected-delay")
+
+    assert run.assigned == (0, 1, 0, 1, 0, 0, 1, 0)
+    assert run.work == (6, 2, 5, 1, 4, 7, 6, 2)
+    assert run.waits == (0, 0, 4, 0, 1, 4, 0, 0)
+    assert run.finishes == (6, 3, 11, 4, 15, 22, 18, 32)
+
+
+def test_stale_expected_delay_on_equal_replicas_is_shortest_queue():
+    # Before the change, each factor is 1, so each score is c[r] + 1.
+    stale = run_drift(ARRIVALS, SERVICES, SLOWER, CHANGE, "stale-expected-delay")
+    queue = run_drift(ARRIVALS, SERVICES, SLOWER, CHANGE, "shortest-queue")
+
+    assert stale.assigned == queue.assigned
+    assert stale.waits == queue.waits
+
+
 def test_a_request_that_arrives_before_the_change_can_start_after_it():
     # Replica 0 becomes slow at T = 3. Request 2 arrives at 2, starts at 6
     # behind request 0, and takes 5 * 2 ns.
@@ -68,6 +88,8 @@ def test_a_change_after_the_last_start_gives_the_speeds_run():
     for policy, speeds in (
         ("shortest-queue", "shortest-queue"),
         ("stale-weighted-round-robin", "weighted-round-robin"),
+        ("stale-expected-delay", "shortest-expected-delay"),
+        ("current-expected-delay", "shortest-expected-delay"),
     ):
         run = run_drift(ARRIVALS, SERVICES, scenario, 10**6, policy)
         other = run_speeds(ARRIVALS, SERVICES, (1, 2), speeds)

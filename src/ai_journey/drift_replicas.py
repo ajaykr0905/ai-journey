@@ -14,7 +14,13 @@ The reference policies do not learn from the responses:
   run, as a balancer whose weights an operator set once,
 - ``shortest-queue`` counts the requests that each replica holds, in its
   queue or in service, and sends the request to the fewest. It does not
-  know the speeds, so the change does not change its rule.
+  know the speeds, so the change does not change its rule,
+- ``stale-expected-delay`` sends the request to the least ``(c[r] + 1) *
+  before[r]``, with the factors before the change for the whole run,
+- ``current-expected-delay`` sends the request to the least ``(c[r] + 1) *
+  f[r]``, with ``f`` the factors at the arrival: ``before`` if ``a[i] < T``
+  and ``after`` if not. It knows each change at once, so it is the best
+  case of a balancer that knows the speeds.
 
 Nothing here imports torch or numpy.
 """
@@ -48,6 +54,14 @@ REFERENCE_RULES = {
     "shortest-queue": (
         "request i goes to the lowest replica index with the fewest requests "
         "that have finish > a[i]"
+    ),
+    "stale-expected-delay": (
+        "request i goes to the lowest replica index with the least (c[r] + 1) * "
+        "before[r], with c[r] the requests at replica r that have finish > a[i]"
+    ),
+    "current-expected-delay": (
+        "request i goes to the lowest replica index with the least (c[r] + 1) * "
+        "f[r], with f = before if a[i] < T and f = after if a[i] >= T"
     ),
 }
 POLICIES = tuple(REFERENCE_RULES)
@@ -93,14 +107,22 @@ class DriftRun:
 class _Picker:
     """The replica choice of one reference policy, with the state it keeps."""
 
-    def __init__(self, policy: str, scenario: Scenario) -> None:
+    def __init__(self, policy: str, scenario: Scenario, change_ns: int) -> None:
         self.policy = policy
+        self.scenario = scenario
+        self.change_ns = change_ns
         self.weights = weights(scenario.before)
         self.current = [0] * scenario.replicas
 
-    def pick(self, counts: list[int]) -> int:
+    def pick(self, arrival: int, counts: list[int]) -> int:
         if self.policy == "shortest-queue":
             return counts.index(min(counts))
+        if self.policy.endswith("expected-delay"):
+            fleet = self.scenario.before
+            if self.policy == "current-expected-delay":
+                fleet = self.scenario.factors(arrival, self.change_ns)
+            scores = [(count + 1) * factor for count, factor in zip(counts, fleet)]
+            return scores.index(min(scores))
         for replica, weight in enumerate(self.weights):
             self.current[replica] += weight
         replica = self.current.index(max(self.current))
@@ -124,7 +146,7 @@ def run_drift(
         raise DispatchError("the change time must be an integer >= 0")
     if policy not in POLICIES:
         raise DispatchError(f"the policy must be one of {POLICIES}")
-    picker = _Picker(policy, scenario)
+    picker = _Picker(policy, scenario, change_ns)
     pending = [deque() for _ in range(scenario.replicas)]
     free = [0] * scenario.replicas
     assigned, work, starts, finishes, waits, in_replica = [], [], [], [], [], []
@@ -132,7 +154,7 @@ def run_drift(
         for queue in pending:
             while queue and queue[0] <= arrival:
                 queue.popleft()
-        replica = picker.pick([len(queue) for queue in pending])
+        replica = picker.pick(arrival, [len(queue) for queue in pending])
         start = max(arrival, free[replica])
         cost = service * scenario.factors(start, change_ns)[replica]
         finish = start + cost
