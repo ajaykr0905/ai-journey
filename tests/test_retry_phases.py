@@ -3,7 +3,16 @@
 import pytest
 
 from ai_journey.dispatch_draws import DispatchError
-from ai_journey.retry_phases import BLOCK_RULE, block, by_request, run_block
+from ai_journey.retry_phases import (
+    BLOCK_RULE,
+    PHASE_RULE,
+    block,
+    by_request,
+    phase_blocks,
+    phase_requests,
+    run_block,
+)
+from ai_journey.retry_pulse import Pulse, pulse_requests
 from ai_journey.retry_replicas import run_retry
 
 TIMES = (0, 0)
@@ -43,3 +52,18 @@ def test_a_block_with_no_success_has_no_latency():
     assert found["latency_ns"] == [{"percentile": "50", "latency_ns": None}]
     with pytest.raises(DispatchError):
         block(by_request(run), (0, 0), [], ("50",))
+
+
+def test_the_phases_split_the_requests_by_their_arrival():
+    requests = pulse_requests((0, 10, 20, 30), Pulse(1, 2, 3))
+    run = run_retry(requests.times, (8,) * 6, 1, 12, 1, "immediate")
+    blocks = phase_blocks(run, requests, ("50",))
+
+    assert phase_requests(requests, "pulse") == (1, 2, 3)
+    assert [item["phase"] for item in blocks] == ["before", "pulse", "after"]
+    assert [item["requests"] for item in blocks] == [1, 3, 2]
+    assert sum(item["attempts"] for item in blocks) == len(run.attempts)
+    assert blocks[0]["amplification"] == "1.000"
+    assert "all its attempts count in that phase" in PHASE_RULE
+    with pytest.raises(DispatchError):
+        phase_requests(requests, "during")

@@ -14,6 +14,11 @@ For the requests of a set, a block gives:
   succeeds, from its first send to the finish of its attempt that
   succeeds, or ``null`` if no request succeeds.
 
+The phases split the requests by their arrival: before the pulse, in the
+pulse and after the pulse. A request keeps its phase for all its attempts,
+so the retries of a pulse request that go out after the pulse count in
+the pulse phase.
+
 Nothing here imports torch or numpy.
 """
 
@@ -25,6 +30,7 @@ from fractions import Fraction
 from .dispatch_draws import DispatchError
 from .latency_tails_quantiles import nearest_rank
 from .matmul_model_traffic import decimal_text
+from .retry_pulse import PHASES, Requests
 from .retry_replicas import Attempt, RetryRun
 
 BLOCK_RULE = (
@@ -33,6 +39,12 @@ BLOCK_RULE = (
     "tau; wasted_ns = the work of the attempts that timed out; wasted_share "
     "= wasted_ns / busy_ns; latency = finish of the attempt that succeeds - "
     "the time of the request"
+)
+
+
+PHASE_RULE = (
+    "a request is in the phase of its arrival: before, pulse or after; all "
+    "its attempts count in that phase"
 )
 
 
@@ -99,3 +111,30 @@ def run_block(
     """The numbers of every request of the run."""
 
     return block(by_request(run), times, range(run.requests), percentiles)
+
+
+def phase_requests(requests: Requests, name: str) -> tuple[int, ...]:
+    """The requests of the phase ``name``."""
+
+    if name not in PHASES:
+        raise DispatchError(f"the phase must be one of {PHASES}")
+    return tuple(
+        index for index in range(len(requests.times)) if requests.phase(index) == name
+    )
+
+
+def phase_blocks(
+    run: RetryRun, requests: Requests, percentiles: tuple[str, ...]
+) -> list[dict[str, object]]:
+    """A block for each phase, in the order before, pulse and after."""
+
+    grouped = by_request(run)
+    return [
+        {
+            "phase": name,
+            **block(
+                grouped, requests.times, phase_requests(requests, name), percentiles
+            ),
+        }
+        for name in PHASES
+    ]
