@@ -1,10 +1,11 @@
-"""The speed drift section of README.md.
+"""The speed drift section of README.md and its PROGRESS milestone.
 
 Each README command of the lab must be a guide command. Each README
 sentence with a number must state the value of its guide sentence. The
 guide tests hold the guide to the sealed report.
 """
 
+import re
 import tomllib
 from pathlib import Path
 
@@ -105,3 +106,43 @@ def test_the_section_names_the_exit_codes_the_ci_job_and_the_work_of_ajay():
     ):
         assert words in text, words
     assert "](docs/speed-drift-lab.md)" in section()
+
+
+def test_the_progress_milestone_keeps_the_real_load_test_pending():
+    progress = (ROOT / "PROGRESS.md").read_text(encoding="utf-8")
+    (updated,) = re.findall(r"^Last updated: (\d{4}-\d{2}-\d{2})$", progress, re.M)
+    heading = "\n## Engineering milestone: speed drift, 1 January 2027\n"
+    milestone = flat(progress.split(heading, 1)[1].split("\n## ", 1)[0])
+    found = guide()
+
+    assert updated >= "2027-01-01"
+    assert progress.count(heading) == 1
+    assert progress.index(
+        "\n## Engineering milestone: learned replica speeds, 23 December 2026\n"
+    ) < progress.index(heading)
+    for words in (
+        "at the arrival of request 500 of 1000.",
+        "It makes no new measurement.",
+        "After a replica becomes slow, stale weighted round-robin waits at least "
+        "13 times as long as current expected delay.",
+        "Before the change, a smaller alpha gives a shorter mean wait for "
+        "learned expected delay in each row. After the change, that is not true "
+        "in 2 of the 9 rows.",
+        "At the load 0.5, learned expected delay sends no request to a replica "
+        "after it recovers, so its estimate stays slow.",
+        "A probe of each 50th request gives a shorter mean wait after the change "
+        "in 8 of the 9 rows at each alpha.",
+        "The change is a model with one step at one instant.",
+        "A real load test in which the speed of a replica changes during the run "
+        "is pending.",
+        "](docs/speed-drift-lab.md)",
+    ):
+        assert words in milestone, words
+    for words in (
+        "After the change, stale weighted round-robin waits 13.17 to 275.38",
+        "After the change, learned expected delay has its shortest mean wait at "
+        "the alpha 0.5 in 2 rows.",
+        SAME[2],
+        SAME[3],
+    ):
+        assert words in found, words

@@ -1,6 +1,6 @@
 # Progress and Evidence
 
-Last updated: 2026-12-23
+Last updated: 2027-01-01
 
 This file separates repository-verifiable work from activities that require the
 learner's own completion evidence.
@@ -200,3 +200,21 @@ report, an independent verifier, an installed command and a CI gate are
 present. The balancer is a model that sees each response at once. A real
 load test with a balancer that learns the replica speeds is pending. See
 [the learned speeds guide](docs/learned-speeds-lab.md).
+
+## Engineering milestone: speed drift, 1 January 2027
+
+The speed drift lab changes the slowdown factors of a fleet of four
+replicas one time, at the arrival of request 500 of 1000. A replica
+becomes slow, the slow replica recovers, or the slow replica moves. It
+makes no new measurement. After a replica becomes slow, stale weighted
+round-robin waits at least 13 times as long as current expected delay.
+Before the change, a smaller alpha gives a shorter mean wait for learned
+expected delay in each row. After the change, that is not true in 2 of
+the 9 rows. At the load 0.5, learned expected delay sends no request to
+a replica after it recovers, so its estimate stays slow. A probe of each
+50th request gives a shorter mean wait after the change in 8 of the 9
+rows at each alpha. A sealed report, an independent verifier, an
+installed command and a CI gate are present. The change is a model with
+one step at one instant. A real load test in which the speed of a
+replica changes during the run is pending. See [the speed drift
+guide](docs/speed-drift-lab.md).
