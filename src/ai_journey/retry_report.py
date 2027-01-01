@@ -23,7 +23,7 @@ from .dispatch_draws import SAMPLE_RULE, sample_index
 from .dispatch_services import service_samples
 from .latency_tails_quantiles import NEAREST_RANK_RULE, nearest_rank
 from .matmul_model_traffic import decimal_text
-from .memory_access_report import seal_report
+from .memory_access_report import DIGEST_FIELD, seal_report
 from .retry_config import RetryConfig
 from .retry_phases import BLOCK_RULE, PHASE_RULE, by_request, phase_blocks, run_block
 from .retry_policies import POLICIES, POLICY_RULES
@@ -150,3 +150,36 @@ def build_report(config: RetryConfig, payload: bytes) -> dict[str, object]:
 
 def sealed_report(config: RetryConfig, payload: bytes) -> dict[str, object]:
     return seal_report(build_report(config, payload))
+
+
+def _recovery_text(value: int | None) -> str:
+    return "none" if value is None else str(value)
+
+
+def summary_lines(report: dict[str, object]) -> list[str]:
+    """One line for each load and policy, then the seal last.
+
+    Each line gives the amplification, the success rate and the wasted
+    share of the whole run, the same numbers after the pulse, and the
+    recovery time, or ``none`` if the fleet does not recover in the run.
+    """
+
+    lines = []
+    for row in report["rows"]:
+        for item in row["policies"]:
+            after = item["phases"][-1]
+            lines.append(
+                f"load={row['load']} policy={item['policy']} "
+                f"amplification={item['amplification']} "
+                f"success_rate={item['success_rate']} "
+                f"wasted_share={item['wasted_share']} "
+                f"after_amplification={after['amplification']} "
+                f"after_success_rate={after['success_rate']} "
+                f"recovery_ns={_recovery_text(item['recovery_ns'])}"
+            )
+    lines.append(
+        f"retry={report[DIGEST_FIELD]} rows={len(report['rows'])} "
+        f"requests={report['config']['requests']} policies={len(POLICIES)} "
+        "new_measurement=false"
+    )
+    return lines

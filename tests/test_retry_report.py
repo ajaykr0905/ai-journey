@@ -13,6 +13,7 @@ from ai_journey.retry_report import (
     KIND,
     build_report,
     sealed_report,
+    summary_lines,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -106,3 +107,19 @@ def test_the_budget_recovers_at_each_load():
         assert budget["retries"] * 10 <= budget["requests"]
         assert Fraction(phase(budget, "after")["success_rate"]) > 0
         assert budget["recovery_ns"] >= found["no-retry"]["recovery_ns"]
+
+
+def test_the_summary_prints_one_line_for_each_load_and_policy():
+    lines = summary_lines(report())
+
+    assert len(lines) == 3 * 4 + 1
+    assert lines[5] == (
+        "load=0.5 policy=immediate amplification=3.025 success_rate=0.3250 "
+        "wasted_share=0.8920 after_amplification=4.000 after_success_rate=0.0000 "
+        "recovery_ns=none"
+    )
+    assert lines[7].startswith("load=0.5 policy=budget ")
+    assert lines[7].endswith(f"recovery_ns={policies('0.5')['budget']['recovery_ns']}")
+    assert lines[-1] == (
+        f"retry={PINNED_SHA256} rows=3 requests=3000 policies=4 new_measurement=false"
+    )
