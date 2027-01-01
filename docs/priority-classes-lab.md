@@ -146,3 +146,80 @@ wait is 5962120 ns at the share 20. It is 9659667 ns at the share 50 and
 22647660 ns at the share 80.
 This is the starvation of the batch class: a batch head waits while new
 interactive requests arrive and start before it.
+
+## Weighted fair sharing
+
+Each value is the mean wait in ns of the requests of one class.
+
+| Load | Share | Class | Weighted 2 | Weighted 4 | Weighted 8 |
+|---|---|---|---|---|---|
+| 0.5 | 20 | interactive | 47536.0 | 44470.3 | 41158.4 |
+| 0.5 | 20 | batch | 50861.5 | 51250.0 | 52222.5 |
+| 0.5 | 50 | interactive | 42089.6 | 39753.7 | 36917.7 |
+| 0.5 | 50 | batch | 56743.7 | 58944.4 | 62090.2 |
+| 0.5 | 80 | interactive | 50705.3 | 49905.0 | 47645.0 |
+| 0.5 | 80 | batch | 43287.5 | 47090.4 | 57284.1 |
+| 0.8 | 20 | interactive | 209129.6 | 171617.2 | 165469.5 |
+| 0.8 | 20 | batch | 536409.9 | 542989.9 | 546854.1 |
+| 0.8 | 50 | interactive | 273813.3 | 221769.0 | 191969.9 |
+| 0.8 | 50 | batch | 686921.4 | 737142.7 | 768453.9 |
+| 0.8 | 80 | interactive | 484581.8 | 413492.6 | 335674.6 |
+| 0.8 | 80 | batch | 435582.5 | 747348.1 | 1079930.6 |
+| 0.95 | 20 | interactive | 325296.0 | 267739.7 | 232850.0 |
+| 0.95 | 20 | batch | 1700030.5 | 1715298.2 | 1723348.9 |
+| 0.95 | 50 | interactive | 718279.4 | 474419.7 | 390502.7 |
+| 0.95 | 50 | batch | 2209355.3 | 2475315.0 | 2563598.7 |
+| 0.95 | 80 | interactive | 1566241.6 | 1261269.3 | 811258.2 |
+| 0.95 | 80 | batch | 915949.6 | 2239310.3 | 4198597.3 |
+
+Each value is the p99 wait in ns of the requests of one class.
+
+| Load | Share | Class | Weighted 2 | Weighted 4 | Weighted 8 |
+|---|---|---|---|---|---|
+| 0.5 | 20 | interactive | 925000 | 864709 | 824709 |
+| 0.5 | 20 | batch | 998083 | 998083 | 1026167 |
+| 0.5 | 50 | interactive | 781250 | 765958 | 760208 |
+| 0.5 | 50 | batch | 1115291 | 1255000 | 1096167 |
+| 0.5 | 80 | interactive | 853584 | 839459 | 788334 |
+| 0.5 | 80 | batch | 874083 | 964083 | 1217542 |
+| 0.8 | 20 | interactive | 983957 | 905333 | 815958 |
+| 0.8 | 20 | batch | 3733498 | 3809875 | 3714500 |
+| 0.8 | 50 | interactive | 1532545 | 1182333 | 1020832 |
+| 0.8 | 50 | batch | 4999248 | 4918583 | 5166208 |
+| 0.8 | 80 | interactive | 3425832 | 2878540 | 2229375 |
+| 0.8 | 80 | batch | 2253293 | 4121999 | 10417001 |
+| 0.95 | 20 | interactive | 1128000 | 1071501 | 1028744 |
+| 0.95 | 20 | batch | 5959250 | 5983834 | 5965375 |
+| 0.95 | 50 | interactive | 3191706 | 1994165 | 1638583 |
+| 0.95 | 50 | batch | 8591412 | 9221955 | 9559208 |
+| 0.95 | 80 | interactive | 6154157 | 4880251 | 3383334 |
+| 0.95 | 80 | batch | 4366080 | 10850961 | 18780754 |
+
+Each value is the longest wait in ns of a batch request.
+
+| Load | Share | FIFO | Strict | Weighted 2 | Weighted 4 | Weighted 8 |
+|---|---|---|---|---|---|---|
+| 0.5 | 20 | 1468168 | 1468374 | 1626125 | 1626125 | 1468374 |
+| 0.5 | 50 | 1468168 | 1935583 | 1676000 | 1897083 | 1897083 |
+| 0.5 | 80 | 1384166 | 2146667 | 1578168 | 1940791 | 1895252 |
+| 0.8 | 20 | 3447708 | 4291915 | 4201956 | 4058956 | 4176916 |
+| 0.8 | 50 | 3447708 | 6158249 | 5860748 | 6091875 | 5966457 |
+| 0.8 | 80 | 3294874 | 12989293 | 2488584 | 5073957 | 12102163 |
+| 0.95 | 20 | 5786208 | 6764416 | 6930665 | 6863288 | 6931500 |
+| 0.95 | 50 | 5786208 | 10788913 | 9762331 | 10474168 | 10597667 |
+| 0.95 | 80 | 5786208 | 23577125 | 4739504 | 11526368 | 21650372 |
+
+In each of the 9 rows, the interactive mean wait goes up as the weight
+goes down. Strict priority has the shortest interactive mean wait, then
+the weights 8, 4 and 2. The weight sets the interactive part of the
+starts when both classes wait to `w / (w + 1)`. With the weight 2, this
+part is 2/3, below the interactive share 80. Thus at the loads 0.8 and
+0.95 with the share 80, the weight 2 gives the interactive class a longer
+mean wait than FIFO.
+
+The weight bounds the starvation of the batch class. At the load 0.95 and
+the share 80, the batch p99 wait is 22647660 ns with strict priority. It
+is 18780754 ns with the weight 8, 10850961 ns with the weight 4 and
+4366080 ns with the weight 2. The longest batch wait goes from 23577125 ns
+with strict priority to 4739504 ns with the weight 2. Strict priority has
+no such bound: a batch head waits while an interactive request waits.

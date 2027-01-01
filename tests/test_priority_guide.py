@@ -165,3 +165,56 @@ def test_the_strict_facts_match_the_report():
         "the share 80.",
     ):
         assert sentence in text, sentence
+
+
+WEIGHTED = ("weighted-2", "weighted-4", "weighted-8")
+WEIGHTED_HEADER = "| Load | Share | Class | Weighted 2 | Weighted 4 | Weighted 8 |"
+LONGEST_HEADER = (
+    "| Load | Share | FIFO | Strict | Weighted 2 | Weighted 4 | Weighted 8 |"
+)
+POLICIES = ("fifo", "strict", *WEIGHTED)
+
+
+def test_the_weighted_tables_match_the_report():
+    means, tails = tables(WEIGHTED_HEADER)
+    (longest,) = tables(LONGEST_HEADER)
+
+    assert means == expected(WEIGHTED, lambda item: item["mean_wait_ns"])
+    assert tails == expected(WEIGHTED, lambda item: str(p99(item)))
+    assert longest == [
+        [found["load"], str(found["share"])]
+        + [str(block(found, policy, "batch")["max_wait_ns"]) for policy in POLICIES]
+        for found in rows()
+    ]
+
+
+def test_the_weighted_facts_match_the_report():
+    text = flat(guide())
+    for found in rows():
+        order = [
+            mean(block(found, policy, "interactive"))
+            for policy in ("strict", "weighted-8", "weighted-4", "weighted-2")
+        ]
+        assert order == sorted(order) and len(set(order)) == 4
+        slower = mean(block(found, "weighted-2", "interactive")) > mean(
+            block(found, "fifo", "interactive")
+        )
+        assert slower == (found["share"] == 80 and found["load"] != "0.5")
+    high = row("0.95", 80)
+    tails = [
+        p99(block(high, policy, "batch")) for policy in ("strict", *WEIGHTED[::-1])
+    ]
+    assert tails == sorted(tails, reverse=True)
+    longest = [block(high, policy, "batch")["max_wait_ns"] for policy in POLICIES]
+    for sentence in (
+        "In each of the 9 rows, the interactive mean wait goes up as the weight "
+        "goes down.",
+        "Thus at the loads 0.8 and 0.95 with the share 80, the weight 2 gives the "
+        "interactive class a longer mean wait than FIFO.",
+        f"the batch p99 wait is {tails[0]} ns with strict priority. It is "
+        f"{tails[1]} ns with the weight 8, {tails[2]} ns with the weight 4 and "
+        f"{tails[3]} ns with the weight 2.",
+        f"The longest batch wait goes from {longest[1]} ns with strict priority to "
+        f"{longest[2]} ns with the weight 2.",
+    ):
+        assert sentence in text, sentence
