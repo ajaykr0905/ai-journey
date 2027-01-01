@@ -32,7 +32,11 @@ has the responses with ``finish[j] <= a[i]``:
 - ``learned-weighted-round-robin`` is the smooth weighted round-robin of
   nginx with the weight ``max(1, round(10**6 * min(e) / e[r]))``, so each
   replica keeps a weight of at least 1 and gets some requests,
-- ``peak-ewma`` keeps the peak EWMA of the response times instead.
+- ``peak-ewma`` keeps the peak EWMA of the response times instead,
+- ``probed-expected-delay`` is learned expected delay, but each ``P``-th
+  request is a probe. A probe goes to the replica whose last response is
+  the oldest, so a replica that the policy does not pick still sends fresh
+  responses.
 
 A replica that gets no request sends no response, so its estimate does not
 move. The run also keeps the estimates with the responses up to ``T``, to
@@ -106,6 +110,12 @@ LEARNED_RULES = {
         "request i goes to the lowest replica index with the least (c[r] + 1) * "
         "e[r], with e[r] the peak EWMA of the response times of replica r"
     ),
+    "probed-expected-delay": (
+        "request i with i mod P = P - 1 is a probe: it goes to the lowest replica "
+        "index with the least last[r], the finish of the last response of "
+        "replica r that the balancer has, or -1 if it has none; each other "
+        "request follows learned-expected-delay"
+    ),
 }
 POLICIES = tuple(REFERENCE_RULES) + tuple(LEARNED_RULES)
 
@@ -156,25 +166,33 @@ class _Picker:
         scenario: Scenario,
         change_ns: int,
         alpha: Fraction | None,
+        probe_every: int | None,
     ) -> None:
         self.policy = policy
         self.scenario = scenario
         self.change_ns = change_ns
         self.weights = weights(scenario.before)
         self.current = [0] * scenario.replicas
+        self.probe_every = probe_every
+        self.last = [-1] * scenario.replicas
         self.peak = policy == "peak-ewma"
         self.learned = None
         if policy in LEARNED_RULES:
             self.learned = Estimates(scenario.replicas, alpha, peak=self.peak)
 
-    def respond(self, replica: int, work: int, sojourn: int) -> None:
+    def respond(self, replica: int, finish: int, work: int, sojourn: int) -> None:
+        self.last[replica] = finish
         if self.learned is not None:
             self.learned.update(replica, sojourn if self.peak else work)
 
     def estimates(self) -> tuple[int | None, ...] | None:
         return None if self.learned is None else self.learned.known()
 
-    def pick(self, arrival: int, counts: list[int]) -> int:
+    def pick(self, request: int, arrival: int, counts: list[int]) -> int:
+        if self.probe_every is not None and request % self.probe_every == (
+            self.probe_every - 1
+        ):
+            return self.last.index(min(self.last))
         if self.policy == "shortest-queue":
             return counts.index(min(counts))
         if self.policy.endswith("weighted-round-robin"):
@@ -203,10 +221,13 @@ def run_drift(
     policy: str,
     *,
     alpha: Fraction | None = None,
+    probe_every: int | None = None,
 ) -> DriftRun:
     """Send each arrival to the replica that the policy picks.
 
-    A learned policy needs ``alpha``, and a reference policy takes none.
+    A learned policy needs ``alpha``, and a reference policy takes none. The
+    probed policy needs the probe period ``probe_every >= 2``, and no other
+    policy takes one.
     """
 
     arrivals, services = checked_requests(arrivals, services)
@@ -218,14 +239,19 @@ def run_drift(
         raise DispatchError(f"the policy must be one of {POLICIES}")
     if (alpha is None) != (policy in REFERENCE_RULES):
         raise DispatchError("a learned policy needs alpha, and no other policy")
-    picker = _Picker(policy, scenario, change_ns, alpha)
+    if policy == "probed-expected-delay":
+        if type(probe_every) is not int or probe_every < 2:
+            raise DispatchError("the probe period must be an integer >= 2")
+    elif probe_every is not None:
+        raise DispatchError("only the probed policy takes a probe period")
+    picker = _Picker(policy, scenario, change_ns, alpha, probe_every)
     responses: list[tuple[int, int, int, int, int]] = []
     at_change: list[tuple[int | None, ...] | None] = []
 
     def drain(until: int) -> None:
         while responses and responses[0][0] <= until:
-            _, _, replica, cost, sojourn = heapq.heappop(responses)
-            picker.respond(replica, cost, sojourn)
+            finish, _, replica, cost, sojourn = heapq.heappop(responses)
+            picker.respond(replica, finish, cost, sojourn)
 
     def feed(until: int) -> None:
         # The balancer sees the responses with finish <= until, in the order
@@ -244,7 +270,7 @@ def run_drift(
         for queue in pending:
             while queue and queue[0] <= arrival:
                 queue.popleft()
-        replica = picker.pick(arrival, [len(queue) for queue in pending])
+        replica = picker.pick(request, arrival, [len(queue) for queue in pending])
         start = max(arrival, free[replica])
         cost = service * scenario.factors(start, change_ns)[replica]
         finish = start + cost

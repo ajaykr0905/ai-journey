@@ -143,6 +143,45 @@ def test_learned_weighted_round_robin_by_hand():
     assert run.estimates == (4, 7)
 
 
+def test_probed_expected_delay_by_hand():
+    # With P = 4, requests 3 and 7 are probes. Request 3 goes to replica 0,
+    # which has sent no response yet. Request 7 goes to replica 0 too: its
+    # last response has the finish 15, and that of replica 1 has 18.
+    run = run_drift(
+        ARRIVALS,
+        SERVICES,
+        SLOWER,
+        CHANGE,
+        "probed-expected-delay",
+        alpha=HALF,
+        probe_every=4,
+    )
+
+    assert run.assigned == (0, 1, 0, 0, 1, 1, 0, 0)
+    assert run.waits == (0, 0, 4, 8, 0, 7, 0, 0)
+    assert run.estimates_at_change == (6, 2)
+    assert run.estimates == (3, 9)
+
+
+def test_a_probe_period_longer_than_the_run_gives_learned_expected_delay():
+    probed = run_drift(
+        ARRIVALS,
+        SERVICES,
+        SLOWER,
+        CHANGE,
+        "probed-expected-delay",
+        alpha=HALF,
+        probe_every=9,
+    )
+    learned = run_drift(
+        ARRIVALS, SERVICES, SLOWER, CHANGE, "learned-expected-delay", alpha=HALF
+    )
+
+    assert probed.assigned == learned.assigned
+    assert probed.estimates == learned.estimates
+    assert "i mod P = P - 1" in LEARNED_RULES["probed-expected-delay"]
+
+
 def test_the_estimates_at_the_change_hold_the_responses_up_to_the_change():
     # No arrival comes at or after T = 20, so the run records the estimates
     # of the responses with finish <= 20 after the last arrival.
@@ -159,6 +198,8 @@ def test_the_estimates_at_the_change_hold_the_responses_up_to_the_change():
 def test_a_late_change_gives_the_run_of_the_learned_speeds_lab():
     scenario = checked_scenario("late", [1, 2], [2, 1])
     for policy in LEARNED_RULES:
+        if policy == "probed-expected-delay":
+            continue
         run = run_drift(ARRIVALS, SERVICES, scenario, 10**6, policy, alpha=HALF)
         other = run_learned(ARRIVALS, SERVICES, (1, 2), policy, HALF)
         assert run.assigned == other.run.assigned
@@ -179,3 +220,18 @@ def test_bad_input_is_refused():
         run_drift(ARRIVALS, SERVICES, SLOWER, CHANGE, "peak-ewma")
     with pytest.raises(DispatchError):
         run_drift(ARRIVALS, SERVICES, SLOWER, CHANGE, "shortest-queue", alpha=HALF)
+    for period in (None, 1, 0, True):
+        with pytest.raises(DispatchError):
+            run_drift(
+                ARRIVALS,
+                SERVICES,
+                SLOWER,
+                CHANGE,
+                "probed-expected-delay",
+                alpha=HALF,
+                probe_every=period,
+            )
+    with pytest.raises(DispatchError):
+        run_drift(
+            ARRIVALS, SERVICES, SLOWER, CHANGE, "peak-ewma", alpha=HALF, probe_every=4
+        )
