@@ -40,8 +40,9 @@ PYTHONPATH=src python -m ai_journey.priority_cli verify \
   --report /tmp/priority.json
 ```
 
-The parser uses the program name `ai-journey-priority`. From a source
-checkout, the commands run the module.
+The parser uses the program name `ai-journey-priority`. An install of the
+package adds a console script of that name, and it runs the same commands.
+From a source checkout, the commands run the module.
 
 - `report` builds the sealed report. For each row, it prints one line
   for each class. Each line gives the mean wait and the p99 wait of each
@@ -283,3 +284,10 @@ a priority field. It needs a load generator that sends the two classes at
 the declared shares and loads. It needs a record of the queue wait of
 each request from the server log. It also needs the real service times of each
 class, and several runs for each setting to measure the run-to-run noise.
+
+## The seal
+
+The report of `config/priority.json` has the seal
+`f1291b7b21319ebedeeb9417967ed43c49f7c0098b02ab71a852ca59225ee9c4`. The
+seal is the SHA-256 of the canonical JSON of the report without its
+`report_sha256` field. It finds drift and changes. It is not a signature.
