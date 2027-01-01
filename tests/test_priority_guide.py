@@ -218,3 +218,52 @@ def test_the_weighted_facts_match_the_report():
         f"{longest[2]} ns with the weight 2.",
     ):
         assert sentence in text, sentence
+
+
+CONSERVATION_HEADER = (
+    "| Load | Share | FIFO | Strict | Weighted 2 | Weighted 4 | Weighted 8 | "
+    "Spread | Holds |"
+)
+
+
+def test_the_conservation_table_matches_the_report():
+    (found,) = tables(CONSERVATION_HEADER)
+
+    assert found == [
+        [item["load"], str(item["share"])]
+        + [value["value"] for value in item["conservation"]["weighted_mean_wait_ns"]]
+        + [
+            item["conservation"]["relative_spread"],
+            "yes" if item["conservation"]["holds"] else "no",
+        ]
+        for item in rows()
+    ]
+
+
+def test_the_conservation_facts_match_the_report():
+    text = flat(guide())
+    spreads = [Fraction(item["conservation"]["relative_spread"]) for item in rows()]
+    high = row("0.95", 80)
+    ratio = mean(block(high, "strict", "batch")) / mean(block(high, "fifo", "batch"))
+
+    assert all(item["conservation"]["holds"] for item in rows())
+    assert all(item["conservation"]["tolerance"] == "0.0500" for item in rows())
+    assert CONFIG.tolerance == "0.05"
+    for sentence in (
+        "The law holds in each of the 9 rows.",
+        f"The spread goes from {decimal_text(min(spreads), 4)} to "
+        f"{decimal_text(max(spreads), 4)}.",
+        f"strict priority gives the batch class {decimal_text(ratio, 2)} times the "
+        "FIFO mean wait.",
+        "The spread is the noise of one seeded run of 2000 requests",
+        "the spread is at most the tolerance 0.05 of the config.",
+    ):
+        assert sentence in text, sentence
+
+
+def test_the_guide_states_what_the_lab_is_a_model_of_and_what_a_real_test_needs():
+    text = flat(guide())
+
+    assert "It is not a test of a server." in text
+    assert "A real test needs a server that accepts a class with each request" in text
+    assert "several runs for each setting to measure the run-to-run noise." in text

@@ -223,3 +223,63 @@ is 18780754 ns with the weight 8, 10850961 ns with the weight 4 and
 4366080 ns with the weight 2. The longest batch wait goes from 23577125 ns
 with strict priority to 4739504 ns with the weight 2. Strict priority has
 no such bound: a batch head waits while an interactive request waits.
+
+## The conservation law
+
+Kleinrock's conservation law applies to a queue that does not preempt a
+request and is not idle while a request waits. When the service time does
+not depend on the class, the sum of `rho_c * W_c` over the classes is the
+same for each order of service. Here `rho_c` is the load of class `c`
+and `W_c` is its mean wait. A priority policy can only move wait from one
+class to the other class.
+
+The report uses the total service time `work_c` of each class for
+`rho_c`. Thus the load-weighted mean wait of a run is `sum_c work_c *
+W_c / sum_c work_c`. The spread of a row is the largest gap between two
+policies, divided by the FIFO value. The law holds in a row when the
+spread is at most the tolerance 0.05 of the config.
+
+Each value is the load-weighted mean wait in ns of one policy.
+
+| Load | Share | FIFO | Strict | Weighted 2 | Weighted 4 | Weighted 8 | Spread | Holds |
+|---|---|---|---|---|---|---|---|---|
+| 0.5 | 20 | 49341.8 | 49844.5 | 50268.5 | 50041.0 | 50249.4 | 0.0188 | yes |
+| 0.5 | 50 | 49359.0 | 49219.4 | 49323.9 | 49227.6 | 49344.7 | 0.0028 | yes |
+| 0.5 | 80 | 49387.7 | 49376.5 | 49299.6 | 49371.6 | 49471.7 | 0.0035 | yes |
+| 0.8 | 20 | 475935.3 | 478674.9 | 478043.7 | 476760.3 | 478839.0 | 0.0061 | yes |
+| 0.8 | 50 | 476059.8 | 476821.5 | 477753.3 | 476194.7 | 476564.1 | 0.0036 | yes |
+| 0.8 | 80 | 475851.5 | 487043.3 | 475296.2 | 476760.1 | 476715.1 | 0.0247 | yes |
+| 0.95 | 20 | 1443425.0 | 1460243.3 | 1454864.3 | 1457144.7 | 1457537.6 | 0.0117 | yes |
+| 0.95 | 50 | 1443301.3 | 1463899.0 | 1454382.2 | 1462206.2 | 1463299.9 | 0.0143 | yes |
+| 0.95 | 80 | 1443150.6 | 1459633.2 | 1443007.8 | 1446613.3 | 1453177.2 | 0.0115 | yes |
+
+The law holds in each of the 9 rows. The spread goes from 0.0028 to
+0.0247. The class waits move much more. At the load 0.95 and the share
+80, strict priority gives the batch class 3.61 times the FIFO mean wait.
+The spread is the noise of one seeded run of 2000 requests, because the
+law is a statement about long-run means. Each policy sends the same
+requests with the same service times, but a new order of service gives
+each replica a new sequence of requests.
+
+## What the lab is a model of
+
+The lab is a model of one non-preemptive central queue with two classes in
+front of four identical replicas. It is not a test of a server. The model
+has these limits:
+
+- Each replica serves one request at a time, and no request stops before
+  its end. A real inference server runs a batch of requests on one
+  replica, and a real scheduler can preempt a request.
+- The class of a request does not change its service time. In a real
+  fleet, a batch request often has a longer prompt or a longer output.
+  Then the conservation law does not apply in this form.
+- The queue knows the class of each request at its arrival, and it has no
+  delay and no failure.
+- The service times are 24 recorded values of the CPU side of one Apple
+  host. No GPU ran for this lab.
+
+A real test needs a server that accepts a class with each request, such as
+a priority field. It needs a load generator that sends the two classes at
+the declared shares and loads. It needs a record of the queue wait of
+each request from the server log. It also needs the real service times of each
+class, and several runs for each setting to measure the run-to-run noise.
