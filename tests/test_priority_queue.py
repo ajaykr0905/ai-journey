@@ -8,7 +8,7 @@ from ai_journey.arrivals_draws import arrival_times
 from ai_journey.dispatch_central import run_central
 from ai_journey.dispatch_draws import DispatchError
 from ai_journey.priority_classes import BATCH, INTERACTIVE, request_classes
-from ai_journey.priority_queue import FIFO, run_priority
+from ai_journey.priority_queue import FIFO, STRICT, run_priority
 
 SEED = 1221
 INT, B = INTERACTIVE, BATCH
@@ -65,3 +65,34 @@ def test_bad_inputs_are_refused():
         run_priority([0, 1], [5, 5], [INT, "bulk"], 1, FIFO)
     with pytest.raises(DispatchError, match="policy"):
         run_priority([0, 1], [5, 5], [INT, B], 1, "lifo")
+
+
+def test_strict_serves_a_waiting_interactive_request_before_an_earlier_batch():
+    run = run_priority([0, 1, 2, 3], [10, 10, 10, 10], [B, B, INT, INT], 1, STRICT)
+
+    assert run.starts == (0, 30, 10, 20)
+    assert run.waits == (0, 29, 8, 17)
+
+
+def test_strict_does_not_preempt_a_batch_request_in_service():
+    run = run_priority([0, 1], [100, 10], [B, INT], 1, STRICT)
+
+    assert run.starts == (0, 100)
+
+
+def test_strict_gives_the_interactive_class_a_lower_mean_wait_than_fifo():
+    arrivals, services = traffic(800, Fraction(1, 2))
+    classes = request_classes(SEED, 800, 50)
+    fifo = run_priority(arrivals, services, classes, 2, FIFO)
+    strict = run_priority(arrivals, services, classes, 2, STRICT)
+
+    def mean(run, name):
+        return Fraction(
+            sum(run.waits[i] for i in run.of_class(name)), len(run.of_class(name))
+        )
+
+    assert mean(strict, INT) < mean(fifo, INT)
+    assert mean(strict, B) > mean(fifo, B)
+    assert max(strict.waits[i] for i in strict.of_class(B)) > max(
+        fifo.waits[i] for i in fifo.of_class(B)
+    )

@@ -9,6 +9,9 @@ replica is idle while a request waits: each policy is work conserving.
 
 - ``fifo`` takes the head that arrived first, over both classes, so it is
   the FCFS queue of the replica dispatch lab.
+- ``strict`` takes the interactive head when an interactive request waits.
+  A batch request starts only when no interactive request waits, so at a
+  high interactive load a batch request can wait for a long time.
 
 The service time of a request does not depend on its class or on the
 policy. Nothing here imports torch or numpy.
@@ -26,7 +29,8 @@ from .dispatch_replicas import checked_replicas, checked_requests
 from .priority_classes import BATCH, CLASSES, INTERACTIVE
 
 FIFO = "fifo"
-POLICIES = (FIFO,)
+STRICT = "strict"
+POLICIES = (FIFO, STRICT)
 QUEUE_RULE = (
     "one FIFO line for each class in front of c identical replicas; when a "
     "replica frees at t, every request with a[i] <= t joins the line of its "
@@ -36,6 +40,10 @@ QUEUE_RULE = (
 )
 POLICY_RULES = {
     FIFO: "take the head that arrived first, over both classes",
+    STRICT: (
+        "take the interactive head when an interactive request waits, else "
+        "the batch head; no preemption"
+    ),
 }
 
 
@@ -72,6 +80,8 @@ def _pick(policy: str, lines: dict[str, deque[int]]) -> str:
         return INTERACTIVE
     if not interactive:
         return BATCH
+    if policy == STRICT:
+        return INTERACTIVE
     return INTERACTIVE if interactive[0] < batch[0] else BATCH
 
 
