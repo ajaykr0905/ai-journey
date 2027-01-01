@@ -1,0 +1,67 @@
+"""Tests of the central queue with two classes of the priority classes lab."""
+
+from fractions import Fraction
+
+import pytest
+
+from ai_journey.arrivals_draws import arrival_times
+from ai_journey.dispatch_central import run_central
+from ai_journey.dispatch_draws import DispatchError
+from ai_journey.priority_classes import BATCH, INTERACTIVE, request_classes
+from ai_journey.priority_queue import FIFO, run_priority
+
+SEED = 1221
+INT, B = INTERACTIVE, BATCH
+
+
+def traffic(count=600, p=Fraction(1, 3)):
+    arrivals = arrival_times(SEED, count, 1000, p)
+    services = tuple(2000 + (index * 7919) % 9000 for index in range(count))
+    return arrivals, services
+
+
+def test_fifo_is_the_central_fcfs_queue_of_the_dispatch_lab():
+    arrivals, services = traffic()
+    classes = request_classes(SEED, len(arrivals), 50)
+
+    run = run_priority(arrivals, services, classes, 4, FIFO)
+    central = run_central(arrivals, services, 4)
+
+    assert run.starts == central.starts
+    assert run.waits == central.waits
+    assert run.sojourns == central.sojourns
+    assert sum(run.waits) > 0
+
+
+def test_a_free_replica_takes_a_request_at_its_arrival():
+    run = run_priority([0, 1, 2], [10, 10, 10], [B, INT, B], 4, FIFO)
+
+    assert run.waits == (0, 0, 0)
+    assert run.sojourns == (10, 10, 10)
+
+
+def test_no_replica_is_idle_while_a_request_waits():
+    arrivals, services = traffic(300, Fraction(1, 2))
+    run = run_priority(arrivals, services, request_classes(SEED, 300, 20), 2, FIFO)
+
+    finishes = sorted(start + service for start, service in zip(run.starts, services))
+    for start, arrival in zip(run.starts, arrivals):
+        if start > arrival:
+            assert start in finishes
+
+
+def test_the_indices_of_a_class_keep_the_arrival_order():
+    run = run_priority([0, 1, 2, 3], [5, 5, 5, 5], [INT, B, INT, B], 1, FIFO)
+
+    assert run.of_class(INT) == (0, 2)
+    assert run.of_class(B) == (1, 3)
+    assert run.starts == (0, 5, 10, 15)
+
+
+def test_bad_inputs_are_refused():
+    with pytest.raises(DispatchError, match="class"):
+        run_priority([0, 1], [5, 5], [INT], 1, FIFO)
+    with pytest.raises(DispatchError, match="class"):
+        run_priority([0, 1], [5, 5], [INT, "bulk"], 1, FIFO)
+    with pytest.raises(DispatchError, match="policy"):
+        run_priority([0, 1], [5, 5], [INT, B], 1, "lifo")
