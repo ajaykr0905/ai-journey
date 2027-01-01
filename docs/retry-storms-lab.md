@@ -40,8 +40,9 @@ PYTHONPATH=src python -m ai_journey.retry_cli verify \
   --report /tmp/retry.json
 ```
 
-The parser uses the program name `ai-journey-retry`. From a source
-checkout, the commands run the module.
+The parser uses the program name `ai-journey-retry`. An install of the
+package adds a console script of that name, and it runs the same commands.
+From a source checkout, the commands run the module.
 
 - `report` builds the sealed report. It prints one line for each load and
   policy. The line gives the amplification, the success rate and the
@@ -58,6 +59,9 @@ checkout, the commands run the module.
 The exit code is 0 for a pass and 1 for a report that fails its check. It
 is 2 for bad input or a file that the command cannot read, and 130 for an
 interrupt.
+
+The pinned config `config/retry.json` gives the report seal
+`f88727f1f479f74dac24adb9cf78e1a21f5e9ac9aac8a5def55d198fcbdfb901`.
 
 ## Rules
 
