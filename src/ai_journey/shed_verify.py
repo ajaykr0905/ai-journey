@@ -8,6 +8,12 @@ replica and in the fleet with a bisection of the sorted finish times, and
 it keeps the backlog of each replica as the finish of its last admitted
 request. It computes each block, rebuilds the whole report and compares
 its canonical JSON bytes and the seal.
+
+Before the bytes, it checks the invariants of each row with
+``check_invariants``: each request is admitted or rejected, the phases
+add up to the run, admit-all rejects nothing, a bounded queue keeps each
+sojourn at most ``B * max(S)``, and the wait limit keeps each sojourn at
+most ``D - mean(S) + max(S)``.
 """
 
 from __future__ import annotations
@@ -159,6 +165,42 @@ def _row(
     }
 
 
+def check_invariants(
+    rows: list[dict[str, object]], requests: int, slo_ns: int, longest: int,
+    average: Fraction,
+) -> None:
+    """Check the counts and the sojourn bounds of each policy block."""
+
+    for row in rows:
+        for item in row["policies"]:
+            name, limit = item["policy"], item["limit"]
+            label = f"{name} {limit} at load {row['load']}"
+            _require(
+                item["admitted"] + item["rejected"] == requests == item["requests"],
+                f"{label}: each request must be admitted or rejected",
+            )
+            _require(
+                sum(phase["admitted"] for phase in item["phases"]) == item["admitted"],
+                f"{label}: the phases must add up to the run",
+            )
+            _require(
+                item["within_slo"] <= item["admitted"],
+                f"{label}: more requests within the SLO than admitted",
+            )
+            if name == "admit-all":
+                _require(item["rejected"] == 0, f"{label}: admit-all rejected")
+            if name == "bounded-queue":
+                _require(
+                    item["max_sojourn_ns"] <= limit * longest,
+                    f"{label}: a sojourn passes B * max(S)",
+                )
+            if name == "wait-limit":
+                _require(
+                    item["max_sojourn_ns"] <= slo_ns - average + longest,
+                    f"{label}: a sojourn passes D - mean(S) + max(S)",
+                )
+
+
 def verify_report(
     report: object, source_payload: bytes, *, config: ShedConfig | None = None
 ) -> dict[str, object]:
@@ -218,6 +260,13 @@ def verify_report(
         },
         "rows": [_row(declared, load, samples, services) for load in declared.loads],
     }
+    check_invariants(
+        expected["rows"],
+        declared.requests,
+        declared.slo_ns,
+        max(samples),
+        Fraction(sum(samples), len(samples)),
+    )
     seal = sha256(_canonical(expected)).hexdigest()
     _require(report.get(DIGEST_FIELD) == seal, "the report seal does not match")
     expected[DIGEST_FIELD] = seal

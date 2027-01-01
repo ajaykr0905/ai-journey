@@ -105,3 +105,41 @@ def test_other_inputs_are_rejected():
     other["config"]["slo_ns"] += 1
     with pytest.raises(ShedVerificationError, match="given config"):
         verify_report(other, SOURCE, config=CONFIG)
+
+
+def rows_with(change):
+    rows = copy.deepcopy(REPORT["rows"])
+    change(rows)
+    return rows
+
+
+def check(rows):
+    from fractions import Fraction
+
+    shed_verify.check_invariants(
+        rows,
+        CONFIG.requests,
+        CONFIG.slo_ns,
+        REPORT["service"]["sample_max_ns"],
+        Fraction(REPORT["service"]["sample_mean_ns"]),
+    )
+
+
+def test_the_built_rows_keep_each_invariant():
+    check(REPORT["rows"])
+
+
+@pytest.mark.parametrize(
+    "change, words",
+    [
+        (lambda r: r[0]["policies"][1].update(rejected=0), "admitted or rejected"),
+        (lambda r: r[1]["policies"][2]["phases"][0].update(admitted=0), "add up"),
+        (lambda r: r[2]["policies"][3].update(within_slo=5000), "within the SLO"),
+        (lambda r: r[3]["policies"][0].update(rejected=1, admitted=1999), "admit-all"),
+        (lambda r: r[6]["policies"][1].update(max_sojourn_ns=4_000_000), "B \\* max"),
+        (lambda r: r[6]["policies"][6].update(max_sojourn_ns=6_000_000), "D - mean"),
+    ],
+)
+def test_a_broken_invariant_is_rejected(change, words):
+    with pytest.raises(ShedVerificationError, match=words):
+        check(rows_with(change))
