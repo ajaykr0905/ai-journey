@@ -10,7 +10,10 @@ up and is not draining:
   replicas, so it is the utilization at the check.
 
 A signal above the ``up`` threshold asks for one more replica, and a signal
-below the ``down`` threshold asks for one replica less. Each number is an
+below the ``down`` threshold asks for one replica less. The limits keep the
+provisioned count in ``[min, max]``, and the cooldown keeps a new scale
+event at least ``cooldown_ns`` after the one before it, so that a noisy
+signal does not add and remove replicas at each check. Each number is an
 exact fraction. Nothing here imports torch or numpy.
 """
 
@@ -29,6 +32,11 @@ SIGNAL_RULE = (
     "provisioned and the busy signal is (replicas in service) / provisioned; "
     "a signal above up asks for one replica more and a signal below down "
     "asks for one replica less"
+)
+LIMITS_RULE = (
+    "a check runs at each time k * interval_ns for k >= 1; a move goes only "
+    "when min <= provisioned + move <= max and the check is at least "
+    "cooldown_ns after the last scale event, if there is one"
 )
 
 
@@ -80,3 +88,46 @@ def wanted(autoscaler: Autoscaler, value: Fraction) -> int:
     if value < autoscaler.down:
         return -1
     return 0
+
+
+@dataclass(frozen=True)
+class Limits:
+    """The check interval, the cooldown and the bounds of the fleet."""
+
+    interval_ns: int
+    cooldown_ns: int
+    min_replicas: int
+    max_replicas: int
+
+
+def checked_limits(
+    interval_ns: object, cooldown_ns: object, low: object, high: object
+) -> Limits:
+    """The limits, after a check of each field."""
+
+    for value in (interval_ns, cooldown_ns, low, high):
+        if type(value) is not int:
+            raise DispatchError("each limit must be an integer")
+    if interval_ns < 1 or cooldown_ns < 0:
+        raise DispatchError("the interval must be >= 1 and the cooldown >= 0")
+    if not 1 <= low <= high <= 64:
+        raise DispatchError("the bounds must satisfy 1 <= min <= max <= 64")
+    return Limits(interval_ns, cooldown_ns, low, high)
+
+
+def decide(
+    autoscaler: Autoscaler,
+    limits: Limits,
+    value: Fraction,
+    provisioned: int,
+    now: int,
+    last_event: int | None,
+) -> int:
+    """The move of one check after the bounds and the cooldown: 1, -1 or 0."""
+
+    move = wanted(autoscaler, value)
+    if not limits.min_replicas <= provisioned + move <= limits.max_replicas:
+        return 0
+    if last_event is not None and now - last_event < limits.cooldown_ns:
+        return 0
+    return move

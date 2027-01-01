@@ -8,13 +8,18 @@ from ai_journey.dispatch_draws import DispatchError
 from ai_journey.scale_policy import (
     SIGNAL_RULE,
     SIGNALS,
+    LIMITS_RULE,
     Autoscaler,
+    Limits,
     checked_autoscaler,
+    checked_limits,
+    decide,
     signal_value,
     wanted,
 )
 
 QUEUE = checked_autoscaler("queue-2", "queue", Fraction(2), Fraction(1, 2))
+LIMITS = checked_limits(10, 30, 1, 4)
 BUSY = checked_autoscaler("busy-80", "busy", Fraction(4, 5), Fraction(2, 5))
 
 
@@ -62,3 +67,39 @@ def test_a_check_needs_a_provisioned_replica():
 def test_a_bad_autoscaler_is_refused(fields):
     with pytest.raises(DispatchError):
         checked_autoscaler(*fields)
+
+
+def test_the_limits_rule_names_the_bounds_and_the_cooldown():
+    assert "min <= provisioned + move <= max" in LIMITS_RULE
+    assert "cooldown_ns after the last scale event" in LIMITS_RULE
+    assert LIMITS == Limits(10, 30, 1, 4)
+
+
+def test_a_move_stays_inside_the_bounds():
+    assert decide(QUEUE, LIMITS, Fraction(3), 3, 100, None) == 1
+    assert decide(QUEUE, LIMITS, Fraction(3), 4, 100, None) == 0
+    assert decide(QUEUE, LIMITS, Fraction(0), 2, 100, None) == -1
+    assert decide(QUEUE, LIMITS, Fraction(0), 1, 100, None) == 0
+
+
+def test_the_cooldown_holds_a_move_after_a_scale_event():
+    assert decide(QUEUE, LIMITS, Fraction(3), 2, 100, 80) == 0
+    assert decide(QUEUE, LIMITS, Fraction(3), 2, 110, 80) == 1
+    assert decide(QUEUE, LIMITS, Fraction(0), 2, 109, 80) == 0
+    assert decide(QUEUE, LIMITS, Fraction(1), 2, 100, 0) == 0
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        (0, 0, 1, 2),
+        (10, -1, 1, 2),
+        (10, 0, 0, 2),
+        (10, 0, 3, 2),
+        (10, 0, 1, 65),
+        (10.0, 0, 1, 2),
+    ],
+)
+def test_bad_limits_are_refused(fields):
+    with pytest.raises(DispatchError):
+        checked_limits(*fields)
