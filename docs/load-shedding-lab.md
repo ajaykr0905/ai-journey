@@ -42,7 +42,11 @@ PYTHONPATH=src python -m ai_journey.shed_cli verify \
   --report /tmp/shed.json
 ```
 
-The parser uses the program name `ai-journey-shed`.
+The parser uses the program name `ai-journey-shed`. An install of the
+package adds a console script of that name, and it runs the same commands.
+From a source checkout, the commands run the module. The pinned config
+gives the seal
+`e7b356dc4dc23c84f8881daad7e0e7ea430ae84ff72d5392933cd036dc4517bf`.
 
 - `report` builds the sealed report. For each load, it prints three
   lines: the reject rates, the goodputs and the p99 sojourn times. Each
