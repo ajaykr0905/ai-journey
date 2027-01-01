@@ -45,3 +45,28 @@ def test_bad_inputs_are_refused():
         run_shed([0], [1], 1, "admit-all", limit=2)
     with pytest.raises(DispatchError):
         run_shed([0], [1], 0, "admit-all")
+
+
+def test_a_bounded_queue_rejects_a_request_at_a_full_replica():
+    run = run_shed([0, 1, 2, 3, 30], [10] * 5, 1, "bounded-queue", limit=2)
+
+    assert run.held == (0, 1, 2, 2, 0)
+    assert run.admitted == (True, True, False, False, True)
+    assert run.finishes == (10, 20, None, None, 40)
+    assert run.rejected == 2
+    assert run.sojourns == (10, 19, 10)
+
+
+def test_a_bounded_queue_keeps_each_sojourn_below_the_bound():
+    services = [7, 3, 9, 1, 5] * 20
+    run = run_shed(list(range(100)), services, 2, "bounded-queue", limit=3)
+
+    assert run.rejected > 0
+    assert max(run.sojourns) <= 3 * max(services)
+    assert max(held for held, kept in zip(run.held, run.admitted) if kept) < 3
+
+
+@pytest.mark.parametrize("limit", [None, 0, 1.5, True])
+def test_a_bounded_queue_needs_an_integer_bound(limit):
+    with pytest.raises(DispatchError, match="limit"):
+        run_shed([0], [1], 1, "bounded-queue", limit=limit)

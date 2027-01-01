@@ -37,7 +37,9 @@ SHED_RULE = (
 )
 POLICY_RULES = {
     "admit-all": "each request is admitted",
+    "bounded-queue": "request i is rejected when held[i] >= B, the bound",
 }
+LIMITED = ("bounded-queue",)
 POLICIES = tuple(POLICY_RULES)
 
 
@@ -84,7 +86,9 @@ class ShedRun:
         return self.admitted.count(False)
 
 
-def _admit(policy: str, held: int) -> bool:
+def _admit(policy: str, limit: int | None, held: int) -> bool:
+    if policy == "bounded-queue":
+        return held < limit
     return True
 
 
@@ -102,7 +106,10 @@ def run_shed(
     replicas = checked_replicas(replicas)
     if policy not in POLICIES:
         raise DispatchError(f"the policy must be one of {POLICIES}")
-    if limit is not None:
+    if policy in LIMITED:
+        if type(limit) is not int or limit < 1:
+            raise DispatchError(f"{policy} needs an integer limit >= 1")
+    elif limit is not None:
         raise DispatchError("admit-all takes no limit")
     pending = [deque() for _ in range(replicas)]
     free = [0] * replicas
@@ -114,7 +121,7 @@ def run_shed(
             queue.popleft()
         assigned.append(replica)
         held.append(len(queue))
-        if not _admit(policy, len(queue)):
+        if not _admit(policy, limit, len(queue)):
             admitted.append(False)
             starts.append(None)
             finishes.append(None)
