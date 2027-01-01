@@ -150,3 +150,50 @@ Each value is for the 3240 requests of a row.
 - No policy has a higher success rate than no retry in any row. In this
   model, a retry does the same work again on a full fleet. So it does not
   help a request that timed out.
+
+## The phases
+
+Each value is for the requests of one phase: the 300 requests of the
+pulse, or the 1940 requests that arrive after the pulse. The retries of a
+pulse request count in the pulse phase, also if they go out after the
+pulse.
+
+| Load | Policy | Phase | Attempts | Amplification | Success rate | Wasted share |
+|---|---|---|---|---|---|---|
+| 0.22 | no-retry | pulse | 300 | 1.000 | 0.2033 | 0.7910 |
+| 0.22 | no-retry | after | 1940 | 1.000 | 0.9902 | 0.0106 |
+| 0.22 | immediate | pulse | 1020 | 3.400 | 0.2000 | 0.9394 |
+| 0.22 | immediate | after | 5367 | 2.766 | 0.4201 | 0.8467 |
+| 0.22 | backoff | pulse | 1017 | 3.390 | 0.2033 | 0.9391 |
+| 0.22 | backoff | after | 5270 | 2.716 | 0.4397 | 0.8363 |
+| 0.22 | budget | pulse | 431 | 1.437 | 0.2000 | 0.8570 |
+| 0.22 | budget | after | 1946 | 1.003 | 0.9691 | 0.0352 |
+| 0.5 | no-retry | pulse | 300 | 1.000 | 0.1767 | 0.8168 |
+| 0.5 | no-retry | after | 1940 | 1.000 | 0.9325 | 0.0685 |
+| 0.5 | immediate | pulse | 1041 | 3.470 | 0.1767 | 0.9469 |
+| 0.5 | immediate | after | 7760 | 4.000 | 0.0000 | 1.0000 |
+| 0.5 | backoff | pulse | 1041 | 3.470 | 0.1767 | 0.9469 |
+| 0.5 | backoff | after | 7760 | 4.000 | 0.0000 | 1.0000 |
+| 0.5 | budget | pulse | 431 | 1.437 | 0.1767 | 0.8706 |
+| 0.5 | budget | after | 1969 | 1.015 | 0.8613 | 0.1476 |
+| 0.7 | no-retry | pulse | 300 | 1.000 | 0.1300 | 0.8677 |
+| 0.7 | no-retry | after | 1940 | 1.000 | 0.7784 | 0.2188 |
+| 0.7 | immediate | pulse | 1083 | 3.610 | 0.1300 | 0.9633 |
+| 0.7 | immediate | after | 7760 | 4.000 | 0.0000 | 1.0000 |
+| 0.7 | backoff | pulse | 1083 | 3.610 | 0.1300 | 0.9633 |
+| 0.7 | backoff | after | 7760 | 4.000 | 0.0000 | 1.0000 |
+| 0.7 | budget | pulse | 432 | 1.440 | 0.1300 | 0.9072 |
+| 0.7 | budget | after | 2035 | 1.049 | 0.5119 | 0.5106 |
+
+- Before the pulse, no policy sends a retry at any load, and each request
+  succeeds.
+- In the pulse, no policy has a higher success rate than no retry. Each
+  success in the pulse is a first try: no retry of a pulse request
+  succeeds, at any load and with any policy.
+- After the pulse, the base load is 0.5 or 0.7 again, below 1. But with
+  immediate retry or backoff, each of the 1940 requests sends 4 attempts,
+  no request succeeds, and the wasted share is 1.0000. This is the
+  metastable state: the retries alone keep the fleet overloaded.
+- After the pulse, the budget has the amplification 1.003, 1.015 and
+  1.049, and the success rate 0.9691, 0.8613 and 0.5119. No retry has the
+  success rate 0.9902, 0.9325 and 0.7784.

@@ -157,3 +157,71 @@ def test_the_whole_run_facts_match_the_report():
         "No policy has a higher success rate than no retry in any row.",
     ):
         assert sentence in text, sentence
+
+
+PHASE_HEADER = (
+    "| Load | Policy | Phase | Attempts | Amplification | Success rate | "
+    "Wasted share |"
+)
+
+
+def part(item, name):
+    (found,) = [block for block in item["phases"] if block["phase"] == name]
+    return found
+
+
+def test_the_phase_table_matches_the_report():
+    (found,) = tables(PHASE_HEADER)
+
+    assert found == [
+        [
+            row["load"],
+            item["policy"],
+            block["phase"],
+            str(block["attempts"]),
+            block["amplification"],
+            block["success_rate"],
+            block["wasted_share"],
+        ]
+        for row in report()["rows"]
+        for item in row["policies"]
+        for block in item["phases"][1:]
+    ]
+
+
+def test_the_phase_facts_match_the_report():
+    text = flat(guide())
+    for load in CONFIG.loads:
+        found = policies(load)
+        assert part(found["no-retry"], "pulse")["requests"] == 300
+        assert part(found["no-retry"], "after")["requests"] == 1940
+        for item in found.values():
+            before, pulse = part(item, "before"), part(item, "pulse")
+            assert before["retries"] == 0 and before["success_rate"] == "1.0000"
+            assert pulse["successes"] == pulse["first_try_successes"]
+            assert Fraction(pulse["success_rate"]) <= Fraction(
+                part(found["no-retry"], "pulse")["success_rate"]
+            )
+    for load in ("0.5", "0.7"):
+        for name in ("immediate", "backoff"):
+            after = part(policies(load)[name], "after")
+            assert after["attempts"] == 4 * 1940 and after["successes"] == 0
+            assert after["wasted_share"] == "1.0000"
+    budget = [part(policies(load)["budget"], "after") for load in CONFIG.loads]
+    none = [part(policies(load)["no-retry"], "after") for load in CONFIG.loads]
+    assert [item["amplification"] for item in budget] == ["1.003", "1.015", "1.049"]
+    assert [item["success_rate"] for item in budget] == ["0.9691", "0.8613", "0.5119"]
+    assert [item["success_rate"] for item in none] == ["0.9902", "0.9325", "0.7784"]
+    for sentence in (
+        "Before the pulse, no policy sends a retry at any load, and each request "
+        "succeeds.",
+        "Each success in the pulse is a first try: no retry of a pulse request "
+        "succeeds, at any load and with any policy.",
+        "But with immediate retry or backoff, each of the 1940 requests sends 4 "
+        "attempts, no request succeeds, and the wasted share is 1.0000. This is "
+        "the metastable state: the retries alone keep the fleet overloaded.",
+        "After the pulse, the budget has the amplification 1.003, 1.015 and "
+        "1.049, and the success rate 0.9691, 0.8613 and 0.5119. No retry has the "
+        "success rate 0.9902, 0.9325 and 0.7784.",
+    ):
+        assert sentence in text, sentence
