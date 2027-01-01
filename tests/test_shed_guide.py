@@ -104,3 +104,58 @@ def test_the_collapse_claims_hold_in_the_report():
     for load in ("1.1", "1.2", "1.3"):
         ratio = p99(found[load]["phases"][1]) / p99(found[load]["phases"][0])
         assert 1.75 < ratio < 2.0
+
+
+LIMIT_HEADER = (
+    "| Load | Policy | Limit | Reject rate | Goodput per s | Mean sojourn ms | "
+    "p99 sojourn ms | Max sojourn ms |"
+)
+
+
+def limit_rows(policies):
+    return [
+        [
+            row["load"],
+            item["policy"],
+            str(item["limit"]),
+            item["reject_rate"],
+            item["goodput_per_s"],
+            ms(item["mean_sojourn_ns"]),
+            ms(p99(item)),
+            ms(item["max_sojourn_ns"]),
+        ]
+        for row in report()["rows"]
+        for item in row["policies"]
+        if item["policy"] in policies
+    ]
+
+
+def test_the_bounded_queue_table_matches_the_report():
+    assert tables(LIMIT_HEADER)[0] == limit_rows(("bounded-queue",))
+
+
+def test_the_bounded_queue_claims_hold_in_the_report():
+    text = flat(guide())
+    longest = report()["service"]["sample_max_ns"]
+    found = {(row["load"], item["limit"]): item for row in report()["rows"]
+             for item in row["policies"] if item["policy"] == "bounded-queue"}
+    admit = dict(blocks("admit-all"))
+
+    assert f"`max(S) = {ms(longest)} ms`" in text
+    assert all(p99(found[(load, 4)]) < 5_400_000 for load in CONFIG.loads)
+    share = Fraction(found[("1.3", 4)]["goodput_per_s"]) / Fraction(
+        admit["1.3"]["goodput_per_s"]
+    )
+    assert "about 23 times the goodput of admit-all" in text and round(share) == 23
+    assert "22% of the requests at 1.3" in text
+    assert found[("1.3", 4)]["reject_rate"] == "0.2200"
+    least = 1 - Fraction(10, 13)
+    assert all(Fraction(found[("1.3", b)]["reject_rate"]) > least - Fraction(3, 100)
+               for b in CONFIG.queue_bounds)
+    assert "rejects 4% of the requests at 0.7" in text
+    assert round(float(found[("0.7", 2)]["reject_rate"]) * 100) == 4
+    assert "wait up to 11 ms" in text
+    assert round(found[("1.1", 8)]["max_sojourn_ns"] / 1e6) == 11
+    assert Fraction(found[("1.3", 8)]["goodput_per_s"]) < Fraction(
+        found[("1.3", 4)]["goodput_per_s"]
+    )

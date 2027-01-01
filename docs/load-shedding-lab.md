@@ -84,3 +84,46 @@ p99, so a longer run gives a larger tail, with no limit. At 1.3, the
 p99 sojourn time is more than 20 times the SLO, and the goodput is about
 5% of the goodput at 0.9. The fleet does the work of each request, but
 almost each answer comes too late to count.
+
+## A bounded queue at each replica
+
+The bounded queue with the bound `B` rejects a request when its replica
+holds `B` requests, in its queue or in service. An admitted request waits
+for at most `B - 1` requests and the one in service. Thus its sojourn
+time is at most `B * max(S)` at each load, with `max(S) = 1.75 ms`.
+
+| Load | Policy | Limit | Reject rate | Goodput per s | Mean sojourn ms | p99 sojourn ms | Max sojourn ms |
+|---|---|---|---|---|---|---|---|
+| 0.7 | bounded-queue | 2 | 0.0415 | 2675.7 | 1.19 | 2.68 | 3.27 |
+| 0.7 | bounded-queue | 4 | 0.0015 | 2786.0 | 1.33 | 3.68 | 5.73 |
+| 0.7 | bounded-queue | 8 | 0.0000 | 2786.0 | 1.35 | 3.82 | 5.73 |
+| 0.8 | bounded-queue | 2 | 0.0755 | 2988.3 | 1.24 | 2.67 | 3.17 |
+| 0.8 | bounded-queue | 4 | 0.0085 | 3201.6 | 1.57 | 3.98 | 5.38 |
+| 0.8 | bounded-queue | 8 | 0.0000 | 3153.1 | 1.70 | 5.73 | 6.63 |
+| 0.9 | bounded-queue | 2 | 0.1075 | 3203.9 | 1.29 | 2.71 | 3.37 |
+| 0.9 | bounded-queue | 4 | 0.0240 | 3483.0 | 1.84 | 4.68 | 5.69 |
+| 0.9 | bounded-queue | 8 | 0.0020 | 3334.4 | 2.29 | 7.49 | 8.61 |
+| 1.0 | bounded-queue | 2 | 0.1550 | 3368.7 | 1.35 | 2.79 | 3.38 |
+| 1.0 | bounded-queue | 4 | 0.0550 | 3728.3 | 2.23 | 4.86 | 5.99 |
+| 1.0 | bounded-queue | 8 | 0.0215 | 2805.7 | 3.69 | 9.34 | 10.34 |
+| 1.1 | bounded-queue | 2 | 0.1965 | 3507.5 | 1.38 | 2.84 | 3.31 |
+| 1.1 | bounded-queue | 4 | 0.1070 | 3830.6 | 2.55 | 5.28 | 6.06 |
+| 1.1 | bounded-queue | 8 | 0.0740 | 1765.2 | 5.22 | 9.80 | 11.43 |
+| 1.2 | bounded-queue | 2 | 0.2390 | 3623.0 | 1.43 | 2.86 | 3.25 |
+| 1.2 | bounded-queue | 4 | 0.1645 | 3883.1 | 2.81 | 5.34 | 6.02 |
+| 1.2 | bounded-queue | 8 | 0.1415 | 802.4 | 6.34 | 9.60 | 10.28 |
+| 1.3 | bounded-queue | 2 | 0.2830 | 3699.8 | 1.48 | 2.90 | 3.31 |
+| 1.3 | bounded-queue | 4 | 0.2200 | 3902.8 | 3.04 | 5.35 | 5.96 |
+| 1.3 | bounded-queue | 8 | 0.2050 | 577.7 | 6.74 | 9.97 | 11.27 |
+
+The bound keeps the tail of the admitted requests finite at each load.
+With the bound 4, the p99 sojourn time stays below 5.4 ms at each load.
+At 1.3, its goodput is about 23 times the goodput of admit-all. The price
+is the reject rate: 22% of the requests at 1.3. To keep each replica
+below full load, a load of 1.3 needs a reject rate of at least 1 - 1 /
+1.3. That is about 23%, and each bound rejects near that share or more.
+
+The size of the bound is a trade. The bound 2 rejects 4% of the requests
+at 0.7, where the fleet has spare capacity. The bound 8 admits requests
+that wait up to 11 ms. Above a load of 1, most of them miss the SLO. Its
+goodput at 1.3 is thus lower than the goodput of the bound 4.
