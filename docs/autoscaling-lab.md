@@ -126,3 +126,44 @@ Each time is in ns.
   step 2 wait behind the requests of step 1.
 - The fleet for the peak costs 1.99 times the replica-seconds of the fleet
   for the mean. Its p99 stays near the p99 of the service times.
+
+## The autoscalers
+
+The three autoscalers have these signals and thresholds:
+
+- `queue-1` adds a replica when the queue signal is above 1 and removes
+  one when it is below 0.25.
+- `queue-3` adds a replica when the queue signal is above 3 and removes
+  one when it is below 0.5.
+- `busy-90` adds a replica when the busy signal is above 0.9 and removes
+  one when it is below 0.5.
+
+Each time is in ns, and each warm-up is in ms.
+
+| Autoscaler | Warm-up | Mean sojourn | p99 sojourn | p99 after the step up | Replica-seconds | Scale ups | Scale downs | Most replicas |
+|---|---|---|---|---|---|---|---|---|
+| queue-1 | 0 | 1253843.6 | 5195208 | 5718042 | 9.141 | 14 | 14 | 10 |
+| queue-1 | 10 | 1522545.5 | 7920165 | 8590415 | 9.131 | 15 | 15 | 10 |
+| queue-1 | 50 | 3242475.4 | 22000589 | 22844042 | 9.261 | 15 | 15 | 10 |
+| queue-1 | 150 | 11809063.2 | 52059086 | 47596617 | 9.861 | 14 | 14 | 10 |
+| queue-3 | 0 | 4579138.2 | 29086128 | 29897288 | 6.401 | 17 | 18 | 9 |
+| queue-3 | 10 | 5970895.8 | 35756461 | 36590253 | 6.882 | 19 | 20 | 10 |
+| queue-3 | 50 | 12920045.4 | 61894958 | 62932746 | 7.339 | 19 | 19 | 10 |
+| queue-3 | 150 | 3365869.0 | 17657336 | 3979914 | 8.973 | 19 | 20 | 10 |
+| busy-90 | 0 | 1095616.8 | 2649418 | 2854000 | 8.531 | 26 | 26 | 10 |
+| busy-90 | 10 | 1173093.0 | 3947625 | 3979914 | 8.531 | 26 | 26 | 10 |
+| busy-90 | 50 | 34116836.8 | 88958126 | 84997995 | 7.530 | 21 | 20 | 10 |
+| busy-90 | 150 | 94394043.1 | 179604157 | 105607078 | 6.920 | 12 | 12 | 8 |
+
+- Each of the 12 autoscaled runs costs less than the fleet for the peak:
+  from 53.3 to 82.2 percent of its replica-seconds.
+- With no warm-up, `busy-90` has a p99 of 1.31 times the p99 of the fleet
+  for the peak, for 71.1 percent of its replica-seconds.
+- With no warm-up, `queue-3` costs 6.401 replica-seconds, near the 6.019
+  of the fleet for the mean. Its p99 is 8.37 times lower than the p99 of
+  the fleet for the mean.
+- The high threshold of `queue-3` waits for a long queue before it adds a
+  replica. With no warm-up, its p99 is 5.60 times the p99 of `queue-1`.
+- Each autoscaled run adds and removes replicas many times: from 12 to
+  26 scale ups. The random gaps of the arrivals move the signal above
+  and below the thresholds in the low steps too.
