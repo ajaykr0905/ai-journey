@@ -3457,3 +3457,56 @@ jobs:
             ${{ runner.temp }}/learned-evidence/
             ${{ runner.temp }}/learned-dist/
           if-no-files-found: warn
+  drift-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install speed drift lab contract tools and NumPy, without torch
+        run: |
+          python -m pip install "numpy>=1.24,<2"
+          python -m pip install -e . --no-deps
+          python -m pip install ruff==0.6.9 pytest==9.0.2 build==1.2.2.post1
+      - name: Check the scenarios, the policies, the phases, the report and the verifier with NumPy only and no skip
+        run: |
+          ruff check src/ai_journey/drift_*.py tests/test_drift_*.py
+          ruff format --check src/ai_journey/drift_*.py tests/test_drift_*.py
+          python -m compileall -q src/ai_journey/drift_*.py tests/test_drift_*.py
+          python -c 'import importlib.util; found = [name for name in ("torch", "matplotlib", "triton") if importlib.util.find_spec(name) is not None]; assert not found, found'
+          mkdir -p "$RUNNER_TEMP/drift-evidence"
+          python -m pytest -q -rs --junitxml="$RUNNER_TEMP/drift-evidence/pytest.xml" tests/test_drift_*.py
+          python -c 'import sys, xml.etree.ElementTree as tree; suite = tree.parse(sys.argv[1]).getroot()[0]; assert suite.get("skipped") == "0", suite.attrib' "$RUNNER_TEMP/drift-evidence/pytest.xml"
+      - name: Build and install isolated speed drift lab wheel
+        run: |
+          python -m build --wheel --outdir "$RUNNER_TEMP/drift-dist"
+          python -m pip install --no-deps --target "$RUNNER_TEMP/drift-installed" "$RUNNER_TEMP"/drift-dist/*.whl
+      - name: Build and verify the pinned report with the installed command
+        working-directory: ${{ runner.temp }}
+        env:
+          PYTHONPATH: ${{ runner.temp }}/drift-installed
+        run: |
+          export PATH="$RUNNER_TEMP/drift-installed/bin:$PATH"
+          python -c 'import ai_journey, os; assert ai_journey.__file__.startswith(os.environ["RUNNER_TEMP"] + "/drift-installed/")'
+          ai-journey-drift report --config "$GITHUB_WORKSPACE/config/drift.json" --output "$RUNNER_TEMP/drift-evidence/drift.json" > "$RUNNER_TEMP/drift-evidence/report.txt"
+          cat "$RUNNER_TEMP/drift-evidence/report.txt"
+          grep -Fx "reference scenario=recovery load=0.8 after_mean_wait_ns stale-weighted-round-robin=1264607.7 shortest-queue=316786.9 stale-expected-delay=1193834.6 current-expected-delay=316661.2" "$RUNNER_TEMP/drift-evidence/report.txt"
+          grep -Fx "learned scenario=recovery load=0.8 alpha=0.125 after_mean_wait_ns learned-expected-delay=502794.0 learned-weighted-round-robin=423470.3 peak-ewma=344398.1 probed-expected-delay=364432.6 after_p99_sojourn_ns learned-expected-delay=3996706 learned-weighted-round-robin=3874250 peak-ewma=3562126 probed-expected-delay=3627124" "$RUNNER_TEMP/drift-evidence/report.txt"
+          grep -Fx "drift=9c5b8aba83b0384f97355d04ef0b5a388abeeff5903b010f149f06729aa27ead rows=9 requests=1000 alphas=3 policies=4 reference=4 new_measurement=false" "$RUNNER_TEMP/drift-evidence/report.txt"
+          ai-journey-drift verify --config "$GITHUB_WORKSPACE/config/drift.json" --report "$RUNNER_TEMP/drift-evidence/drift.json" > "$RUNNER_TEMP/drift-evidence/verify.txt"
+          cat "$RUNNER_TEMP/drift-evidence/verify.txt"
+          grep -Fx "verified_drift=9c5b8aba83b0384f97355d04ef0b5a388abeeff5903b010f149f06729aa27ead rows=9 requests=1000 alphas=3 policies=4 reference=4" "$RUNNER_TEMP/drift-evidence/verify.txt"
+      - name: Retain the report, the verify line, the test results and the package
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: drift-contracts-evidence
+          path: |
+            ${{ runner.temp }}/drift-evidence/
+            ${{ runner.temp }}/drift-dist/
+          if-no-files-found: warn
