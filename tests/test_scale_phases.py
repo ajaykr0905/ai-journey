@@ -7,9 +7,11 @@ import pytest
 from ai_journey.dispatch_draws import DispatchError
 from ai_journey.scale_phases import (
     PHASE_RULE,
+    WINDOW_RULE,
     requests_in,
     span_overlap,
     step_blocks,
+    window_block,
 )
 from ai_journey.scale_replicas import run_fleet
 from ai_journey.scale_schedule import Step
@@ -52,3 +54,21 @@ def test_a_step_with_no_request_is_refused():
 
     with pytest.raises(DispatchError, match="step 2"):
         step_blocks(RUN, ARRIVALS, steps, ("99",))
+
+
+def test_the_window_starts_at_the_step_up():
+    assert "U <= a[i] < U + window_ns" in WINDOW_RULE
+    block = window_block(RUN, ARRIVALS, STEPS, 10, ("50", "99"))
+
+    assert block["start_ns"] == 15
+    assert block["window_ns"] == 10
+    assert block["requests"] == 1
+    assert block["percentiles"][-1]["sojourn_ns"] == 80
+    assert block["replica_ns"] == 20
+
+
+def test_a_bad_or_empty_window_is_refused():
+    with pytest.raises(DispatchError, match="window"):
+        window_block(RUN, ARRIVALS, STEPS, 0, ("99",))
+    with pytest.raises(DispatchError, match="window has no request"):
+        window_block(RUN, ARRIVALS, STEPS, 5, ("99",))

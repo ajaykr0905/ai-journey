@@ -6,7 +6,11 @@ requests with ``start[k] <= a[i] < start[k] + duration[k]``. For each step,
 a block gives the offered load, the request count, the mean wait, the mean
 sojourn time, the count of requests that waited and the nearest-rank
 percentiles of the step, and the replica-time inside the span of the step.
-Nothing here imports torch or numpy.
+
+The worst tail of an autoscaler comes just after the step up, while the new
+replicas warm up. The window after the step up holds the requests with
+``U <= a[i] < U + window_ns``, for the step up ``U``, and it gets the same
+block. Nothing here imports torch or numpy.
 """
 
 from __future__ import annotations
@@ -15,7 +19,7 @@ from collections.abc import Sequence
 
 from .dispatch_draws import DispatchError
 from .scale_replicas import FleetRun
-from .scale_schedule import Step, starts
+from .scale_schedule import Step, starts, step_up_ns
 from .speeds_report import _block
 
 PHASE_RULE = (
@@ -23,6 +27,10 @@ PHASE_RULE = (
     "duration[k]; the percentiles of a step are the nearest ranks over the "
     "requests of that step; the replica_ns of a step is the overlap of each "
     "replica span with the span of the step"
+)
+WINDOW_RULE = (
+    "the window after the step up U holds the requests with U <= a[i] < U + "
+    "window_ns; its percentiles are the nearest ranks over those requests"
 )
 
 
@@ -82,3 +90,24 @@ def step_blocks(
             }
         )
     return blocks
+
+
+def window_block(
+    run: FleetRun,
+    arrivals: Sequence[int],
+    steps: Sequence[Step],
+    window_ns: int,
+    percentiles: tuple[str, ...],
+) -> dict[str, object]:
+    """The block of the requests that arrive in the window after the step up."""
+
+    if type(window_ns) is not int or window_ns < 1:
+        raise DispatchError("the window must be an integer >= 1 ns")
+    low = step_up_ns(steps)
+    high = low + window_ns
+    return {
+        "start_ns": low,
+        "window_ns": window_ns,
+        **span_block(run, arrivals, low, high, percentiles, "window"),
+        "replica_ns": span_overlap(run.spans, low, high),
+    }
