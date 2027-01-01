@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "name": "load-shedding",
+  "statement": "Open-loop arrivals sent round-robin to a fleet of four equal replicas at offered loads from 0.7 to 1.3. Four kinds of admission policy run on the same requests: admit all, a bounded queue at each replica with three bounds, a global limit on the requests in the fleet with two limits, and a wait limit that rejects a request whose expected wait plus the mean service time passes the SLO of 5 ms. The service times are seeded draws from the recorded end-to-end latencies of the CPU side at batch size 1 of the Day 87 serve-load run. The replicas, the balancer and the admission policies are a model: no server ran for this report.",
+  "source": {
+    "path": "config/day-90-recorded-serve-load-report.json",
+    "sha256": "7245bd823ec83e28a4122a7b5d89a412bb3762454eaf0b960d9ea6a8db7f4820"
+  },
+  "service": {
+    "side": "cpu-batch-1",
+    "metric": "e2e_ns"
+  },
+  "seed": 1221,
+  "slot_ns": 10000,
+  "requests": 2000,
+  "replicas": 4,
+  "loads": ["0.7", "0.8", "0.9", "1.0", "1.1", "1.2", "1.3"],
+  "queue_bounds": [2, 4, 8],
+  "global_limits": [8, 16],
+  "slo_ns": 5000000,
+  "percentiles": ["50", "90", "99"]
+}
