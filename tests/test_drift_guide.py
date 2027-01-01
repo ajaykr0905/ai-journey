@@ -14,6 +14,11 @@ ROOT = Path(__file__).resolve().parents[1]
 GUIDE = ROOT / "docs/speed-drift-lab.md"
 PATH = ROOT / "config/drift.json"
 CONFIG = load_config(PATH)
+LEARNED_HEADER = (
+    "| Scenario | Load | Alpha | Learned expected delay | Learned weighted "
+    "round-robin | Peak EWMA | Probed expected delay |"
+)
+LED, LWRR, PEAK, PROBED = LEARNED
 REFERENCE_HEADER = (
     "| Scenario | Load | Stale weighted round-robin | Shortest queue | Stale "
     "expected delay | Current expected delay |"
@@ -69,6 +74,11 @@ def p99(item, name="after"):
 
 def head(row):
     return [row["scenario"], row["load"]]
+
+
+def learned(row, alpha):
+    (block,) = [item for item in row["learned"] if item["alpha"] == alpha]
+    return by_name(block["policies"])
 
 
 def ratios(name, scenarios):
@@ -148,6 +158,106 @@ def test_the_reference_facts_match_the_report():
         "After the change, current expected delay has a lower p99 than shortest "
         "queue in each of the 6 rows of `slow-down` and `move`. In the 3 "
         "`recovery` rows, the two p99 values are the same.",
+    ):
+        assert sentence in text, sentence
+
+
+def test_the_learned_tables_match_the_report():
+    before, after, tails = tables(LEARNED_HEADER)
+
+    for found, value in (
+        (before, lambda item: phase(item, "before")["mean_wait_ns"]),
+        (after, lambda item: phase(item, "after")["mean_wait_ns"]),
+        (tails, lambda item: str(p99(item))),
+    ):
+        assert found == [
+            head(row) + [block["alpha"]] + [value(item) for item in block["policies"]]
+            for row in rows()
+            for block in row["learned"]
+        ]
+    assert not any(
+        item["is_maximum"]
+        for row in rows()
+        for block in row["learned"]
+        for policy in block["policies"]
+        for part in policy["phases"]
+        for item in part["percentiles"]
+    )
+
+
+def test_the_learned_wait_facts_match_the_report():
+    text = flat(guide())
+    rising = {"before": {LED: 0, PEAK: 0}, "after": {LED: 0, PEAK: 0}}
+    for name, counts in rising.items():
+        for row in rows():
+            for policy in counts:
+                waits = [wait(learned(row, a)[policy], name) for a in CONFIG.alphas]
+                counts[policy] += waits[0] < waits[1] < waits[2]
+    assert rising == {"before": {LED: 9, PEAK: 9}, "after": {LED: 7, PEAK: 7}}
+    best = [
+        head(row)
+        for row in rows()
+        if min(CONFIG.alphas, key=lambda a: wait(learned(row, a)[LED], "after"))
+        == "0.5"
+    ]
+    assert best == [["recovery", "0.8"], ["move", "0.5"]]
+    assert all(
+        min(CONFIG.alphas, key=lambda a: wait(learned(row, a)[LED], "after"))
+        in ("0.125", "0.5")
+        for row in rows()
+    )
+    for alpha in CONFIG.alphas:
+        shorter = [
+            row["scenario"]
+            for row in rows()
+            if wait(learned(row, alpha)[PROBED], "after")
+            < wait(learned(row, alpha)[LED], "after")
+        ]
+        assert len(shorter) == 8
+        assert shorter.count("recovery") == shorter.count("move") == 3
+    for row in rows("slow-down") + rows("recovery"):
+        queue = wait(by_name(row["reference"])["shortest-queue"], "after")
+        for alpha in CONFIG.alphas:
+            for item in learned(row, alpha).values():
+                assert wait(item, "after") > queue
+    for sentence in (
+        "Before the change, a smaller alpha gives a shorter mean wait for learned "
+        "expected delay and for peak EWMA in each of the 9 rows. After the "
+        "change, that is true in 7 of the 9 rows for each of the two policies.",
+        "After the change, learned expected delay has its shortest mean wait at "
+        "the alpha 0.5 in 2 rows. These rows are `recovery` at the load 0.8 and "
+        "`move` at the load 0.5.",
+        "Probed expected delay has a shorter mean wait after the change than "
+        "learned expected delay in 8 of the 9 rows at each alpha. At each alpha, "
+        "it is shorter in each `recovery` and `move` row.",
+        "Shortest queue waits less after the change than each learned policy, at "
+        "each alpha, in each `slow-down` and `recovery` row.",
+    ):
+        assert sentence in text, sentence
+
+
+def test_the_learned_tail_facts_match_the_report():
+    text = flat(guide())
+    lower = [
+        head(row)
+        for row in rows()
+        if p99(learned(row, "0.125")[PROBED]) < p99(learned(row, "0.125")[LED])
+    ]
+    assert lower == [["slow-down", "0.95"]] + [
+        head(row) for row in rows("recovery") + rows("move")
+    ]
+    for row in rows("slow-down"):
+        found = learned(row, "0.125")
+        assert (
+            phase(found[PROBED], "after")["requests_per_replica"][3]
+            > phase(found[LED], "after")["requests_per_replica"][3]
+        )
+    for sentence in (
+        "At the alpha 0.125, probed expected delay has a lower p99 after the "
+        "change than learned expected delay in each `recovery` and `move` row. "
+        "In 2 of the 3 `slow-down` rows, its p99 is higher.",
+        "In each `slow-down` row at this alpha, it sends more requests to the "
+        "slow replica after the change than learned expected delay.",
     ):
         assert sentence in text, sentence
 

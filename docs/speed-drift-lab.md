@@ -179,6 +179,123 @@ change.
   queue in each of the 6 rows of `slow-down` and `move`. In the 3
   `recovery` rows, the two p99 values are the same.
 
+## The learned policies
+
+Each value is the mean wait in ns over the 500 requests before the change.
+
+| Scenario | Load | Alpha | Learned expected delay | Learned weighted round-robin | Peak EWMA | Probed expected delay |
+|---|---|---|---|---|---|---|
+| slow-down | 0.5 | 0.125 | 53237.5 | 73399.7 | 72215.7 | 52177.0 |
+| slow-down | 0.5 | 0.5 | 91991.9 | 85307.3 | 173366.4 | 92052.9 |
+| slow-down | 0.5 | 1 | 220718.8 | 127698.7 | 348866.7 | 214207.4 |
+| slow-down | 0.8 | 0.125 | 144673.3 | 159198.4 | 167289.6 | 138004.7 |
+| slow-down | 0.8 | 0.5 | 184934.6 | 192520.0 | 299181.0 | 184851.0 |
+| slow-down | 0.8 | 1 | 373101.2 | 333126.7 | 614321.8 | 332563.0 |
+| slow-down | 0.95 | 0.125 | 325805.7 | 390628.1 | 337722.8 | 342446.7 |
+| slow-down | 0.95 | 0.5 | 387343.3 | 397498.9 | 553140.9 | 373187.8 |
+| slow-down | 0.95 | 1 | 605004.2 | 577873.7 | 828136.4 | 616850.2 |
+| recovery | 0.5 | 0.125 | 195464.1 | 165770.5 | 193293.0 | 188556.8 |
+| recovery | 0.5 | 0.5 | 249923.4 | 189181.4 | 300098.2 | 227992.4 |
+| recovery | 0.5 | 1 | 349065.6 | 328997.8 | 543406.8 | 306654.3 |
+| recovery | 0.8 | 0.125 | 461044.0 | 693142.0 | 493281.3 | 439407.5 |
+| recovery | 0.8 | 0.5 | 569528.0 | 659004.4 | 707164.9 | 530167.8 |
+| recovery | 0.8 | 1 | 843564.8 | 738854.9 | 1075362.9 | 708861.9 |
+| recovery | 0.95 | 0.125 | 1267953.4 | 1923787.0 | 1327576.6 | 1171467.9 |
+| recovery | 0.95 | 0.5 | 1598353.6 | 1731890.5 | 1807294.0 | 1428144.0 |
+| recovery | 0.95 | 1 | 1894699.0 | 1962873.1 | 1826893.9 | 1759598.3 |
+| move | 0.5 | 0.125 | 195464.1 | 165770.5 | 193293.0 | 188556.8 |
+| move | 0.5 | 0.5 | 249923.4 | 189181.4 | 300098.2 | 227992.4 |
+| move | 0.5 | 1 | 349065.6 | 328997.8 | 543406.8 | 306654.3 |
+| move | 0.8 | 0.125 | 461044.0 | 693142.0 | 493281.3 | 439407.5 |
+| move | 0.8 | 0.5 | 569528.0 | 659004.4 | 707164.9 | 530167.8 |
+| move | 0.8 | 1 | 843564.8 | 738854.9 | 1075362.9 | 708861.9 |
+| move | 0.95 | 0.125 | 1267953.4 | 1923787.0 | 1327576.6 | 1171467.9 |
+| move | 0.95 | 0.5 | 1598353.6 | 1731890.5 | 1815935.2 | 1428144.0 |
+| move | 0.95 | 1 | 1894699.0 | 1962873.1 | 1826893.9 | 1759598.3 |
+
+Each value is the mean wait in ns over the 500 requests after the change.
+
+| Scenario | Load | Alpha | Learned expected delay | Learned weighted round-robin | Peak EWMA | Probed expected delay |
+|---|---|---|---|---|---|---|
+| slow-down | 0.5 | 0.125 | 149480.8 | 166141.6 | 160500.9 | 149234.1 |
+| slow-down | 0.5 | 0.5 | 199194.1 | 185296.5 | 260131.8 | 181821.5 |
+| slow-down | 0.5 | 1 | 362023.4 | 435496.8 | 539796.3 | 367708.1 |
+| slow-down | 0.8 | 0.125 | 1229936.0 | 2680587.1 | 1363513.2 | 1208665.0 |
+| slow-down | 0.8 | 0.5 | 1417580.3 | 1674953.0 | 1589908.4 | 1329840.8 |
+| slow-down | 0.8 | 1 | 1720809.0 | 1595575.7 | 2234538.3 | 1639835.6 |
+| slow-down | 0.95 | 0.125 | 2897163.9 | 5165713.6 | 2923658.0 | 2982705.5 |
+| slow-down | 0.95 | 0.5 | 3121474.5 | 3193788.6 | 3617316.8 | 3157770.4 |
+| slow-down | 0.95 | 1 | 3969063.5 | 4637019.2 | 4025525.9 | 3479990.5 |
+| recovery | 0.5 | 0.125 | 162000.0 | 71741.6 | 158988.8 | 109085.2 |
+| recovery | 0.5 | 0.5 | 215060.2 | 69309.1 | 148309.6 | 76314.3 |
+| recovery | 0.5 | 1 | 382943.3 | 116101.2 | 500899.5 | 226146.6 |
+| recovery | 0.8 | 0.125 | 502794.0 | 423470.3 | 344398.1 | 364432.6 |
+| recovery | 0.8 | 0.5 | 385191.7 | 449141.4 | 605524.2 | 370999.3 |
+| recovery | 0.8 | 1 | 673839.2 | 505781.6 | 1032258.2 | 586671.6 |
+| recovery | 0.95 | 0.125 | 1092134.5 | 1046751.1 | 1064053.0 | 989349.8 |
+| recovery | 0.95 | 0.5 | 1219402.8 | 924920.9 | 1542527.5 | 940116.9 |
+| recovery | 0.95 | 1 | 1281607.1 | 1128231.3 | 1751732.1 | 1174950.3 |
+| move | 0.5 | 0.125 | 560317.7 | 233811.5 | 245526.5 | 287651.8 |
+| move | 0.5 | 0.5 | 518037.5 | 173743.0 | 231099.9 | 184943.9 |
+| move | 0.5 | 1 | 628082.3 | 218545.8 | 539796.3 | 389352.1 |
+| move | 0.8 | 0.125 | 1366011.8 | 3868158.1 | 1533416.4 | 1262833.9 |
+| move | 0.8 | 0.5 | 1561048.1 | 2138515.5 | 1771686.0 | 1295094.5 |
+| move | 0.8 | 1 | 2084096.5 | 2126656.3 | 2221368.4 | 1635697.4 |
+| move | 0.95 | 0.125 | 3379158.9 | 7577574.7 | 3266443.3 | 3018836.9 |
+| move | 0.95 | 0.5 | 3432607.0 | 3701474.1 | 4166914.2 | 3211519.4 |
+| move | 0.95 | 1 | 3843813.3 | 3230621.1 | 4517595.8 | 3458249.2 |
+
+- Before the change, a smaller alpha gives a shorter mean wait for learned
+  expected delay and for peak EWMA in each of the 9 rows. After the
+  change, that is true in 7 of the 9 rows for each of the two policies.
+- After the change, learned expected delay has its shortest mean wait at
+  the alpha 0.5 in 2 rows. These rows are `recovery` at the load 0.8 and
+  `move` at the load 0.5. A smaller alpha forgets the old speeds more slowly.
+- Probed expected delay has a shorter mean wait after the change than
+  learned expected delay in 8 of the 9 rows at each alpha. At each alpha,
+  it is shorter in each `recovery` and `move` row.
+- Shortest queue waits less after the change than each learned policy, at
+  each alpha, in each `slow-down` and `recovery` row.
+
+Each value is the p99 sojourn time in ns over the 500 requests after the
+change.
+
+| Scenario | Load | Alpha | Learned expected delay | Learned weighted round-robin | Peak EWMA | Probed expected delay |
+|---|---|---|---|---|---|---|
+| slow-down | 0.5 | 0.125 | 3297418 | 6621164 | 3051499 | 5030168 |
+| slow-down | 0.5 | 0.5 | 3347251 | 6621164 | 3665500 | 4783832 |
+| slow-down | 0.5 | 1 | 4114626 | 13718500 | 5650625 | 4790500 |
+| slow-down | 0.8 | 0.125 | 6694496 | 27383836 | 8405585 | 7234500 |
+| slow-down | 0.8 | 0.5 | 7978126 | 19546621 | 8205206 | 7706209 |
+| slow-down | 0.8 | 1 | 10274877 | 12465836 | 19852496 | 9471376 |
+| slow-down | 0.95 | 0.125 | 12062749 | 47285160 | 14078492 | 11235500 |
+| slow-down | 0.95 | 0.5 | 11901080 | 20036368 | 23335328 | 12144626 |
+| slow-down | 0.95 | 1 | 14099791 | 35066613 | 22488672 | 18796164 |
+| recovery | 0.5 | 0.125 | 2935043 | 2248417 | 2813209 | 2548168 |
+| recovery | 0.5 | 0.5 | 3051499 | 2527083 | 2866584 | 2523500 |
+| recovery | 0.5 | 1 | 4114626 | 3282250 | 4867623 | 3946418 |
+| recovery | 0.8 | 0.125 | 3996706 | 3874250 | 3562126 | 3627124 |
+| recovery | 0.8 | 0.5 | 3685625 | 3776666 | 4423418 | 3837750 |
+| recovery | 0.8 | 1 | 5483999 | 4099873 | 6227459 | 4421458 |
+| recovery | 0.95 | 0.125 | 5814667 | 4883292 | 4881751 | 4755624 |
+| recovery | 0.95 | 0.5 | 7198334 | 5541126 | 7793375 | 5667334 |
+| recovery | 0.95 | 1 | 6938250 | 5415251 | 8088497 | 6842916 |
+| move | 0.5 | 0.125 | 5475792 | 7886500 | 5367168 | 5456496 |
+| move | 0.5 | 0.5 | 5367168 | 6621164 | 3225541 | 4783832 |
+| move | 0.5 | 1 | 5306875 | 7139668 | 5650625 | 4790500 |
+| move | 0.8 | 0.125 | 7672000 | 36034796 | 8881126 | 7122792 |
+| move | 0.8 | 0.5 | 7788584 | 22778832 | 11194167 | 7611668 |
+| move | 0.8 | 1 | 9709585 | 20663276 | 13900083 | 9471376 |
+| move | 0.95 | 0.125 | 13507328 | 65106656 | 16589332 | 11429500 |
+| move | 0.95 | 0.5 | 12766286 | 21502621 | 20881336 | 14349164 |
+| move | 0.95 | 1 | 12976752 | 21196012 | 32856832 | 18796164 |
+
+- At the alpha 0.125, probed expected delay has a lower p99 after the
+  change than learned expected delay in each `recovery` and `move` row.
+  In 2 of the 3 `slow-down` rows, its p99 is higher. In each `slow-down`
+  row at this alpha, it sends more requests to the slow replica after the
+  change than learned expected delay.
+
 ## Evidence boundary
 
 - `new_measurement` and `server_ran` are false.
