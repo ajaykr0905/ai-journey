@@ -3674,3 +3674,58 @@ jobs:
             ${{ runner.temp }}/retry-evidence/
             ${{ runner.temp }}/retry-dist/
           if-no-files-found: warn
+
+  scale-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install autoscaling lab contract tools and NumPy, without torch
+        run: |
+          python -m pip install "numpy>=1.24,<2"
+          python -m pip install -e . --no-deps
+          python -m pip install ruff==0.6.9 pytest==9.0.2 build==1.2.2.post1
+      - name: Check the load steps, the fleet, the autoscaler, the phases, the report and the verifier with NumPy only and no skip
+        run: |
+          ruff check src/ai_journey/scale_*.py tests/test_scale_*.py
+          ruff format --check src/ai_journey/scale_*.py tests/test_scale_*.py
+          python -m compileall -q src/ai_journey/scale_*.py tests/test_scale_*.py
+          python -c 'import importlib.util; found = [name for name in ("torch", "matplotlib", "triton") if importlib.util.find_spec(name) is not None]; assert not found, found'
+          mkdir -p "$RUNNER_TEMP/scale-evidence"
+          python -m pytest -q -rs --junitxml="$RUNNER_TEMP/scale-evidence/pytest.xml" tests/test_scale_*.py
+          python -c 'import sys, xml.etree.ElementTree as tree; suite = tree.parse(sys.argv[1]).getroot()[0]; assert suite.get("skipped") == "0", suite.attrib' "$RUNNER_TEMP/scale-evidence/pytest.xml"
+      - name: Build and install isolated autoscaling lab wheel
+        run: |
+          python -m build --wheel --outdir "$RUNNER_TEMP/scale-dist"
+          python -m pip install --no-deps --target "$RUNNER_TEMP/scale-installed" "$RUNNER_TEMP"/scale-dist/*.whl
+      - name: Build and verify the pinned report with the installed command
+        working-directory: ${{ runner.temp }}
+        env:
+          PYTHONPATH: ${{ runner.temp }}/scale-installed
+        run: |
+          export PATH="$RUNNER_TEMP/scale-installed/bin:$PATH"
+          python -c 'import ai_journey, os; assert ai_journey.__file__.startswith(os.environ["RUNNER_TEMP"] + "/scale-installed/")'
+          ai-journey-scale report --config "$GITHUB_WORKSPACE/config/scale.json" --output "$RUNNER_TEMP/scale-evidence/scale.json" > "$RUNNER_TEMP/scale-evidence/report.txt"
+          cat "$RUNNER_TEMP/scale-evidence/report.txt"
+          grep -Fx "static fleet=static-mean warmup_ns=none mean_sojourn_ns=101270862.1 p99_sojourn_ns=243562580 window_p99_sojourn_ns=47596617 replica_seconds=6.019 scale_events=0" "$RUNNER_TEMP/scale-evidence/report.txt"
+          grep -Fx "static fleet=static-peak warmup_ns=none mean_sojourn_ns=1041600.3 p99_sojourn_ns=2018168 window_p99_sojourn_ns=2018168 replica_seconds=12.003 scale_events=0" "$RUNNER_TEMP/scale-evidence/report.txt"
+          grep -Fx "autoscaler fleet=busy-90 warmup_ns=0 mean_sojourn_ns=1095616.8 p99_sojourn_ns=2649418 window_p99_sojourn_ns=2854000 replica_seconds=8.531 scale_events=52" "$RUNNER_TEMP/scale-evidence/report.txt"
+          grep -Fx "scale=f848b2bec8a71ef3b3ed5f52e602044b95312e440d8c51bc81ebdf72b735d87c rows=14 requests=5046 static=2 autoscalers=3 warmups=4 new_measurement=false" "$RUNNER_TEMP/scale-evidence/report.txt"
+          ai-journey-scale verify --config "$GITHUB_WORKSPACE/config/scale.json" --report "$RUNNER_TEMP/scale-evidence/scale.json" > "$RUNNER_TEMP/scale-evidence/verify.txt"
+          cat "$RUNNER_TEMP/scale-evidence/verify.txt"
+          grep -Fx "verified_scale=f848b2bec8a71ef3b3ed5f52e602044b95312e440d8c51bc81ebdf72b735d87c rows=14 requests=5046 static=2 autoscalers=3 warmups=4" "$RUNNER_TEMP/scale-evidence/verify.txt"
+      - name: Retain the report, the verify line, the test results and the package
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scale-contracts-evidence
+          path: |
+            ${{ runner.temp }}/scale-evidence/
+            ${{ runner.temp }}/scale-dist/
+          if-no-files-found: warn
