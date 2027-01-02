@@ -3297,6 +3297,70 @@ from the server log, for each class, share and load. See the
 [priority classes guide](docs/priority-classes-lab.md) for the rules, the
 tables and the steps.
 
+## Reject requests above the fleet capacity
+
+A real service can get more requests than it can serve. Then a fleet
+that admits each request builds a queue that grows with no bound. This
+lab sends open-loop arrivals to a fleet of four equal replicas at offered
+loads from 0.7 to 1.3. It compares a fleet that admits all requests with
+fleets that reject some requests at arrival. It makes no new
+measurement, and no server ran for it. The installed command
+`ai-journey-shed` has two commands:
+
+- `report` sends the same 2000 requests with seven policies. They are
+  admit all, three bounded queues, two global limits and one wait limit.
+  The bounds are 2, 4 and 8, and the global limits are 8 and 16 requests.
+  The wait limit uses the SLO of 5 ms as its limit. It gives the reject
+  rate, the goodput and the sojourn percentiles of each load. It gives
+  them for the whole run and for each half of the requests.
+- `verify` computes each number again with code of its own.
+
+The guide shows the same commands in the form
+`python -m ai_journey.shed_cli`. These commands build the report of the
+pinned config and verify it:
+
+```bash
+ai-journey-shed report --config config/shed.json \
+  --output /tmp/shed.json
+ai-journey-shed verify --config config/shed.json \
+  --report /tmp/shed.json
+```
+
+The report seal is
+`e7b356dc4dc23c84f8881daad7e0e7ea430ae84ff72d5392933cd036dc4517bf`.
+
+- Admit-all collapses above a load of 1. At 1.3, the p99 sojourn time is
+  more than 20 times the SLO, and the goodput is about 5% of the goodput
+  at 0.9.
+- With the bound 4, the p99 sojourn time stays below 5.4 ms at each
+  load.
+- The global limit 8 rejects 33% of the requests at 1.3, more than each
+  bounded queue.
+- The wait limit keeps each admitted sojourn below 5.75 ms at each load.
+- In this run the bounded queue with the bound 4 gets the highest
+  goodput at 1.3, 3902.8 per second.
+
+The commands exit 0 on success, and `verify` exits 1 for a report that
+fails verification. They exit 2 for bad input or a file that the command
+cannot read. They exit 130 after an interrupt.
+
+Evidence boundary: the replicas, the balancer and the admission policies
+are a model. A rejected request gets no retry, and a reject costs no
+time. The arrivals are open-loop. The wait limit sees the exact backlog
+of each replica. The service times come from seeded draws of 24 recorded
+values of the CPU side of one Apple host. Thus the model does not
+predict the goodput of a real fleet above its capacity.
+
+CI job `shed-contracts` runs the lab tests on Linux without torch, and it
+fails when a test skips. The installed `report` and `verify` must print
+the seal of the pinned config.
+
+Ajay must still run a real load test with a server fleet that runs with
+a real admission limit. That test must push the offered load above the
+capacity and give the measured reject rate, goodput and sojourn tail at
+each load. See the [load shedding guide](docs/load-shedding-lab.md) for
+the rules, the tables and the steps.
+
 ## Project 1 release status
 
 The flagship is a decoder-only transformer training and serving lab with

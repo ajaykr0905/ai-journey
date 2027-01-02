@@ -2411,7 +2411,8 @@
     "tests/test_shed_guide.py",
     "tests/test_shed_package.py",
     "tests/test_shed_ci_contract.py",
-    "tests/test_shed_readiness.py"
+    "tests/test_shed_readiness.py",
+    "tests/test_shed_delivery.py"
   ],
   "required_directories": [
     "days",
