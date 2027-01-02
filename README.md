@@ -3490,6 +3490,65 @@ start time, queue and latency of each replica, for many seeds of the
 arrivals. See the [autoscaling guide](docs/autoscaling-lab.md) for the
 rules, the tables and the steps.
 
+## Send a hedged copy after a delay
+
+A request that goes to a slow or busy replica has a long sojourn time,
+and the p99 of the fleet comes from those requests. A hedged request
+sends a second copy to another replica when the first copy has not
+finished after a hedge delay. The first response wins. This lab uses the
+four fleets of the replica speeds lab and 1000 requests. The hedge
+delays are the p50, p90 and p95 of the sojourn times with no hedge. It
+makes no new measurement, and no server ran for it. The installed
+command `ai-journey-hedge` has two commands:
+
+- `report` sends the requests with no hedge and with each delay, in the
+  modes `cancel` and `no-cancel`. It gives the sojourn percentiles, the
+  hedge rate and the extra work of each run.
+- `verify` computes each number again with code of its own.
+
+The guide shows the same commands in the form
+`python -m ai_journey.hedge_cli`. These commands build the report of the
+pinned config and verify it:
+
+```bash
+ai-journey-hedge report --config config/hedge.json \
+  --output /tmp/hedge.json
+ai-journey-hedge verify --config config/hedge.json \
+  --report /tmp/hedge.json
+```
+
+The report seal is
+`e93a498f074a5839124b283b2216d93690169691328f00b1f6bc2fe68dc828a6`.
+
+- With `cancel`, each delay cuts the p99 of each row.
+- The largest cut is on 1-1-1-4 at the load 0.8: the p50 delay takes the
+  p99 from 34556500 ns to 10684629 ns.
+- With `cancel`, the extra work is at most 0.1715, on 1-1-1-1 at the load
+  0.5 with the p50 delay.
+- With `no-cancel`, the p50 delay makes the p99 of each row longer. On
+  1-1-1-1 at the load 0.8, the p99 goes from 11189876 ns to 182047585
+  ns.
+
+The commands exit 0 on success, and `verify` exits 1 for a report that
+fails verification. They exit 2 for bad input or a file that the command
+cannot read. They exit 130 after an interrupt.
+
+Evidence boundary: the replicas, their factors, the hedge and the
+balancer are a model. The balancer knows the work left at each replica.
+A cancel stops the other copy at once and costs nothing. The copy takes
+an independent draw of the service time. The service times come from
+seeded draws of 24 recorded values of the CPU side of one Apple host.
+Thus the model does not predict the tail of a real hedged fleet.
+
+CI job `hedge-contracts` runs the lab tests on Linux without torch, and
+it fails when a test skips. The installed `report` and `verify` must
+print the seal of the pinned config.
+
+Ajay must still run a real load test with real replicas and a real
+cancel path. That test must give the measured p99 and busy time for each
+delay and mode. See the [hedged requests guide](docs/hedged-requests-lab.md)
+for the rules, the tables and the steps.
+
 ## Project 1 release status
 
 The flagship is a decoder-only transformer training and serving lab with

@@ -2480,7 +2480,8 @@
     "tests/test_hedge_guide.py",
     "tests/test_hedge_package.py",
     "tests/test_hedge_ci_contract.py",
-    "tests/test_hedge_readiness.py"
+    "tests/test_hedge_readiness.py",
+    "tests/test_hedge_delivery.py"
   ],
   "required_directories": [
     "days",
