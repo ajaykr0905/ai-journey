@@ -281,3 +281,19 @@ gate are present. The autoscaler is a model with a fixed warm-up and a
 signal with no delay. A real load test with a fleet of servers that
 start from cold is pending. See [the autoscaling
 guide](docs/autoscaling-lab.md).
+
+## Engineering milestone: hedged requests, 2 January 2027
+
+The hedged requests lab sends a second copy of a request to another
+replica when the first copy has not finished after a hedge delay. It
+uses the four fleets of the replica speeds lab and makes no new
+measurement. With `cancel`, each delay cuts the p99 of each row, and
+the extra work is at most 0.1715. On 1-1-1-4 at the load 0.8, the p50
+delay takes the p99 from 34556500 ns to 10684629 ns. With `no-cancel`,
+the p50 delay makes the p99 of each row longer. At the loads 0.8 and
+0.95, its extra work is more than the capacity of the fleet. A
+sealed report, an independent verifier, an installed command and a CI
+gate are present. The hedge is a model in which a cancel stops the
+other copy at once and costs nothing. A real load test with real
+replicas and a real cancel path is pending. See [the hedged requests
+guide](docs/hedged-requests-lab.md).
