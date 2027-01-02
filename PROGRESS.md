@@ -249,3 +249,19 @@ gate are present. The fleet is a model in which a rejected request gets
 no retry. A real load test with a real admission limit above the fleet
 capacity is pending. See [the load shedding
 guide](docs/load-shedding-lab.md).
+
+## Engineering milestone: retry storms, 2 January 2027
+
+The retry storms lab sends open-loop arrivals to a fleet of 4 equal
+replicas. In a pulse, each of the arrivals 1000 to 1059 brings 5
+requests. It makes no new measurement. With no retry, the fleet recovers
+14.43 ms, 68.43 ms and 156.83 ms after the pulse. With immediate retry
+or backoff at the base loads 0.5 and 0.7, the fleet does not recover in
+the run. This is a metastable state: the retries alone keep the fleet
+overloaded. A retry budget keeps the amplification below 1.1 at each
+load, and the fleet recovers. No policy has a higher success rate than
+no retry in any row. A sealed report, an independent verifier, an
+installed command and a CI gate are present. The replicas are a model
+with no cancel. A real load test with clients that have real timeouts
+and retries is pending. See [the retry storms
+guide](docs/retry-storms-lab.md).

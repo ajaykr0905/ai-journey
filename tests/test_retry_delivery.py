@@ -1,10 +1,11 @@
-"""The retry storms section of README.md.
+"""The retry storms section of README.md and its PROGRESS milestone.
 
 Each README command of the lab must be a guide command. Each README
 sentence with a number must state the value of its guide sentence. The
 guide tests hold the guide to the sealed report.
 """
 
+import re
 import tomllib
 from pathlib import Path
 
@@ -101,3 +102,46 @@ def test_the_section_names_the_exit_codes_the_ci_job_and_the_work_of_ajay():
     ):
         assert words in text, words
     assert "](docs/retry-storms-lab.md)" in section()
+
+
+def test_the_progress_milestone_keeps_the_real_load_test_pending():
+    progress = (ROOT / "PROGRESS.md").read_text(encoding="utf-8")
+    (updated,) = re.findall(r"^Last updated: (\d{4}-\d{2}-\d{2})$", progress, re.M)
+    heading = "\n## Engineering milestone: retry storms, 2 January 2027\n"
+    milestone = flat(progress.split(heading, 1)[1].split("\n## ", 1)[0])
+    found = guide()
+
+    assert updated >= "2027-01-02"
+    assert progress.count(heading) == 1
+    assert progress.index(
+        "\n## Engineering milestone: load shedding, 2 January 2027\n"
+    ) < progress.index(heading)
+    for words in (
+        "In a pulse, each of the arrivals 1000 to 1059 brings 5 requests.",
+        "It makes no new measurement.",
+        "With no retry, the fleet recovers 14.43 ms, 68.43 ms and 156.83 ms "
+        "after the pulse.",
+        "With immediate retry or backoff at the base loads 0.5 and 0.7, the "
+        "fleet does not recover in the run.",
+        "This is a metastable state: the retries alone keep the fleet " "overloaded.",
+        "A retry budget keeps the amplification below 1.1 at each load, and "
+        "the fleet recovers.",
+        "No policy has a higher success rate than no retry in any row.",
+        "The replicas are a model with no cancel.",
+        "A real load test with clients that have real timeouts and retries is "
+        "pending.",
+        "](docs/retry-storms-lab.md)",
+    ):
+        assert words in milestone, words
+    for words in (
+        "Backoff has the numbers of immediate retry at the base loads 0.5 and " "0.7.",
+        "The budget has the amplification 1.042, 1.049 and 1.070, below 1.1 "
+        "at each load. The fleet recovers after 65.32 ms, 144.30 ms and "
+        "342.97 ms.",
+        "The replicas have no cancel.",
+        SAME[0],
+        SAME[1],
+        SAME[2],
+        SAME[4],
+    ):
+        assert words in found, words
