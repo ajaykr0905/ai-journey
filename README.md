@@ -3165,6 +3165,75 @@ each replica beside each latency percentile. See the
 [learned speeds guide](docs/learned-speeds-lab.md) for the rules, the
 tables and the steps.
 
+## Follow replica speeds that change during the run
+
+A real replica can change its speed during a run. This lab changes the
+slowdown factors of a fleet of four replicas one time, at the arrival of
+request 500 of 1000. In `slow-down`, a replica becomes slow. In
+`recovery`, the slow replica comes back to full speed. In `move`, the
+slow replica moves to another host. It makes no new measurement, and no
+server ran for it. The installed command `ai-journey-drift` has two
+commands:
+
+- `report` sends the arrivals of each scenario and each load with four
+  reference policies. Then, for each alpha, it sends them with the
+  learned-expected-delay, learned-weighted-round-robin, peak-ewma and
+  probed-expected-delay policies. It gives the mean wait, the
+  percentiles and the balance before and after the change, and the
+  estimates at the change and at the end.
+- `verify` computes each number again with code of its own.
+
+The guide shows the same commands in the form
+`python -m ai_journey.drift_cli`. These commands build the report of the
+pinned config and verify it:
+
+```bash
+ai-journey-drift report --config config/drift.json \
+  --output /tmp/drift.json
+ai-journey-drift verify --config config/drift.json \
+  --report /tmp/drift.json
+```
+
+The report seal is
+`9c5b8aba83b0384f97355d04ef0b5a388abeeff5903b010f149f06729aa27ead`.
+
+- After the change, stale weighted round-robin waits 13.17 to 275.38
+  times as long as current expected delay in the 6 rows of `slow-down`
+  and `move`.
+- Before the change, a smaller alpha gives a shorter mean wait for
+  learned expected delay and for peak EWMA in each of the 9 rows. After
+  the change, that is true in 7 of the 9 rows for each of the two
+  policies.
+- At the load 0.5, learned expected delay sends no request to replica 3
+  after it recovers, at each alpha. Its estimate at the end is the
+  estimate at the change.
+- Probed expected delay has a shorter mean wait after the change than
+  learned expected delay in 8 of the 9 rows at each alpha.
+- Shortest queue waits less after the change than each learned policy,
+  at each alpha, in each `slow-down` and `recovery` row.
+
+The commands exit 0 on success, and `verify` exits 1 for a report that
+fails verification. They exit 2 for bad input or a file that the command
+cannot read. They exit 130 after an interrupt.
+
+Evidence boundary: the replicas, their factors, the change and the
+balancer are a model. Each factor changes one time, at one instant. The
+balancer sees each response at its finish, with no delay, and each
+replica reports its exact work time. The service times are seeded draws
+from the recorded end-to-end latencies of one side of the Day 87 run on
+one Apple host. Thus the model does not predict the latency of vLLM
+behind a load balancer.
+
+CI job `drift-contracts` runs the lab tests on Linux without torch, and
+it fails when a test skips. The installed `report` and `verify` must
+print the seal of the pinned config.
+
+Ajay must still run a real load test in which the speed of a replica
+changes during the run. That test must give the time of the change and
+the latency percentiles before and after it, for each policy. See the
+[speed drift guide](docs/speed-drift-lab.md) for the rules, the tables
+and the steps.
+
 ## Project 1 release status
 
 The flagship is a decoder-only transformer training and serving lab with
