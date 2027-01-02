@@ -1,10 +1,11 @@
-"""The load shedding section of README.md.
+"""The load shedding section of README.md and its PROGRESS milestone.
 
 Each README command of the lab must be a guide command. Each README
 sentence with a number must state the value of its guide sentence. The
 guide tests hold the guide to the sealed report.
 """
 
+import re
 import tomllib
 from pathlib import Path
 
@@ -100,3 +101,42 @@ def test_the_section_names_the_exit_codes_the_ci_job_and_the_work_of_ajay():
     ):
         assert words in text, words
     assert "](docs/load-shedding-lab.md)" in section()
+
+
+def test_the_progress_milestone_keeps_the_real_load_test_pending():
+    progress = (ROOT / "PROGRESS.md").read_text(encoding="utf-8")
+    (updated,) = re.findall(r"^Last updated: (\d{4}-\d{2}-\d{2})$", progress, re.M)
+    heading = "\n## Engineering milestone: load shedding, 2 January 2027\n"
+    milestone = flat(progress.split(heading, 1)[1].split("\n## ", 1)[0])
+    found = guide()
+
+    assert updated >= "2027-01-02"
+    assert progress.count(heading) == 1
+    assert progress.index(
+        "\n## Engineering milestone: priority classes, 2 January 2027\n"
+    ) < progress.index(heading)
+    for words in (
+        "a fleet of four equal replicas at offered loads from 0.7 to 1.3.",
+        "It makes no new measurement.",
+        "A fleet that admits all requests collapses above a load of 1. At "
+        "1.3, its goodput is about 5% of the goodput at 0.9.",
+        "A bounded queue with the bound 4 keeps the p99 sojourn time below "
+        "5.4 ms at each load.",
+        "At 1.3, it rejects 22% of the requests and gets the highest goodput, "
+        "3902.8 per second.",
+        "The wait limit keeps each admitted sojourn below 5.75 ms.",
+        "The fleet is a model in which a rejected request gets no retry.",
+        "A real load test with a real admission limit above the fleet "
+        "capacity is pending.",
+        "](docs/load-shedding-lab.md)",
+    ):
+        assert words in milestone, words
+    for words in (
+        "The price is the reject rate: 22% of the requests at 1.3.",
+        "A rejected request gets no retry.",
+        SAME[0],
+        SAME[1],
+        SAME[3],
+        SAME[4],
+    ):
+        assert words in found, words
