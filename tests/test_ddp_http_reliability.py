@@ -2,6 +2,7 @@ from contextlib import contextmanager
 import http.client
 import json
 import threading
+import time
 
 import pytest
 
@@ -172,13 +173,29 @@ def test_http_connection_limit_rejects_overload_and_recovers_capacity():
         finally:
             service.release.set()
             worker.join(timeout=5)
-        client = http.client.HTTPConnection(*server.server_address, timeout=1)
-        client.request("GET", "/health")
-        response = client.getresponse()
-        assert response.status == 200
-        response.read()
-        client.close()
+        assert _health_status_after_slot_returns(server) == 200
     assert outcomes == [200]
+
+
+def _health_status_after_slot_returns(server, deadline_seconds=2.0):
+    """Ask /health until the server returns the slot of the finished request.
+
+    The handler thread returns its slot after the client reads the response,
+    so the first request after the join can still get 503.
+    """
+    deadline = time.monotonic() + deadline_seconds
+    while True:
+        client = http.client.HTTPConnection(*server.server_address, timeout=1)
+        try:
+            client.request("GET", "/health")
+            response = client.getresponse()
+            response.read()
+            status = response.status
+        finally:
+            client.close()
+        if status != 503 or time.monotonic() >= deadline:
+            return status
+        time.sleep(0.01)
 
 
 @pytest.mark.parametrize("limit", [True, 0, 65])
