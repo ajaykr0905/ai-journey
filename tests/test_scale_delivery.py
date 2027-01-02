@@ -1,10 +1,11 @@
-"""The autoscaling section of README.md.
+"""The autoscaling section of README.md and its PROGRESS milestone.
 
 Each README command of the lab must be a guide command. Each README
 sentence with a number must state the value of its guide sentence. The
 guide tests hold the guide to the sealed report.
 """
 
+import re
 import tomllib
 from pathlib import Path
 
@@ -109,3 +110,42 @@ def test_the_section_names_the_exit_codes_the_ci_job_and_the_work_of_ajay():
     ):
         assert words in text, words
     assert "](docs/autoscaling-lab.md)" in section()
+
+
+def test_the_progress_milestone_keeps_the_real_load_test_pending():
+    progress = (ROOT / "PROGRESS.md").read_text(encoding="utf-8")
+    (updated,) = re.findall(r"^Last updated: (\d{4}-\d{2}-\d{2})$", progress, re.M)
+    heading = "\n## Engineering milestone: autoscaling, 2 January 2027\n"
+    milestone = flat(progress.split(heading, 1)[1].split("\n## ", 1)[0])
+    found = guide()
+
+    assert updated >= "2027-01-02"
+    assert progress.count(heading) == 1
+    assert progress.index(
+        "\n## Engineering milestone: retry storms, 2 January 2027\n"
+    ) < progress.index(heading)
+    for words in (
+        "puts a step up and a step down in the offered load of one central " "queue.",
+        "It makes no new measurement.",
+        "A static fleet for the mean load has a p99 sojourn time of 120.68 "
+        "times the p99 of a static fleet for the peak.",
+        "The fleet for the peak costs 1.99 times the replica-seconds of the "
+        "fleet for the mean.",
+        "Each of the 12 autoscaled runs costs 53.3 to 82.2 percent of the "
+        "replica-seconds of the fleet for the peak.",
+        "A longer warm-up delay gives a higher p99 after the step up: from no "
+        "warm-up to 150 ms, the p99 of `busy-90` goes up 37.00 times.",
+        "The autoscaler is a model with a fixed warm-up and a signal with no " "delay.",
+        "A real load test with a fleet of servers that start from cold is " "pending.",
+        "](docs/autoscaling-lab.md)",
+    ):
+        assert words in milestone, words
+    for words in (
+        "For `queue-1` and `busy-90`, each longer warm-up gives a higher p99 "
+        "after the step up.",
+        SAME[0],
+        SAME[1],
+        SAME[2],
+        SAME[4],
+    ):
+        assert words in found, words
