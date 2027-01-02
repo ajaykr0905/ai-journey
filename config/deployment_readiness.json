@@ -2459,7 +2459,8 @@
     "tests/test_scale_guide.py",
     "tests/test_scale_package.py",
     "tests/test_scale_ci_contract.py",
-    "tests/test_scale_readiness.py"
+    "tests/test_scale_readiness.py",
+    "tests/test_scale_delivery.py"
   ],
   "required_directories": [
     "days",

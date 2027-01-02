@@ -3425,6 +3425,71 @@ counters for the attempts, the abandoned work and the queue length over
 time. See the [retry storms guide](docs/retry-storms-lab.md) for the
 rules, the tables and the steps.
 
+## Grow and shrink a fleet with a warm-up delay
+
+A real fleet gets more traffic at some times of the day, and an
+autoscaler adds replicas when the traffic goes up. A new replica does
+not serve at once: it must start, load its weights and warm up. This lab
+puts a step up and a step down in the offered load. The offered load is
+2 replicas of work in step 0, 6 in step 1 and 2 in step 2. It compares
+two static fleets with three autoscalers and four warm-up delays. It
+makes no new measurement, and no server ran for it. The installed
+command `ai-journey-scale` has two commands:
+
+- `report` sends the same 5046 requests to one central FIFO queue in
+  front of each fleet. The static fleets have 4 and 8 replicas. Each
+  autoscaler starts with 3 replicas and runs with the warm-up delays 0,
+  10, 50 and 150 ms in turn. It gives the sojourn percentiles, the p99 after the
+  step up, the replica-seconds and the scale events of each run.
+- `verify` computes each number again with code of its own.
+
+The guide shows the same commands in the form
+`python -m ai_journey.scale_cli`. These commands build the report of the
+pinned config and verify it:
+
+```bash
+ai-journey-scale report --config config/scale.json \
+  --output /tmp/scale.json
+ai-journey-scale verify --config config/scale.json \
+  --report /tmp/scale.json
+```
+
+The report seal is
+`f848b2bec8a71ef3b3ed5f52e602044b95312e440d8c51bc81ebdf72b735d87c`.
+
+- The fleet for the mean gets 6 replicas of work on 4 replicas in step
+  1, so its queue grows for the whole step. Its p99 sojourn time is
+  120.68 times the p99 of the fleet for the peak.
+- The fleet for the peak costs 1.99 times the replica-seconds of the
+  fleet for the mean.
+- Each of the 12 autoscaled runs costs less than the fleet for the peak:
+  from 53.3 to 82.2 percent of its replica-seconds.
+- With no warm-up, `busy-90` has a p99 of 1.31 times the p99 of the
+  fleet for the peak, for 71.1 percent of its replica-seconds.
+- From no warm-up to 150 ms, the p99 of `queue-1` goes up 8.32 times,
+  and the p99 of `busy-90` goes up 37.00 times.
+
+The commands exit 0 on success, and `verify` exits 1 for a report that
+fails verification. They exit 2 for bad input or a file that the command
+cannot read. They exit 130 after an interrupt.
+
+Evidence boundary: the replicas, the load steps, the warm-up delay and
+the autoscaler are a model. A new replica serves at full speed at the
+end of a fixed warm-up. The autoscaler reads its signal at once and adds
+one replica at a time. The service times come from seeded draws of 24
+recorded values of the CPU side of one Apple host. Thus the model does
+not predict the tail of a real autoscaled fleet.
+
+CI job `scale-contracts` runs the lab tests on Linux without torch, and
+it fails when a test skips. The installed `report` and `verify` must
+print the seal of the pinned config.
+
+Ajay must still run a real load test with a fleet of servers that start
+from cold. That test must send the same steps and give the measured
+start time, queue and latency of each replica, for many seeds of the
+arrivals. See the [autoscaling guide](docs/autoscaling-lab.md) for the
+rules, the tables and the steps.
+
 ## Project 1 release status
 
 The flagship is a decoder-only transformer training and serving lab with
