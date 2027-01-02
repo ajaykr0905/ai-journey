@@ -2390,7 +2390,8 @@
     "tests/test_priority_guide.py",
     "tests/test_priority_package.py",
     "tests/test_priority_ci_contract.py",
-    "tests/test_priority_readiness.py"
+    "tests/test_priority_readiness.py",
+    "tests/test_priority_delivery.py"
   ],
   "required_directories": [
     "days",

@@ -3234,6 +3234,69 @@ the latency percentiles before and after it, for each policy. See the
 [speed drift guide](docs/speed-drift-lab.md) for the rules, the tables
 and the steps.
 
+## Serve interactive and batch requests from one queue
+
+A real serving fleet often has two classes of requests. A user waits
+for the answer of an interactive request, but a batch job can wait. This
+lab sends both classes to one central queue in front of four identical
+replicas. It compares the FIFO order with the strict priority of the
+interactive class. It also compares a weighted fair share of the starts
+between the classes. The interactive shares are 20, 50 and 80 percent. It
+makes no new measurement, and no server ran for it. The installed
+command `ai-journey-priority` has two commands:
+
+- `report` sends the same 2000 requests with the policies `fifo`,
+  `strict` and `weighted` with the weights 2, 4 and 8. It gives the mean
+  wait, the percentiles and the longest wait of each class, and it tests
+  the conservation law.
+- `verify` computes each number again with code of its own.
+
+The guide shows the same commands in the form
+`python -m ai_journey.priority_cli`. These commands build the report of
+the pinned config and verify it:
+
+```bash
+ai-journey-priority report --config config/priority.json \
+  --output /tmp/priority.json
+ai-journey-priority verify --config config/priority.json \
+  --report /tmp/priority.json
+```
+
+The report seal is
+`f1291b7b21319ebedeeb9417967ed43c49f7c0098b02ab71a852ca59225ee9c4`.
+
+- In each of the 9 rows, strict priority gives the interactive class a
+  shorter mean wait than FIFO. In each row, it gives the batch class a
+  longer mean wait.
+- At the load 0.95 and the share 80, the strict batch p99 wait is
+  22647660 ns. The FIFO value is 5326749 ns, so strict priority waits
+  4.25 times as long.
+- The longest batch wait goes from 23577125 ns with strict priority to
+  4739504 ns with the weight 2.
+- The law holds in each of the 9 rows. The spread goes from 0.0028 to
+  0.0247.
+
+The commands exit 0 on success, and `verify` exits 1 for a report that
+fails verification. They exit 2 for bad input or a file that the command
+cannot read. They exit 130 after an interrupt.
+
+Evidence boundary: the replicas, the classes, the queue and the policies
+are a model. Each replica serves one request at a time, and no request
+stops before its end. The class of a request does not change its service
+time. The service times come from seeded draws of 24 recorded values of
+the CPU side of one Apple host. Thus the model does not predict the latency
+of a real inference server that batches and preempts requests.
+
+CI job `priority-contracts` runs the lab tests on Linux without torch,
+and it fails when a test skips. The installed `report` and `verify` must
+print the seal of the pinned config.
+
+Ajay must still run a real load test with a server that accepts a class
+with each request. That test must give the queue wait of each request
+from the server log, for each class, share and load. See the
+[priority classes guide](docs/priority-classes-lab.md) for the rules, the
+tables and the steps.
+
 ## Project 1 release status
 
 The flagship is a decoder-only transformer training and serving lab with
