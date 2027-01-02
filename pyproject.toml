@@ -122,6 +122,7 @@ ai-journey-drift = "ai_journey.drift_cli:main"
 ai-journey-priority = "ai_journey.priority_cli:main"
 ai-journey-shed = "ai_journey.shed_cli:main"
 ai-journey-retry = "ai_journey.retry_cli:main"
+ai-journey-scale = "ai_journey.scale_cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

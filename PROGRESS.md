@@ -265,3 +265,19 @@ installed command and a CI gate are present. The replicas are a model
 with no cancel. A real load test with clients that have real timeouts
 and retries is pending. See [the retry storms
 guide](docs/retry-storms-lab.md).
+
+## Engineering milestone: autoscaling, 2 January 2027
+
+The autoscaling lab puts a step up and a step down in the offered load
+of one central queue. It makes no new measurement. A static fleet for
+the mean load has a p99 sojourn time of 120.68 times the p99 of a static
+fleet for the peak. The fleet for the peak costs 1.99 times the
+replica-seconds of the fleet for the mean. Each of the 12 autoscaled
+runs costs 53.3 to 82.2 percent of the replica-seconds of the fleet for
+the peak. A longer warm-up delay gives a higher p99 after the step up:
+from no warm-up to 150 ms, the p99 of `busy-90` goes up 37.00 times. A
+sealed report, an independent verifier, an installed command and a CI
+gate are present. The autoscaler is a model with a fixed warm-up and a
+signal with no delay. A real load test with a fleet of servers that
+start from cold is pending. See [the autoscaling
+guide](docs/autoscaling-lab.md).
