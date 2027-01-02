@@ -2436,7 +2436,8 @@
     "tests/test_retry_guide.py",
     "tests/test_retry_package.py",
     "tests/test_retry_ci_contract.py",
-    "tests/test_retry_readiness.py"
+    "tests/test_retry_readiness.py",
+    "tests/test_retry_delivery.py"
   ],
   "required_directories": [
     "days",

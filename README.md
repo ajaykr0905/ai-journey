@@ -3361,6 +3361,70 @@ capacity and give the measured reject rate, goodput and sojourn tail at
 each load. See the [load shedding guide](docs/load-shedding-lab.md) for
 the rules, the tables and the steps.
 
+## Stop retries that keep a fleet overloaded
+
+A client that gets no response within its timeout often sends the
+request again. The replica still does the work of the first attempt.
+Under a short overload, these retries can keep the fleet overloaded after
+the overload is gone. This lab sends open-loop arrivals to a fleet of 4
+equal replicas. In a pulse, each of the arrivals 1000 to 1059 brings 5
+requests. It compares four
+retry policies at the base loads 0.22, 0.5 and 0.7. It makes no new
+measurement, and no server ran for it. The installed command
+`ai-journey-retry` has two commands:
+
+- `report` sends the same requests with the policies `no-retry`,
+  `immediate`, `backoff` and `budget`. The client has a timeout of 8 ms
+  and sends up to 3 retries. It gives the amplification, the success
+  rate, the wasted work and the recovery time of each run. It also gives
+  them for the phases before, in and after the pulse.
+- `verify` computes each number again with code of its own.
+
+The guide shows the same commands in the form
+`python -m ai_journey.retry_cli`. These commands build the report of the
+pinned config and verify it:
+
+```bash
+ai-journey-retry report --config config/retry.json \
+  --output /tmp/retry.json
+ai-journey-retry verify --config config/retry.json \
+  --report /tmp/retry.json
+```
+
+The report seal is
+`f88727f1f479f74dac24adb9cf78e1a21f5e9ac9aac8a5def55d198fcbdfb901`.
+
+- No retry has the amplification 1.000 at each load, and the fleet
+  recovers 14.43 ms, 68.43 ms and 156.83 ms after the pulse.
+- Immediate retry has the amplification 2.280, 3.025 and 3.038. At the
+  base loads 0.5 and 0.7 the fleet does not recover in the run.
+- This is the metastable state: the retries alone keep the fleet
+  overloaded.
+- The budget has the amplification 1.042, 1.049 and 1.070, below 1.1 at
+  each load.
+- No policy has a higher success rate than no retry in any row.
+
+The commands exit 0 on success, and `verify` exits 1 for a report that
+fails verification. They exit 2 for bad input or a file that the command
+cannot read. They exit 130 after an interrupt.
+
+Evidence boundary: the replicas, the pulse, the client, its timeout and
+its retries are a model. The replicas have no cancel, and a retry does
+the same work as its first try. All the clients share one retry budget.
+The service times come from seeded draws of 24 recorded values of the
+CPU side of one Apple host. Thus the model does not predict the recovery
+of a real fleet after an overload.
+
+CI job `retry-contracts` runs the lab tests on Linux without torch, and
+it fails when a test skips. The installed `report` and `verify` must
+print the seal of the pinned config.
+
+Ajay must still run a real load test with clients that have real
+timeouts and retries. That test must send the pulse and give server
+counters for the attempts, the abandoned work and the queue length over
+time. See the [retry storms guide](docs/retry-storms-lab.md) for the
+rules, the tables and the steps.
+
 ## Project 1 release status
 
 The flagship is a decoder-only transformer training and serving lab with
