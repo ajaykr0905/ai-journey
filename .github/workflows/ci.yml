@@ -3729,3 +3729,57 @@ jobs:
             ${{ runner.temp }}/scale-evidence/
             ${{ runner.temp }}/scale-dist/
           if-no-files-found: warn
+
+  hedge-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install hedged requests lab contract tools and NumPy, without torch
+        run: |
+          python -m pip install "numpy>=1.24,<2"
+          python -m pip install -e . --no-deps
+          python -m pip install ruff==0.6.9 pytest==9.0.2 build==1.2.2.post1
+      - name: Check the hedge delays, the fleet, the hedge work, the report and the verifier with NumPy only and no skip
+        run: |
+          ruff check src/ai_journey/hedge_*.py tests/test_hedge_*.py
+          ruff format --check src/ai_journey/hedge_*.py tests/test_hedge_*.py
+          python -m compileall -q src/ai_journey/hedge_*.py tests/test_hedge_*.py
+          python -c 'import importlib.util; found = [name for name in ("torch", "matplotlib", "triton") if importlib.util.find_spec(name) is not None]; assert not found, found'
+          mkdir -p "$RUNNER_TEMP/hedge-evidence"
+          python -m pytest -q -rs --junitxml="$RUNNER_TEMP/hedge-evidence/pytest.xml" tests/test_hedge_*.py
+          python -c 'import sys, xml.etree.ElementTree as tree; suite = tree.parse(sys.argv[1]).getroot()[0]; assert suite.get("skipped") == "0", suite.attrib' "$RUNNER_TEMP/hedge-evidence/pytest.xml"
+      - name: Build and install isolated hedged requests lab wheel
+        run: |
+          python -m build --wheel --outdir "$RUNNER_TEMP/hedge-dist"
+          python -m pip install --no-deps --target "$RUNNER_TEMP/hedge-installed" "$RUNNER_TEMP"/hedge-dist/*.whl
+      - name: Build and verify the pinned report with the installed command
+        working-directory: ${{ runner.temp }}
+        env:
+          PYTHONPATH: ${{ runner.temp }}/hedge-installed
+        run: |
+          export PATH="$RUNNER_TEMP/hedge-installed/bin:$PATH"
+          python -c 'import ai_journey, os; assert ai_journey.__file__.startswith(os.environ["RUNNER_TEMP"] + "/hedge-installed/")'
+          ai-journey-hedge report --config "$GITHUB_WORKSPACE/config/hedge.json" --output "$RUNNER_TEMP/hedge-evidence/hedge.json" > "$RUNNER_TEMP/hedge-evidence/report.txt"
+          cat "$RUNNER_TEMP/hedge-evidence/report.txt"
+          grep -Fx "fleet=1-1-1-1 load=0.8 p99_sojourn_ns none=11189876 d50-cancel=7835497 d50-no-cancel=182047585 d90-cancel=8041291 d90-no-cancel=145443211 d95-cancel=9028457 d95-no-cancel=10074793 extra_work d50-cancel=0.1342 d50-no-cancel=1.0025 d90-cancel=0.0199 d90-no-cancel=0.8438 d95-cancel=0.0092 d95-no-cancel=0.0515" "$RUNNER_TEMP/hedge-evidence/report.txt"
+          grep -Fx "fleet=1-1-1-4 load=0.8 p99_sojourn_ns none=34556500 d50-cancel=10684629 d50-no-cancel=225769146 d90-cancel=11439874 d90-no-cancel=59172958 d95-cancel=15155252 d95-no-cancel=42260123 extra_work d50-cancel=0.0970 d50-no-cancel=1.0033 d90-cancel=-0.0028 d90-no-cancel=0.2435 d95-cancel=-0.0096 d95-no-cancel=0.1727" "$RUNNER_TEMP/hedge-evidence/report.txt"
+          grep -Fx "hedge=e93a498f074a5839124b283b2216d93690169691328f00b1f6bc2fe68dc828a6 rows=12 requests=1000 delays=3 modes=2 new_measurement=false" "$RUNNER_TEMP/hedge-evidence/report.txt"
+          ai-journey-hedge verify --config "$GITHUB_WORKSPACE/config/hedge.json" --report "$RUNNER_TEMP/hedge-evidence/hedge.json" > "$RUNNER_TEMP/hedge-evidence/verify.txt"
+          cat "$RUNNER_TEMP/hedge-evidence/verify.txt"
+          grep -Fx "verified_hedge=e93a498f074a5839124b283b2216d93690169691328f00b1f6bc2fe68dc828a6 rows=12 requests=1000 delays=3 modes=2" "$RUNNER_TEMP/hedge-evidence/verify.txt"
+      - name: Retain the report, the verify line, the test results and the package
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hedge-contracts-evidence
+          path: |
+            ${{ runner.temp }}/hedge-evidence/
+            ${{ runner.temp }}/hedge-dist/
+          if-no-files-found: warn
