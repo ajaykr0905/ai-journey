@@ -3510,3 +3510,57 @@ jobs:
             ${{ runner.temp }}/drift-evidence/
             ${{ runner.temp }}/drift-dist/
           if-no-files-found: warn
+
+  priority-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install priority classes lab contract tools and NumPy, without torch
+        run: |
+          python -m pip install "numpy>=1.24,<2"
+          python -m pip install -e . --no-deps
+          python -m pip install ruff==0.6.9 pytest==9.0.2 build==1.2.2.post1
+      - name: Check the classes, the queue, the policies, the conservation law, the report and the verifier with NumPy only and no skip
+        run: |
+          ruff check src/ai_journey/priority_*.py tests/test_priority_*.py
+          ruff format --check src/ai_journey/priority_*.py tests/test_priority_*.py
+          python -m compileall -q src/ai_journey/priority_*.py tests/test_priority_*.py
+          python -c 'import importlib.util; found = [name for name in ("torch", "matplotlib", "triton") if importlib.util.find_spec(name) is not None]; assert not found, found'
+          mkdir -p "$RUNNER_TEMP/priority-evidence"
+          python -m pytest -q -rs --junitxml="$RUNNER_TEMP/priority-evidence/pytest.xml" tests/test_priority_*.py
+          python -c 'import sys, xml.etree.ElementTree as tree; suite = tree.parse(sys.argv[1]).getroot()[0]; assert suite.get("skipped") == "0", suite.attrib' "$RUNNER_TEMP/priority-evidence/pytest.xml"
+      - name: Build and install isolated priority classes lab wheel
+        run: |
+          python -m build --wheel --outdir "$RUNNER_TEMP/priority-dist"
+          python -m pip install --no-deps --target "$RUNNER_TEMP/priority-installed" "$RUNNER_TEMP"/priority-dist/*.whl
+      - name: Build and verify the pinned report with the installed command
+        working-directory: ${{ runner.temp }}
+        env:
+          PYTHONPATH: ${{ runner.temp }}/priority-installed
+        run: |
+          export PATH="$RUNNER_TEMP/priority-installed/bin:$PATH"
+          python -c 'import ai_journey, os; assert ai_journey.__file__.startswith(os.environ["RUNNER_TEMP"] + "/priority-installed/")'
+          ai-journey-priority report --config "$GITHUB_WORKSPACE/config/priority.json" --output "$RUNNER_TEMP/priority-evidence/priority.json" > "$RUNNER_TEMP/priority-evidence/report.txt"
+          cat "$RUNNER_TEMP/priority-evidence/report.txt"
+          grep -Fx "interactive load=0.95 share=80 mean_wait_ns fifo=1432610.5 strict=543543.0 weighted-2=1566241.6 weighted-4=1261269.3 weighted-8=811258.2 p99_wait_ns fifo=5287371 strict=2290209 weighted-2=6154157 weighted-4=4880251 weighted-8=3383334" "$RUNNER_TEMP/priority-evidence/report.txt"
+          grep -Fx "batch load=0.95 share=80 mean_wait_ns fifo=1488229.6 strict=5377654.8 weighted-2=915949.6 weighted-4=2239310.3 weighted-8=4198597.3 p99_wait_ns fifo=5326749 strict=22647660 weighted-2=4366080 weighted-4=10850961 weighted-8=18780754" "$RUNNER_TEMP/priority-evidence/report.txt"
+          grep -Fx "priority=f1291b7b21319ebedeeb9417967ed43c49f7c0098b02ab71a852ca59225ee9c4 rows=9 requests=2000 shares=3 policies=5 conserved=9 new_measurement=false" "$RUNNER_TEMP/priority-evidence/report.txt"
+          ai-journey-priority verify --config "$GITHUB_WORKSPACE/config/priority.json" --report "$RUNNER_TEMP/priority-evidence/priority.json" > "$RUNNER_TEMP/priority-evidence/verify.txt"
+          cat "$RUNNER_TEMP/priority-evidence/verify.txt"
+          grep -Fx "verified_priority=f1291b7b21319ebedeeb9417967ed43c49f7c0098b02ab71a852ca59225ee9c4 rows=9 requests=2000 shares=3 policies=5 conserved=9" "$RUNNER_TEMP/priority-evidence/verify.txt"
+      - name: Retain the report, the verify line, the test results and the package
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: priority-contracts-evidence
+          path: |
+            ${{ runner.temp }}/priority-evidence/
+            ${{ runner.temp }}/priority-dist/
+          if-no-files-found: warn

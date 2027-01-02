@@ -1,6 +1,6 @@
 # Progress and Evidence
 
-Last updated: 2027-01-01
+Last updated: 2027-01-02
 
 This file separates repository-verifiable work from activities that require the
 learner's own completion evidence.
@@ -218,3 +218,19 @@ installed command and a CI gate are present. The change is a model with
 one step at one instant. A real load test in which the speed of a
 replica changes during the run is pending. See [the speed drift
 guide](docs/speed-drift-lab.md).
+
+## Engineering milestone: priority classes, 2 January 2027
+
+The priority classes lab sends interactive and batch requests to one
+central queue in front of four identical replicas. It makes no new
+measurement. In each of the 9 rows, strict priority gives the
+interactive class a shorter mean wait than FIFO. It gives the batch
+class a longer mean wait. At the load 0.95 and the share 80, the strict batch
+p99 wait is 4.25 times the FIFO value. A weighted fair share bounds that
+cost: the weight 2 cuts the longest batch wait from 23577125 ns to
+4739504 ns. The conservation law holds in each of the 9 rows. A sealed
+report, an independent verifier, an installed command and a CI gate are
+present. The queue is a model in which the class of a request does not
+change its service time. A real load test with a server that accepts a
+class with each request is pending. See [the priority classes
+guide](docs/priority-classes-lab.md).
