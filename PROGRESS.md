@@ -234,3 +234,18 @@ present. The queue is a model in which the class of a request does not
 change its service time. A real load test with a server that accepts a
 class with each request is pending. See [the priority classes
 guide](docs/priority-classes-lab.md).
+
+## Engineering milestone: load shedding, 2 January 2027
+
+The load shedding lab sends open-loop arrivals to a fleet of four equal
+replicas at offered loads from 0.7 to 1.3. It makes no new measurement.
+A fleet that admits all requests collapses above a load of 1. At 1.3,
+its goodput is about 5% of the goodput at 0.9. A bounded queue with the
+bound 4 keeps the p99 sojourn time below 5.4 ms at each load. At 1.3, it
+rejects 22% of the requests and gets the highest goodput, 3902.8 per
+second. The wait limit keeps each admitted sojourn below 5.75 ms. A
+sealed report, an independent verifier, an installed command and a CI
+gate are present. The fleet is a model in which a rejected request gets
+no retry. A real load test with a real admission limit above the fleet
+capacity is pending. See [the load shedding
+guide](docs/load-shedding-lab.md).
