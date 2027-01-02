@@ -166,7 +166,10 @@ def _row(
 
 
 def check_invariants(
-    rows: list[dict[str, object]], requests: int, slo_ns: int, longest: int,
+    rows: list[dict[str, object]],
+    requests: int,
+    slo_ns: int,
+    longest: int,
     average: Fraction,
 ) -> None:
     """Check the counts and the sojourn bounds of each policy block."""

@@ -20,9 +20,7 @@ from test_shed_report import PINNED_SHA256
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / "config/shed.json"
-VERIFIED = (
-    f"verified_shed={PINNED_SHA256} rows=7 requests=2000 replicas=4 policies=7"
-)
+VERIFIED = f"verified_shed={PINNED_SHA256} rows=7 requests=2000 replicas=4 policies=7"
 
 
 def run(capsys, *argv):

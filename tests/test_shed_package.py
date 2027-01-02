@@ -84,8 +84,7 @@ def test_console_script_builds_and_verifies_the_pinned_report_without_torch(
     )
     assert verified.returncode == shed_cli.EXIT_OK, verified.stderr
     assert verified.stdout == (
-        f"verified_shed={PINNED_SHA256} rows=7 requests=2000 replicas=4 "
-        "policies=7\n"
+        f"verified_shed={PINNED_SHA256} rows=7 requests=2000 replicas=4 " "policies=7\n"
     )
 
 

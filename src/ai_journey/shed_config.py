@@ -60,9 +60,7 @@ def _limits(value: object, label: str) -> tuple[int, ...]:
         f"{label} must be a list of 1 to {MAX_LIMITS} integers",
     )
     found = tuple(_integer(item, label, 1, MAX_LIMIT) for item in value)
-    _require(
-        list(found) == sorted(set(found)), f"{label} must be strictly increasing"
-    )
+    _require(list(found) == sorted(set(found)), f"{label} must be strictly increasing")
     return found
 
 

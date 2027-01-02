@@ -115,7 +115,9 @@ def test_shedding_keeps_the_goodput_above_a_load_of_one():
 
 def test_the_reject_rate_grows_with_the_load():
     for policy, limit in policy_specs(CONFIG)[1:]:
-        rates = [Fraction(block(load, policy, limit)["reject_rate"]) for load in CONFIG.loads]
+        rates = [
+            Fraction(block(load, policy, limit)["reject_rate"]) for load in CONFIG.loads
+        ]
         assert rates == sorted(rates), (policy, limit)
 
 

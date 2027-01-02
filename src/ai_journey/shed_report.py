@@ -72,8 +72,12 @@ def shed_row(
     """The row of one offered load."""
 
     p, arrivals = offered_arrivals(
-        config.seed, config.requests, config.slot_ns, Fraction(load),
-        config.replicas, samples,
+        config.seed,
+        config.requests,
+        config.slot_ns,
+        Fraction(load),
+        config.replicas,
+        samples,
     )
     average = mean(samples)
     policies = []
@@ -91,7 +95,9 @@ def shed_row(
                 "policy": policy,
                 "limit": limit,
                 **run_block(run, config.slo_ns, config.percentiles),
-                "phases": [phase_block(run, name, config.percentiles) for name in PHASES],
+                "phases": [
+                    phase_block(run, name, config.percentiles) for name in PHASES
+                ],
             }
         )
     return {

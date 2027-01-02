@@ -82,7 +82,9 @@ def test_a_global_limit_counts_the_requests_of_the_whole_fleet():
 
 def test_a_global_limit_lets_one_replica_hold_more_than_its_share():
     # The odd requests finish at once, so replica 0 holds three requests.
-    run = run_shed([0, 0, 1, 2, 3, 4], [50, 1, 50, 1, 50, 1], 2, "global-limit", limit=4)
+    run = run_shed(
+        [0, 0, 1, 2, 3, 4], [50, 1, 50, 1, 50, 1], 2, "global-limit", limit=4
+    )
 
     assert run.admitted == (True,) * 6
     assert run.held[4] == 2 and max(run.totals) <= 3
