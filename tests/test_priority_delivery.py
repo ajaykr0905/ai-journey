@@ -1,10 +1,11 @@
-"""The priority classes section of README.md.
+"""The priority classes section of README.md and its PROGRESS milestone.
 
 Each README command of the lab must be a guide command. Each README
 sentence with a number must state the value of its guide sentence. The
 guide tests hold the guide to the sealed report.
 """
 
+import re
 import tomllib
 from pathlib import Path
 
@@ -102,3 +103,41 @@ def test_the_section_names_the_exit_codes_the_ci_job_and_the_work_of_ajay():
     ):
         assert words in text, words
     assert "](docs/priority-classes-lab.md)" in section()
+
+
+def test_the_progress_milestone_keeps_the_real_load_test_pending():
+    progress = (ROOT / "PROGRESS.md").read_text(encoding="utf-8")
+    (updated,) = re.findall(r"^Last updated: (\d{4}-\d{2}-\d{2})$", progress, re.M)
+    heading = "\n## Engineering milestone: priority classes, 2 January 2027\n"
+    milestone = flat(progress.split(heading, 1)[1].split("\n## ", 1)[0])
+    found = guide()
+
+    assert updated >= "2027-01-02"
+    assert progress.count(heading) == 1
+    assert progress.index(
+        "\n## Engineering milestone: speed drift, 1 January 2027\n"
+    ) < progress.index(heading)
+    for words in (
+        "one central queue in front of four identical replicas.",
+        "It makes no new measurement.",
+        "In each of the 9 rows, strict priority gives the interactive class a "
+        "shorter mean wait than FIFO. It gives the batch class a longer mean wait.",
+        "At the load 0.95 and the share 80, the strict batch p99 wait is 4.25 "
+        "times the FIFO value.",
+        "the weight 2 cuts the longest batch wait from 23577125 ns to 4739504 ns.",
+        "The conservation law holds in each of the 9 rows.",
+        "The queue is a model in which the class of a request does not change "
+        "its service time.",
+        "A real load test with a server that accepts a class with each request "
+        "is pending.",
+        "](docs/priority-classes-lab.md)",
+    ):
+        assert words in milestone, words
+    for words in (
+        "so strict priority waits 4.25 times as long.",
+        "The class does not change the service time of the request.",
+        SAME[0],
+        SAME[2],
+        SAME[3],
+    ):
+        assert words in found, words
